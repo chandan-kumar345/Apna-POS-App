@@ -1292,7 +1292,7 @@ class CampaignService {
       ? (waSettings.phoneNumberId || (isDefaultSeedAccount ? whatsappService.phoneNumberId : ''))
       : '';
     const customWabaId = isCustomConnected
-      ? (waSettings.wabaId || (isDefaultSeedAccount ? '2525727467906581' : ''))
+      ? (require('./metaPartnerService')._resolveWabaId(biz) || (isDefaultSeedAccount ? '2525727467906581' : ''))
       : '';
 
     return [

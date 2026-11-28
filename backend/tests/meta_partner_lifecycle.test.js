@@ -101,3 +101,27 @@ test('disconnected chat cannot send with old user or global credentials', async 
   expect(send).not.toHaveBeenCalled();
   send.mockRestore();
 });
+
+test('chat connection status and saveConnection preserve partner channel wabaId and format 130429 accurately', async () => {
+  const linked = await connect();
+  await service.registerChannelPin(business.id, { channelId: linked.channel.channelId, pin: '987654' });
+  await service.subscribeChannelWebhook(business.id, { channelId: linked.channel.channelId });
+
+  await Business.findByIdAndUpdate(business.id, { $set: { 'whatsappSettings.wabaId': '' } });
+  const statusWithBlankTopWaba = await chatService.getConnectionStatus(business.id, ownerId);
+  expect(statusWithBlankTopWaba.connected).toBe(true);
+  expect(statusWithBlankTopWaba.wabaId).toBe('444001');
+
+  const saved = await chatService.saveConnection(business.id, {
+    phoneNumberId: '555001',
+    phoneNumber: '+919876543210',
+    wabaId: '',
+    accessToken: 'tenant-token',
+    userId: ownerId,
+  });
+  expect(saved.wabaId).toBe('444001');
+  expect((await Business.findById(business.id)).whatsappSettings.wabaId).toBe('444001');
+  expect(whatsappService.formatMetaErrorMessage({
+    error: { code: 130429, message: 'Too many messages sent from this phone number in a short period of time.' },
+  })).toContain('Code 130429');
+});

@@ -409,9 +409,10 @@ class WhatsAppChatService {
    * Templates bypass the 24-hour customer service window restriction.
    */
   async getApprovedTemplates(businessId, userId = null) {
-    const result = await require('./metaPartnerService').getTemplates(businessId);
+    const metaPartnerService = require('./metaPartnerService');
+    const result = await metaPartnerService.getTemplates(businessId);
     const business = await Business.findById(businessId).lean();
-    return { wabaId: business?.whatsappSettings?.wabaId || '', cached: false,
+    return { wabaId: metaPartnerService._resolveWabaId(business), cached: false,
       templates: result.templates.filter(template => template.isLiveSynced && template.status === 'APPROVED') };
   }
 
@@ -737,7 +738,7 @@ class WhatsAppChatService {
 
     const cleanPhoneId = (phoneNumberId || '').trim();
     const cleanPhone = (phoneNumber || '').trim();
-    const cleanWaba = (wabaId || '').trim();
+    let cleanWaba = (wabaId || '').trim();
     let cleanToken = (accessToken || '').trim();
     let cleanSecret = (appSecret || '').trim();
 
@@ -769,6 +770,15 @@ class WhatsAppChatService {
     }
 
     const business = bId ? await Business.findById(bId) : null;
+    if (!cleanWaba && business) {
+      const channels = business.metaPartnerSettings?.channels || [];
+      const matchingChannel = channels.find(c => c.phoneNumberId === cleanPhoneId && c.wabaId?.trim());
+      if (business.whatsappSettings?.phoneNumberId === cleanPhoneId && business.whatsappSettings?.wabaId?.trim()) {
+        cleanWaba = business.whatsappSettings.wabaId.trim();
+      } else if (matchingChannel) {
+        cleanWaba = matchingChannel.wabaId.trim();
+      }
+    }
     if (!cleanToken && business?.whatsappSettings?.accessToken) {
       cleanToken = business.whatsappSettings.accessToken;
     }
@@ -837,12 +847,13 @@ class WhatsAppChatService {
   async getConnectionStatus(businessId, userId = null) {
     const business = businessId ? await Business.findById(businessId) : null;
     const wa = business?.whatsappSettings || {};
-    const connected = Boolean(wa.enabled && wa.phoneNumberId && wa.wabaId && wa.accessToken);
+    const wabaId = require('./metaPartnerService')._resolveWabaId(business);
+    const connected = Boolean(wa.enabled && wa.phoneNumberId && wabaId && wa.accessToken);
     return {
       connected,
       phoneNumberId: connected ? wa.phoneNumberId : '',
       phoneNumber: connected ? wa.phoneNumber || '' : '',
-      wabaId: connected ? wa.wabaId : '',
+      wabaId: connected ? wabaId : '',
       hasCustomToken: connected,
       hasAppSecret: Boolean(connected && wa.appSecret),
       connectedAt: connected ? wa.connectedAt || null : null,
@@ -1436,6 +1447,8 @@ class WhatsAppChatService {
         message.error = '24-hour customer window expired (Meta policy). Customer must reply or send template to re-engage.';
       } else if (message.text?.includes('Welcome and congratulations') || message.text?.toLowerCase().includes('hello_world')) {
         message.error = "Meta rejected developer test template ('hello_world') on live account. Please use an approved business template (eBill or Customer Care).";
+      } else if (code === 130429 || (code !== 131056 && code !== 131048 && (rawMsg.toLowerCase().includes('from this phone number') || String(err.error_data?.details || '').toLowerCase().includes('from this phone number')))) {
+        message.error = 'Meta Throughput Rate Limit (Code 130429): Too many messages sent from this phone number in a short period of time.';
       } else if (code === 131056 || code === 131048 || rawMsg.includes('too many messages') || rawMsg.includes('short period of time') || title.toLowerCase().includes('spam')) {
         message.error = 'Meta Pair Rate Limit (Code 131056): Too many messages sent to this specific recipient in a short window. Please wait a few minutes before retrying.';
       } else {

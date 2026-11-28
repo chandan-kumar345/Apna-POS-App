@@ -130,6 +130,16 @@ class WhatsAppService {
     }
 
     if (
+      data?.error?.code === 130429 ||
+      (!data?.error?.code && metaMsg.toLowerCase().includes('from this phone number'))
+    ) {
+      return (
+        "Meta Rate Limit (Code 130429): Too many messages sent from this phone number in a short period of time. " +
+        "Pause high-volume sends or check whether another app/business is sharing this phone number."
+      );
+    }
+
+    if (
       data?.error?.code === 131056 ||
       data?.error?.code === 131048 ||
       metaMsg.includes('too many messages') ||

@@ -130,3 +130,27 @@ test('a valid registration alone does not enable messaging', async () => {
   Business.updateOne.mockResolvedValue({ matchedCount: 0 });
   await expect(service.registerChannelPin(tenant, { channelId: 'line-1', pin: '123456' })).rejects.toThrow('connection changed');
 });
+
+test('partner status and templates fall back to channel wabaId when whatsappSettings.wabaId is blank', async () => {
+  const readyChannel = { ...channel, isActive: true, pinRegistered: true, webhookSubscribed: true };
+  Business.findById.mockReturnValue({ lean: async () => business({
+    whatsappSettings: { enabled: true, accessToken: 'tenant-token', phoneNumberId: '555001', wabaId: '' },
+    metaPartnerSettings: { channels: [readyChannel] },
+  }) });
+  fetch
+    .mockResolvedValueOnce(response({
+      id: '555001', display_phone_number: '+91 98765 43210', verified_name: 'Cafe Line', quality_rating: 'GREEN', code_verification_status: 'EXPIRED',
+    }))
+    .mockResolvedValueOnce(response({ data: [{ name: 'loyalty_cashback_earned', status: 'APPROVED', category: 'UTILITY', language: 'en' }] }));
+
+  const status = await service.getPartnerStatus(tenant);
+  expect(status.wabaId).toBe('444001');
+  expect(status.partnerStatus).toBe('ACTIVE');
+  expect(status.metaPartnerVerified).toBe(true);
+  expect(status.canSend).toBe(true);
+  expect(status.codeVerificationStatus).toBe('EXPIRED');
+
+  const tpl = await service.getTemplates(tenant);
+  expect(fetch.mock.calls[1][0]).toContain('/444001/message_templates');
+  expect(tpl.templates.some(t => t.name === 'loyalty_cashback_earned' && t.isLiveSynced)).toBe(true);
+});

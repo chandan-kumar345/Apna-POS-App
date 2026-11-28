@@ -47,6 +47,25 @@ class MetaPartnerService {
     }
   }
 
+  /**
+   * Resolve the WABA ID from top-level settings or a matching partner channel.
+   */
+  _resolveWabaId(business) {
+    const wa = business?.whatsappSettings || {};
+    const direct = String(wa.wabaId || '').trim();
+    if (direct) return direct;
+    const channels = business?.metaPartnerSettings?.channels || [];
+    const phoneId = String(wa.phoneNumberId || '').trim();
+    const matching = phoneId
+      ? (channels.find(c => c.phoneNumberId === phoneId && c.isActive && String(c.wabaId || '').trim())
+        || channels.find(c => c.phoneNumberId === phoneId && String(c.wabaId || '').trim()))
+      : null;
+    if (matching) return String(matching.wabaId).trim();
+    const fallback = channels.find(c => c.isActive && String(c.wabaId || '').trim())
+      || channels.find(c => String(c.wabaId || '').trim());
+    return fallback ? String(fallback.wabaId).trim() : '';
+  }
+
   _channels(business) {
     const settings = business.metaPartnerSettings || {};
     if (settings.channels?.length) return settings.channels;
@@ -71,15 +90,16 @@ class MetaPartnerService {
   async getPartnerStatus(businessId) {
     const business = await this._business(businessId);
     const wa = business.whatsappSettings || {};
+    const wabaId = this._resolveWabaId(business);
     const settings = business.metaPartnerSettings || {};
     const primary = this._channels(business).find(c => c.phoneNumberId === wa.phoneNumberId);
-    const configured = !!(wa.accessToken && wa.phoneNumberId && wa.wabaId);
+    const configured = !!(wa.accessToken && wa.phoneNumberId && wabaId);
     const ready = !!(configured && primary?.pinRegistered && primary?.webhookSubscribed && primary?.isActive && wa.enabled);
     const result = {
       isPartnerManaged: !!settings.isPartnerManaged, partnerAdminEmail: '',
       partnerStatus: ready ? 'ACTIVE' : configured ? 'SETUP_REQUIRED' : 'NOT_CONFIGURED',
       onboardingType: settings.onboardingType || 'embedded_signup', coManagementStatus: settings.coManagementStatus || 'none',
-      businessPortfolioId: settings.businessPortfolioId || '', wabaId: wa.wabaId || '',
+      businessPortfolioId: settings.businessPortfolioId || '', wabaId,
       phoneNumberId: wa.phoneNumberId || '', phoneNumber: wa.phoneNumber || '',
       qualityRating: 'UNKNOWN', messagingTier: 'UNKNOWN', displayNameStatus: 'UNKNOWN',
       verifiedName: settings.verifiedName || '', aboutBio: settings.aboutBio || '', address: settings.address || '',
@@ -94,6 +114,7 @@ class MetaPartnerService {
         result.phoneNumber = phone.display_phone_number || result.phoneNumber;
         result.verifiedName = phone.verified_name || result.verifiedName;
         result.qualityRating = phone.quality_rating || 'UNKNOWN';
+        result.codeVerificationStatus = phone.code_verification_status || 'UNKNOWN';
         result.metaPartnerVerified = true;
         result.canSend = ready;
       } catch (error) {
@@ -194,7 +215,8 @@ class MetaPartnerService {
     const enabled = await Business.updateOne({ _id: businessId, 'whatsappSettings.phoneNumberId': channel.phoneNumberId,
       'metaPartnerSettings.channels': { $elemMatch: { channelId: channel.channelId, pinRegistered: true, webhookSubscribed: true } } },
     { $set: { 'metaPartnerSettings.channels.$.isActive': true, 'metaPartnerSettings.channels.$.status': 'ACTIVE',
-      'metaPartnerSettings.channels.$.integrationStatus': 'Connected to WhatsApp Cloud API', 'whatsappSettings.enabled': true } });
+      'metaPartnerSettings.channels.$.integrationStatus': 'Connected to WhatsApp Cloud API', 'whatsappSettings.enabled': true,
+      ...(channel.wabaId ? { 'whatsappSettings.wabaId': channel.wabaId } : {}) } });
     return { success: true, channelId: channel.channelId, ready: enabled?.matchedCount === 1 };
   }
 
@@ -234,7 +256,8 @@ class MetaPartnerService {
 
   async getTemplates(businessId) {
     const business = await this._business(businessId), wa = business.whatsappSettings || {};
-    const live = wa.wabaId && wa.accessToken ? await this._graph(`${wa.wabaId}/message_templates?fields=name,status,category,language,components&limit=100`, wa.accessToken) : { data: [] };
+    const wabaId = this._resolveWabaId(business);
+    const live = wabaId && wa.accessToken ? await this._graph(`${wabaId}/message_templates?fields=name,status,category,language,components&limit=100`, wa.accessToken) : { data: [] };
     const templates = (live.data || []).map(t => ({ ...t, displayName: t.name.replace(/_/g, ' '), description: '', isLiveSynced: true }));
     for (const item of catalog) if (!templates.some(t => t.name === item.name && t.language === 'en_US')) templates.push({ ...item, language: 'en_US', status: 'NOT_SUBMITTED', isLiveSynced: false });
     return { success: true, templates, totalCount: templates.length, hasMore: !!live.paging?.next };
@@ -242,12 +265,13 @@ class MetaPartnerService {
 
   async syncDefaultTemplates(businessId) {
     const business = await this._business(businessId), wa = business.whatsappSettings || {};
-    if (!wa.wabaId) throw new ApiError(409, 'Connect WhatsApp first.');
+    const wabaId = this._resolveWabaId(business);
+    if (!wabaId) throw new ApiError(409, 'Connect WhatsApp first.');
     const current = await this.getTemplates(businessId);
     const results = [];
     for (const item of catalog) {
       if (current.templates.some(t => t.name === item.name && t.language === 'en_US' && t.isLiveSynced)) continue;
-      const result = await this._graph(`${wa.wabaId}/message_templates`, wa.accessToken, { method: 'POST', body: {
+      const result = await this._graph(`${wabaId}/message_templates`, wa.accessToken, { method: 'POST', body: {
         name: item.name, language: 'en_US', category: item.category, components: [{ type: 'BODY', text: item.description }],
       } });
       if (!result.id) throw new ApiError(502, 'Meta did not confirm template submission. Refresh before retrying.');
