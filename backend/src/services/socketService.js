@@ -356,6 +356,20 @@ class SocketService {
   }
 
   /**
+   * Emit real-time customer loyalty points & cashback balance update across POS terminals
+   * @param {string|mongoose.Types.ObjectId} businessId
+   * @param {object} loyaltyData
+   */
+  emitLoyaltyUpdated(businessId, loyaltyData) {
+    if (!this.io || !businessId || !loyaltyData) return;
+    const payload = {
+      ...loyaltyData,
+      timestamp: new Date().toISOString(),
+    };
+    this.broadcastToBusiness(businessId, 'loyalty:updated', payload);
+  }
+
+  /**
    * Emit new notification event across business and target user rooms for instant sub-50ms delivery
    * @param {string|mongoose.Types.ObjectId} businessId
    * @param {string|mongoose.Types.ObjectId} userId

@@ -9,10 +9,108 @@ const Customer = require('../models/Customer');
 const NotificationModule = require('../models/Notification');
 const Notification = NotificationModule.Notification || NotificationModule;
 const ApiError = require('../utils/ApiError');
+const socketService = require('./socketService');
 
 class LoyaltyService {
   constructor() {
     this._orderAwardLocks = new Map();
+    this._quickConfigCache = new Map();
+    this._quickConfigTtlMs = 15000;
+  }
+
+  _invalidateQuickConfigCache(businessId) {
+    if (!businessId) return;
+    this._quickConfigCache.delete(businessId.toString());
+  }
+
+  async _getQuickLoyaltyDoc(businessId) {
+    if (!businessId) {
+      throw ApiError.badRequest('Business ID is required');
+    }
+
+    const key = businessId.toString();
+    const allowCache = process.env.NODE_ENV !== 'test';
+    if (allowCache) {
+      const cached = this._quickConfigCache.get(key);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.data;
+      }
+    }
+
+    let loyaltyDoc = await LoyaltyProgram.findOne({ businessId }).lean();
+    if (!loyaltyDoc) {
+      const business = await Business.findById(businessId).select('name profile').lean();
+      const dynamicCompanyName = business?.profile?.companyName || business?.profile?.name || business?.name || 'Pizza 47';
+      const dynamicCompanyLogo = business?.profile?.logoUrl || business?.profile?.profileImage || '';
+      const defaultData = this.getDefaultPrograms(dynamicCompanyName, dynamicCompanyLogo);
+      const created = await LoyaltyProgram.create({
+        businessId,
+        companyName: dynamicCompanyName,
+        companyLogo: dynamicCompanyLogo,
+        dashboardMetrics: defaultData.dashboardMetrics,
+        visitConfig: defaultData.visitConfig,
+        programs: [],
+      });
+      loyaltyDoc = created.toObject ? created.toObject() : created;
+    }
+
+    const filteredPrograms = Array.isArray(loyaltyDoc.programs)
+      ? loyaltyDoc.programs.filter((p) => p.id !== 'prog_cashback_5' && p.id !== 'prog_cashback_50')
+      : [];
+
+    const data = {
+      ...loyaltyDoc,
+      programs: filteredPrograms,
+      visitConfig: loyaltyDoc.visitConfig || this.getDefaultPrograms().visitConfig,
+    };
+
+    if (allowCache) {
+      this._quickConfigCache.set(key, {
+        data,
+        expiresAt: Date.now() + this._quickConfigTtlMs,
+      });
+    }
+
+    return data;
+  }
+
+  _getActiveCashbackPrograms(loyaltyDoc) {
+    return (loyaltyDoc?.programs || []).filter(
+      (p) =>
+        (p.type === 'cashback' || p.cashbackPercentage > 0 || p.cashbackAmount > 0) &&
+        p.isActive !== false &&
+        p.status !== 'inactive' &&
+        p.status !== 'draft'
+    );
+  }
+
+  _buildRealtimeLoyaltyPayload(customerLoyalty, visitConfig, activeCashbackPrograms = []) {
+    const orderTypesList = visitConfig?.orderType
+      ? visitConfig.orderType.split(',').map((s) => s.trim().replace('-', '')).filter(Boolean)
+      : ['DineIn', 'Takeaway'];
+    const hasActiveCashback = Array.isArray(activeCashbackPrograms) && activeCashbackPrograms.length > 0;
+    const isProgramActive =
+      (visitConfig?.isActive === true && visitConfig?.status !== 'draft' && visitConfig?.status !== 'inactive') ||
+      hasActiveCashback;
+
+    return {
+      customerPhone: customerLoyalty.customerPhone,
+      customerName: customerLoyalty.customerName || '',
+      pointsBalance: Number(customerLoyalty.pointsBalance || 0),
+      cashbackBalance: Number(customerLoyalty.cashbackBalance || 0),
+      totalCashbackEarned: Number(customerLoyalty.totalCashbackEarned || 0),
+      totalCashbackRedeemed: Number(customerLoyalty.totalCashbackRedeemed || 0),
+      totalVisits: Number(customerLoyalty.totalVisits || 0),
+      totalPointsEarned: Number(customerLoyalty.totalPointsEarned || 0),
+      totalPointsRedeemed: Number(customerLoyalty.totalPointsRedeemed || 0),
+      bonusPointsAwarded: customerLoyalty.bonusPointsAwarded === true,
+      pointsName: visitConfig?.pointsName || 'Cookie',
+      programName: visitConfig?.programName || 'THE ROYAL GARDENIA',
+      isProgramActive,
+      hasActiveCashback,
+      orderTypes: orderTypesList.length > 0 ? orderTypesList : ['DineIn', 'Takeaway'],
+      unlockedStages: Array.isArray(customerLoyalty.unlockedStages) ? customerLoyalty.unlockedStages : [],
+    };
   }
 
   /**
@@ -439,10 +537,10 @@ class LoyaltyService {
   }
 
   /**
-   * Get Visit Made configuration specifically
+   * Get Visit Made configuration specifically (lightweight lookup)
    */
   async getVisitConfig(businessId) {
-    const loyalty = await this.getLoyaltyPrograms(businessId);
+    const loyalty = await this._getQuickLoyaltyDoc(businessId);
     return loyalty.visitConfig;
   }
 
@@ -564,6 +662,7 @@ class LoyaltyService {
     }
 
     await loyaltyDoc.save();
+    this._invalidateQuickConfigCache(businessId);
     return loyaltyDoc.visitConfig;
   }
 
@@ -600,6 +699,7 @@ class LoyaltyService {
     loyaltyDoc.markModified('programs');
     loyaltyDoc.markModified('visitConfig');
     await loyaltyDoc.save();
+    this._invalidateQuickConfigCache(businessId);
 
     return {
       deleted: true,
@@ -610,7 +710,7 @@ class LoyaltyService {
   }
 
   /**
-   * Get Customer Loyalty Profile & Unlocked Stages
+   * Get Customer Loyalty Profile & Unlocked Stages (fast path without full analytics scan)
    */
   async getCustomerLoyalty(businessId, phone, name = '') {
     if (!businessId) {
@@ -621,11 +721,15 @@ class LoyaltyService {
     }
 
     const cleanPhone = phone.trim();
-    let customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
+    let [customerLoyalty, quickLoyaltyDoc] = await Promise.all([
+      this._findCustomerLoyalty(businessId, cleanPhone),
+      this._getQuickLoyaltyDoc(businessId),
+    ]);
 
+    let needsSave = false;
     if (!customerLoyalty) {
       const variants = this._getPhoneVariants(cleanPhone);
-      const customer = await Customer.findOne({ businessId, phone: { $in: variants } });
+      const customer = await Customer.findOne({ businessId, phone: { $in: variants } }).select('name _id').lean();
       customerLoyalty = await CustomerLoyalty.create({
         businessId,
         customerPhone: cleanPhone,
@@ -639,10 +743,10 @@ class LoyaltyService {
       });
     } else if (name && !customerLoyalty.customerName) {
       customerLoyalty.customerName = name;
-      await customerLoyalty.save();
+      needsSave = true;
     }
 
-    const visitConfig = await this.getVisitConfig(businessId);
+    const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
     const stages = visitConfig?.rewardStages || this.getDefaultRewardStages();
 
     const balance = customerLoyalty.pointsBalance || 0;
@@ -661,13 +765,20 @@ class LoyaltyService {
     });
 
     const unlockedStageIds = availableStages.filter((s) => s.isUnlocked).map((s) => s.id);
-    customerLoyalty.unlockedStages = unlockedStageIds;
-    await customerLoyalty.save();
+    const prevStages = Array.isArray(customerLoyalty.unlockedStages) ? customerLoyalty.unlockedStages : [];
+    if (
+      prevStages.length !== unlockedStageIds.length ||
+      prevStages.some((id, idx) => id !== unlockedStageIds[idx])
+    ) {
+      customerLoyalty.unlockedStages = unlockedStageIds;
+      needsSave = true;
+    }
 
-    const loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
-    const activeCashbackPrograms = (loyaltyDoc?.programs || []).filter(
-      (p) => (p.type === 'cashback' || p.cashbackPercentage > 0 || p.cashbackAmount > 0) && p.isActive !== false && p.status === 'active'
-    );
+    if (needsSave) {
+      await customerLoyalty.save();
+    }
+
+    const activeCashbackPrograms = this._getActiveCashbackPrograms(quickLoyaltyDoc);
     const hasActiveCashback = activeCashbackPrograms.length > 0;
     const isProgramActive = (visitConfig?.isActive === true && visitConfig?.status !== 'draft' && visitConfig?.status !== 'inactive') || hasActiveCashback;
     const orderTypesList = visitConfig?.orderType
@@ -771,12 +882,9 @@ class LoyaltyService {
       };
     }
 
-    const visitConfig = await this.getVisitConfig(businessId);
-    let loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
-    if (!loyaltyDoc) {
-      await this.getLoyaltyPrograms(businessId);
-      loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
-    }
+    await this._getQuickLoyaltyDoc(businessId);
+    const loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
+    const visitConfig = loyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
 
     const isVisitActive = visitConfig && visitConfig.isActive !== false && visitConfig.status !== 'inactive' && visitConfig.status !== 'draft';
     const activeCashbackPrograms = (loyaltyDoc?.programs || []).filter(
@@ -1046,6 +1154,11 @@ class LoyaltyService {
       // Non-blocking
     }
 
+    socketService.emitLoyaltyUpdated(
+      businessId,
+      this._buildRealtimeLoyaltyPayload(customerLoyalty, visitConfig, activeCashbackPrograms)
+    );
+
     return {
       earned: true,
       transactionId: String(earnTx._id),
@@ -1082,15 +1195,18 @@ class LoyaltyService {
     }
 
     const cleanPhone = phone.trim();
-    const customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
+    const [customerLoyalty, quickLoyaltyDoc, business] = await Promise.all([
+      this._findCustomerLoyalty(businessId, cleanPhone),
+      this._getQuickLoyaltyDoc(businessId),
+      Business.findById(businessId).select('name profile').lean(),
+    ]);
 
     if (!customerLoyalty) {
       throw ApiError.notFound('Customer loyalty account not found');
     }
 
-    const visitConfig = await this.getVisitConfig(businessId);
-    const business = await Business.findById(businessId).lean();
-    const storeName = business?.name || visitConfig?.programName || 'Apna POS';
+    const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
+    const storeName = business?.profile?.companyName || business?.name || visitConfig?.programName || 'Apna POS';
 
     let requiredPoints = 0;
     let discountValue = 0;
@@ -1285,7 +1401,8 @@ class LoyaltyService {
     customerLoyalty.activeOtp = null;
     customerLoyalty.lastRedemptionAt = new Date();
 
-    const visitConfig = await this.getVisitConfig(businessId);
+    const quickLoyaltyDoc = await this._getQuickLoyaltyDoc(businessId);
+    const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
     const stages = visitConfig?.rewardStages || this.getDefaultRewardStages();
     customerLoyalty.unlockedStages = stages
       .filter((s) => customerLoyalty.pointsBalance >= Number(s.visitCount || s.value || 0))
@@ -1302,6 +1419,7 @@ class LoyaltyService {
           loyaltyDoc.dashboardMetrics.redemptions = (loyaltyDoc.dashboardMetrics.redemptions || 0) + 1;
           loyaltyDoc.markModified('dashboardMetrics');
           await loyaltyDoc.save();
+          this._invalidateQuickConfigCache(businessId);
         }
         if (isCashback && Array.isArray(loyaltyDoc.programs)) {
           const cbProg = loyaltyDoc.programs.find(
@@ -1312,6 +1430,7 @@ class LoyaltyService {
       }
     } catch (_) {}
 
+    const activeCashbackPrograms = this._getActiveCashbackPrograms(quickLoyaltyDoc);
     const storeName = visitConfig?.programName || 'Apna POS';
     const msg = isCashback
       ? `[APNA POS] ₹${discount} cashback discount applied on Order #${orderNumber || 'POS'}. Remaining cashback balance: ₹${customerLoyalty.cashbackBalance}.`
@@ -1331,6 +1450,11 @@ class LoyaltyService {
       messageHeader: 'APNA POS',
       message: msg,
     });
+
+    socketService.emitLoyaltyUpdated(
+      businessId,
+      this._buildRealtimeLoyaltyPayload(customerLoyalty, visitConfig, activeCashbackPrograms)
+    );
 
     return {
       success: true,
@@ -2069,6 +2193,7 @@ class LoyaltyService {
 
     loyaltyDoc.markModified('programs');
     await loyaltyDoc.save();
+    this._invalidateQuickConfigCache(businessId);
     return loyaltyDoc;
   }
 
@@ -2081,7 +2206,7 @@ class LoyaltyService {
 
     let loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
     if (!loyaltyDoc) {
-      await this.getLoyaltyPrograms(businessId);
+      await this._getQuickLoyaltyDoc(businessId);
       loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
     }
 
@@ -2113,6 +2238,7 @@ class LoyaltyService {
     loyaltyDoc.markModified('programs');
     loyaltyDoc.markModified('visitConfig');
     await loyaltyDoc.save();
+    this._invalidateQuickConfigCache(businessId);
 
     return {
       success: true,

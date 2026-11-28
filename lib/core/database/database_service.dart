@@ -30,6 +30,7 @@ import '../services/dashboard_service.dart';
 import '../services/payment_service.dart';
 import '../services/print_log_service.dart';
 import '../services/socket_service.dart';
+import '../services/loyalty_service.dart';
 import '../services/staff_service.dart';
 import '../services/subscription_service.dart';
 import '../services/fcm_service.dart';
@@ -1928,6 +1929,11 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         debugPrint('[DatabaseService] Real-time subscription event received via socket: $data');
         updateSubscriptionStatus(isActive);
       }
+    };
+
+    // Real-time customer loyalty points & cashback balance updates
+    _socketService.onLoyaltyUpdated = (data) {
+      LoyaltyService().applyRealtimeCustomerLoyaltyUpdate(data);
     };
 
     _socketService.onReconnected = () {

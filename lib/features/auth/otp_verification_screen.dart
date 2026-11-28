@@ -171,7 +171,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       if (widget.onVerify != null) {
         isValid = await widget.onVerify!(enteredCode);
       } else if (widget.email != null && widget.email!.isNotEmpty) {
-        isValid = EmailService().verifyOtp(widget.email!, enteredCode);
+        isValid = await EmailService().verifyOtpAsync(
+          widget.email!,
+          enteredCode,
+        );
       } else {
         isValid = true;
       }

@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const nodemailer = require('nodemailer');
 const env = require('../config/env');
 
@@ -7,28 +9,59 @@ class EmailService {
     this._initTransporter();
   }
 
-  _getTransporter() {
-    const user = process.env.SMTP_USER || env.SMTP_USER;
-    const pass = process.env.SMTP_PASS || env.SMTP_PASS;
-    const host = process.env.SMTP_HOST || env.SMTP_HOST || 'smtp.gmail.com';
+  _getSmtpConfig() {
+    const user = (process.env.SMTP_USER || env.SMTP_USER || '').trim();
+    const pass = (process.env.SMTP_PASS || env.SMTP_PASS || '').trim();
+    const host = (process.env.SMTP_HOST || env.SMTP_HOST || 'smtp.gmail.com').trim();
     const port = Number(process.env.SMTP_PORT || env.SMTP_PORT || 587);
     const secure = (process.env.SMTP_SECURE || String(env.SMTP_SECURE)) === 'true';
+    return { user, pass, host, port, secure };
+  }
 
+  _buildTransport(host, port, secure, user, pass) {
+    return nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      connectionTimeout: 15000,
+      greetingTimeout: 12000,
+      socketTimeout: 15000,
+      tls: { rejectUnauthorized: false },
+    });
+  }
+
+  _getTransporter() {
+    const { user, pass, host, port, secure } = this._getSmtpConfig();
     if (user && pass) {
-      return nodemailer.createTransport({
-        host,
-        port,
-        secure,
-        auth: { user, pass },
-        tls: { rejectUnauthorized: false },
-      });
+      return this._buildTransport(host, port, secure, user, pass);
     }
     return null;
   }
 
+  _getTransportCandidates() {
+    const { user, pass, host, port, secure } = this._getSmtpConfig();
+    if (!user || !pass) return [];
+
+    const candidates = [{ port, secure, label: `${host}:${port} (${secure ? 'SSL' : 'STARTTLS'})` }];
+    if (host.toLowerCase().includes('gmail.com')) {
+      const altPort = port === 465 ? 587 : 465;
+      const altSecure = altPort === 465;
+      candidates.push({
+        port: altPort,
+        secure: altSecure,
+        label: `${host}:${altPort} (${altSecure ? 'SSL' : 'STARTTLS'} fallback)`,
+      });
+    }
+    return candidates.map((c) => ({
+      ...c,
+      transporter: this._buildTransport(host, c.port, c.secure, user, pass),
+    }));
+  }
+
   _initTransporter() {
     this.transporter = this._getTransporter();
-    const user = process.env.SMTP_USER || env.SMTP_USER;
+    const { user } = this._getSmtpConfig();
     if (this.transporter) {
       console.log(`[EmailService] SMTP Transporter ready for user: ${user}`);
     } else {
@@ -36,10 +69,322 @@ class EmailService {
     }
   }
 
+  _resolveLogoAttachment() {
+    const candidatePaths = [
+      path.resolve(__dirname, '../../public/apna_pos_logo.png'),
+      path.resolve(__dirname, '../../../assets/images/logo.png'),
+      path.resolve(__dirname, '../../../assets/images/logoq.png'),
+    ];
+    for (const logoPath of candidatePaths) {
+      try {
+        if (fs.existsSync(logoPath)) {
+          return {
+            filename: 'apna_pos_logo.png',
+            path: logoPath,
+            cid: 'apna_pos_logo',
+          };
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async _sendMailWithRetry(mailOptions) {
+    const candidates = this._getTransportCandidates();
+    if (!candidates.length) {
+      return {
+        sent: false,
+        configured: false,
+        error: 'SMTP credentials (SMTP_USER/SMTP_PASS) are not configured on the server.',
+      };
+    }
+
+    let lastError = null;
+    for (const candidate of candidates) {
+      try {
+        const info = await candidate.transporter.sendMail(mailOptions);
+        console.log(`[EmailService] Sent via ${candidate.label} -> MessageId: ${info.messageId} to ${mailOptions.to}`);
+        return {
+          sent: true,
+          configured: true,
+          messageId: info.messageId,
+          transport: candidate.label,
+        };
+      } catch (err) {
+        lastError = err;
+        console.warn(`[EmailService] ${candidate.label} failed: ${err.message}`);
+      }
+    }
+
+    return {
+      sent: false,
+      configured: true,
+      error: lastError?.message || 'Failed to deliver email via Gmail SMTP.',
+    };
+  }
+
+  _escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Build responsive, Gmail & Outlook compatible HTML template for OTP verification emails.
+   */
+  buildOtpEmailTemplate({ otp, recipientEmail, purpose = 'verification', senderEmail = 'sooftcode@gmail.com' }) {
+    const cleanOtp = String(otp || '').trim();
+    const safeRecipient = this._escapeHtml(recipientEmail);
+    const safeSender = this._escapeHtml(senderEmail);
+    const digits = cleanOtp.split('');
+    const normalizedPurpose = String(purpose || 'verification').trim().toLowerCase();
+
+    const isPasswordReset = normalizedPurpose.includes('forgot') || normalizedPurpose.includes('reset');
+    const isRegistration = normalizedPurpose.includes('sign') || normalizedPurpose.includes('reg');
+
+    const titleBadge = isPasswordReset
+      ? 'PASSWORD RESET VERIFICATION'
+      : isRegistration
+        ? 'NEW ACCOUNT VERIFICATION'
+        : 'SECURE VERIFICATION CODE';
+    const heading = isPasswordReset
+      ? 'Reset Your Apna POS Password'
+      : isRegistration
+        ? 'Verify Your Email Address'
+        : 'Confirm Your Apna POS Action';
+    const introCopy = isPasswordReset
+      ? 'We received a password reset request for your <strong>Apna POS</strong> account. Enter the 4-digit security code below to set a new password.'
+      : isRegistration
+        ? 'Welcome to <strong>Apna POS</strong>! Enter the 4-digit verification code below to confirm your email address and activate your restaurant account.'
+        : 'Please enter the 4-digit security code below in the <strong>Apna POS</strong> app to complete your verification.';
+    const stepThree = isPasswordReset
+      ? 'Create a strong new password to regain instant access to your POS.'
+      : 'Complete your restaurant setup and start managing orders & billing.';
+
+    const sentTime = new Date().toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+
+    const digitCells = digits
+      .map(
+        (d) => `
+          <td align="center" style="padding: 0 6px;">
+            <div style="width: 54px; height: 62px; line-height: 62px; background-color: #FFFFFF; border: 2px solid #2563EB; border-radius: 14px; font-family: 'Segoe UI', Roboto, Arial, sans-serif; font-size: 32px; font-weight: 800; color: #0B2559; text-align: center; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.14);">${d}</div>
+          </td>
+        `
+      )
+      .join('');
+
+    const logoAttachment = this._resolveLogoAttachment();
+    const logoSrc = logoAttachment
+      ? 'cid:apna_pos_logo'
+      : 'https://img.icons8.com/fluency/96/point-of-sale.png';
+
+    const subject = isPasswordReset
+      ? `${cleanOtp} is your Apna POS password reset OTP`
+      : `${cleanOtp} is your Apna POS verification OTP`;
+
+    const text = `Your Apna POS verification code is ${cleanOtp}. It is valid for 5 minutes. Do not share this code with anyone. Sent from ${senderEmail}.`;
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${heading}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #EEF2F7; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0F172A;">
+  <div style="display: none; max-height: 0; overflow: hidden; opacity: 0; mso-hide: all;">
+    Your Apna POS verification code is ${cleanOtp}. Valid for 5 minutes.
+  </div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#EEF2F7" style="background-color: #EEF2F7; padding: 28px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 560px; background-color: #FFFFFF; border-radius: 22px; overflow: hidden; border: 1px solid #DBE3EF; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.10);">
+          <!-- Hero Brand Header -->
+          <tr>
+            <td bgcolor="#091D42" style="background: linear-gradient(135deg, #06132E 0%, #0D2D6B 55%, #1D4ED8 100%); padding: 28px 24px 24px 24px; text-align: center;">
+              <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0" style="margin: 0 auto 14px auto;">
+                <tr>
+                  <td align="center" bgcolor="#FFFFFF" style="background-color: #FFFFFF; border-radius: 16px; padding: 10px 18px; border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.20);">
+                    <img src="${logoSrc}" alt="Apna POS" width="150" style="display: block; width: 150px; max-width: 100%; height: auto; border: 0;" />
+                  </td>
+                </tr>
+              </table>
+              <span style="display: inline-block; background-color: rgba(255, 255, 255, 0.14); border: 1px solid rgba(147, 197, 253, 0.45); color: #E0F2FE; font-size: 11px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; padding: 6px 14px; border-radius: 999px;">
+                ${titleBadge}
+              </span>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding: 30px 28px 24px 28px;">
+              <h1 style="margin: 0 0 10px 0; font-size: 22px; line-height: 1.3; font-weight: 800; color: #090D16; text-align: center;">
+                ${heading}
+              </h1>
+              <p style="margin: 0 0 22px 0; font-size: 14.5px; line-height: 1.6; color: #475569; text-align: center;">
+                ${introCopy}
+              </p>
+
+              <!-- Highlighted Split OTP Container -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#EFF6FF" style="background-color: #EFF6FF; border: 1.5px solid #BFDBFE; border-radius: 18px; margin-bottom: 24px;">
+                <tr>
+                  <td align="center" style="padding: 22px 16px;">
+                    <div style="font-size: 11.5px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: #1D4ED8; margin-bottom: 14px;">
+                      ONE-TIME PASSCODE (OTP)
+                    </div>
+                    <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0" style="margin: 0 auto 16px auto;">
+                      <tr>
+                        ${digitCells}
+                      </tr>
+                    </table>
+                    <div style="font-size: 12px; color: #334155; font-weight: 600; margin-bottom: 12px;">
+                      Code: <strong style="font-family: 'Courier New', Courier, monospace; font-size: 14px; color: #0F172A; letter-spacing: 2px;">${cleanOtp}</strong>
+                    </div>
+                    <span style="display: inline-block; background-color: #FEF3C7; border: 1px solid #FDE68A; color: #92400E; font-size: 12px; font-weight: 700; padding: 5px 14px; border-radius: 999px;">
+                      &#9201; Valid for 5 minutes &bull; Single-use only
+                    </span>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Account & Request Details Pill -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#F8FAFC" style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 12px; margin-bottom: 22px;">
+                <tr>
+                  <td align="left" style="padding: 12px 16px; font-size: 12.5px; color: #0F172A; font-weight: 700; border-bottom: 1px solid #E2E8F0;">
+                    Account Email
+                  </td>
+                  <td align="right" style="padding: 12px 16px; font-size: 12.5px; color: #1D4ED8; font-weight: 700; border-bottom: 1px solid #E2E8F0; word-break: break-all;">
+                    ${safeRecipient}
+                  </td>
+                </tr>
+                <tr>
+                  <td align="left" style="padding: 12px 16px; font-size: 12.5px; color: #0F172A; font-weight: 700;">
+                    Requested At
+                  </td>
+                  <td align="right" style="padding: 12px 16px; font-size: 12.5px; color: #334155; font-weight: 600;">
+                    ${sentTime} IST
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Quick Steps -->
+              <div style="font-size: 13.5px; font-weight: 800; color: #0F172A; margin-bottom: 10px;">
+                How to verify:
+              </div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom: 22px;">
+                <tr>
+                  <td width="30" valign="top" style="padding-bottom: 9px;">
+                    <div style="width: 22px; height: 22px; line-height: 22px; background-color: #1D4ED8; color: #FFFFFF; border-radius: 50%; text-align: center; font-size: 11.5px; font-weight: 800;">1</div>
+                  </td>
+                  <td style="font-size: 13px; line-height: 1.5; color: #334155; padding-bottom: 9px;">
+                    Return to the <strong>Apna POS</strong> verification screen.
+                  </td>
+                </tr>
+                <tr>
+                  <td width="30" valign="top" style="padding-bottom: 9px;">
+                    <div style="width: 22px; height: 22px; line-height: 22px; background-color: #1D4ED8; color: #FFFFFF; border-radius: 50%; text-align: center; font-size: 11.5px; font-weight: 800;">2</div>
+                  </td>
+                  <td style="font-size: 13px; line-height: 1.5; color: #334155; padding-bottom: 9px;">
+                    Type the 4-digit passcode <strong>${cleanOtp}</strong> and tap Verify.
+                  </td>
+                </tr>
+                <tr>
+                  <td width="30" valign="top">
+                    <div style="width: 22px; height: 22px; line-height: 22px; background-color: #1D4ED8; color: #FFFFFF; border-radius: 50%; text-align: center; font-size: 11.5px; font-weight: 800;">3</div>
+                  </td>
+                  <td style="font-size: 13px; line-height: 1.5; color: #334155;">
+                    ${stepThree}
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Security Warning Banner -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FEF2F2" style="background-color: #FEF2F2; border-left: 4px solid #DC2626; border-radius: 10px; margin-bottom: 18px;">
+                <tr>
+                  <td style="padding: 13px 15px; font-size: 12.5px; line-height: 1.5; color: #991B1B;">
+                    <strong>&#128274; Security Notice:</strong> Never share this code with anyone. Apna POS team members will never call, message, or email you asking for your OTP.
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #64748B; text-align: center;">
+                Didn't request this email? You can safely ignore it or contact support at
+                <a href="mailto:${safeSender}" style="color: #1D4ED8; font-weight: 700; text-decoration: none;">${safeSender}</a>.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td bgcolor="#F8FAFC" style="background-color: #F8FAFC; border-top: 1px solid #E2E8F0; padding: 18px 24px; text-align: center;">
+              <div style="font-size: 12px; color: #475569; font-weight: 600; margin-bottom: 4px;">
+                Dispatched securely from <strong>${safeSender}</strong> &bull; Apna POS
+              </div>
+              <div style="font-size: 11px; color: #94A3B8;">
+                &copy; ${new Date().getFullYear()} Apna POS Technologies. All rights reserved.
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    return {
+      subject,
+      text,
+      html,
+      attachments: logoAttachment ? [logoAttachment] : [],
+    };
+  }
+
+  /**
+   * Send OTP Verification Email from configured sender (sooftcode@gmail.com)
+   */
+  async sendOtpEmail({ to, otp, purpose = 'verification' }) {
+    const cleanRecipient = String(to || '').trim().toLowerCase();
+    const { user } = this._getSmtpConfig();
+    const senderEmail = user || 'sooftcode@gmail.com';
+    const template = this.buildOtpEmailTemplate({
+      otp,
+      recipientEmail: cleanRecipient,
+      purpose,
+      senderEmail,
+    });
+
+    console.log(`[EmailService] Dispatching ${purpose} OTP email from ${senderEmail} to ${cleanRecipient}`);
+
+    const result = await this._sendMailWithRetry({
+      from: `Apna POS Security <${senderEmail}>`,
+      replyTo: senderEmail,
+      to: cleanRecipient,
+      subject: template.subject,
+      text: template.text,
+      html: template.html,
+      attachments: template.attachments,
+    });
+
+    return {
+      ...result,
+      sender: senderEmail,
+      recipient: cleanRecipient,
+    };
+  }
+
   /**
    * Verify SMTP connection health
    */
   async testConnection() {
+    const { user } = this._getSmtpConfig();
     const transporter = this._getTransporter();
     const recipient = process.env.LEAD_NOTIFICATION_EMAIL || env.LEAD_NOTIFICATION_EMAIL || 'sooftcode@gmail.com';
     if (!transporter) {
@@ -54,8 +399,8 @@ class EmailService {
       return {
         configured: true,
         verified: true,
-        message: 'SMTP Connection Verified! Gmail SMTP is ready to deliver leads.',
-        user: process.env.SMTP_USER || env.SMTP_USER,
+        message: 'SMTP Connection Verified! Gmail SMTP is ready to deliver leads and OTP emails.',
+        user,
         recipient,
       };
     } catch (err) {
@@ -183,31 +528,26 @@ class EmailService {
 
     console.log(`[EmailService] Dispatching lead email for "${lead.restaurantName}" to: ${recipientEmail}`);
 
-    const transporter = this._getTransporter() || this.transporter;
+    const { user } = this._getSmtpConfig();
+    const fromAddress = process.env.SMTP_FROM || env.SMTP_FROM || `Apna POS Leads <${user || 'sooftcode@gmail.com'}>`;
+    const result = await this._sendMailWithRetry({
+      from: fromAddress,
+      to: recipientEmail,
+      subject,
+      html: htmlContent,
+    });
 
-    if (transporter) {
-      try {
-        const fromAddress = process.env.SMTP_FROM || env.SMTP_FROM || `Apna POS Leads <${process.env.SMTP_USER || 'no-reply@apnapos.com'}>`;
-        const info = await transporter.sendMail({
-          from: fromAddress,
-          to: recipientEmail,
-          subject,
-          html: htmlContent,
-        });
-        console.log(`[EmailService] Real Email sent successfully! MessageId: ${info.messageId} to ${recipientEmail}`);
-        return { sent: true, messageId: info.messageId, recipient: recipientEmail };
-      } catch (err) {
-        console.error(`[EmailService] Failed to send email via SMTP:`, err.message);
-        return { sent: false, error: err.message, recipient: recipientEmail };
-      }
-    } else {
-      // SMTP not configured yet: log simulation
+    if (result.sent) {
+      return { sent: true, messageId: result.messageId, recipient: recipientEmail };
+    }
+    if (!result.configured) {
       console.log(`[EmailService] Simulated Email Dispatched (SMTP credentials not configured in .env):`);
       console.log(`To: ${recipientEmail}`);
       console.log(`Subject: ${subject}`);
       console.log(`Phone: ${lead.phone} | Plan: ${lead.selectedPlan} | Source: ${lead.sourceFeature}`);
       return { sent: true, simulated: true, recipient: recipientEmail };
     }
+    return { sent: false, error: result.error, recipient: recipientEmail };
   }
 }
 

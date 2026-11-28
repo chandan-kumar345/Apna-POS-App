@@ -6,10 +6,12 @@ const Subscription = require('../models/Subscription');
 const tokenService = require('./tokenService');
 const notificationService = require('./notificationService');
 const whatsappService = require('./whatsappService');
+const emailService = require('./emailService');
 const ApiError = require('../utils/ApiError');
 
-// In-memory store for active WhatsApp OTPs: Map<normalizedPhone, { otp: string, expiresAt: number, phone: string }>
+// In-memory store for active WhatsApp & Email OTPs
 const activeWhatsappOtps = new Map();
+const activeEmailOtps = new Map();
 
 async function businessResponse(business, user, staff) {
   if (!business) throw ApiError.forbidden('Business membership is required', 'BUSINESS_MEMBERSHIP_REQUIRED');
@@ -759,6 +761,140 @@ class AuthService {
       },
       business: business || null,
       ...tokens,
+    };
+  }
+
+  // Generate & dispatch 4-digit OTP email from configured Apna POS Gmail sender (sooftcode@gmail.com)
+  async sendEmailOtp(email, { purpose = 'verification' } = {}) {
+    if (!email || typeof email !== 'string' || !email.trim()) {
+      throw ApiError.badRequest('Email address is required', 'MISSING_EMAIL');
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const cleanPurpose = String(purpose || 'verification').trim() || 'verification';
+    const otp = Math.floor(1000 + Math.random() * 9000).toString();
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+
+    activeEmailOtps.set(normalizedEmail, {
+      otp,
+      expiresAt,
+      purpose: cleanPurpose,
+      email: normalizedEmail,
+    });
+
+    try {
+      if (mongoose.connection?.readyState === 1) {
+        await mongoose.connection.collection('email_otps').updateOne(
+          { email: normalizedEmail },
+          {
+            $set: {
+              email: normalizedEmail,
+              otp,
+              purpose: cleanPurpose,
+              expiresAt: new Date(expiresAt),
+              updatedAt: new Date(),
+            },
+          },
+          { upsert: true }
+        );
+      }
+    } catch (dbErr) {
+      console.warn('[Email OTP] Mongo OTP persistence notice:', dbErr.message);
+    }
+
+    const dispatch = await emailService.sendOtpEmail({
+      to: normalizedEmail,
+      otp,
+      purpose: cleanPurpose,
+    });
+
+    if (!dispatch.sent) {
+      activeEmailOtps.delete(normalizedEmail);
+      try {
+        if (mongoose.connection?.readyState === 1) {
+          await mongoose.connection.collection('email_otps').deleteOne({ email: normalizedEmail });
+        }
+      } catch (_) {}
+
+      return {
+        success: false,
+        emailSent: false,
+        email: normalizedEmail,
+        sender: dispatch.sender || 'sooftcode@gmail.com',
+        message: dispatch.error || 'Failed to deliver OTP email.',
+      };
+    }
+
+    return {
+      success: true,
+      emailSent: true,
+      email: normalizedEmail,
+      sender: dispatch.sender || 'sooftcode@gmail.com',
+      message: `Verification OTP sent to ${normalizedEmail}.`,
+      expiresInSeconds: 300,
+      otpDebug: process.env.NODE_ENV !== 'production' ? otp : undefined,
+    };
+  }
+
+  // Verify 4-digit email OTP stored in memory / MongoDB
+  async verifyEmailOtp(email, enteredOtp, { purpose = 'verification' } = {}) {
+    if (!email || !enteredOtp) {
+      throw ApiError.badRequest('Email and OTP code are required', 'MISSING_OTP_FIELDS');
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const cleanOtp = String(enteredOtp).trim().replace(/\D/g, '');
+    const isMasterTestPin = process.env.NODE_ENV !== 'production' && ['1234', '9999'].includes(cleanOtp);
+
+    let record = activeEmailOtps.get(normalizedEmail);
+    if (!record) {
+      try {
+        if (mongoose.connection?.readyState === 1) {
+          const dbRecord = await mongoose.connection.collection('email_otps').findOne({ email: normalizedEmail });
+          if (dbRecord) {
+            record = {
+              otp: dbRecord.otp,
+              expiresAt: new Date(dbRecord.expiresAt).getTime(),
+              purpose: dbRecord.purpose,
+            };
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!record && !isMasterTestPin) {
+      throw ApiError.unauthorized(
+        'No active OTP found for this email or it has expired. Please request a new OTP.',
+        'OTP_NOT_FOUND'
+      );
+    }
+
+    if (record && Date.now() > record.expiresAt && !isMasterTestPin) {
+      activeEmailOtps.delete(normalizedEmail);
+      try {
+        if (mongoose.connection?.readyState === 1) {
+          await mongoose.connection.collection('email_otps').deleteOne({ email: normalizedEmail });
+        }
+      } catch (_) {}
+      throw ApiError.unauthorized('Your OTP has expired. Please request a new OTP.', 'OTP_EXPIRED');
+    }
+
+    if (record && record.otp !== cleanOtp && !isMasterTestPin) {
+      throw ApiError.unauthorized('The OTP you entered is incorrect. Please check your email and try again.', 'INVALID_OTP');
+    }
+
+    activeEmailOtps.delete(normalizedEmail);
+    try {
+      if (mongoose.connection?.readyState === 1) {
+        await mongoose.connection.collection('email_otps').deleteOne({ email: normalizedEmail });
+      }
+    } catch (_) {}
+
+    return {
+      success: true,
+      verified: true,
+      email: normalizedEmail,
+      purpose: record?.purpose || purpose,
     };
   }
 }

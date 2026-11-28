@@ -48,13 +48,16 @@ class SuperAdminHeader extends StatelessWidget {
                   ],
                 ),
                 child: ClipOval(
-                  child: Image.asset(
-                    'assets/images/logo.png',
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => const Icon(
-                      Icons.admin_panel_settings_rounded,
-                      color: SuperAdminTheme.primary,
-                      size: 24,
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Image.asset(
+                      'assets/images/apna_pos_brand_logo.png',
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => const Icon(
+                        Icons.admin_panel_settings_rounded,
+                        color: SuperAdminTheme.primary,
+                        size: 24,
+                      ),
                     ),
                   ),
                 ),

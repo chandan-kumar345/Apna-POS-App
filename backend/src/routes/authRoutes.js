@@ -8,6 +8,8 @@ const {
   refreshSchema,
   resetPasswordSchema,
   checkUserSchema,
+  sendEmailOtpSchema,
+  verifyEmailOtpSchema,
 } = require('../validators/authValidator');
 
 const router = express.Router();
@@ -36,6 +38,15 @@ router.post('/send-whatsapp-otp', (req, res, next) =>
 
 router.post('/verify-whatsapp-otp', (req, res, next) =>
   authController.verifyWhatsappOtp(req, res, next)
+);
+
+// Email OTP routes (OTP dispatched from configured Apna POS Gmail account sooftcode@gmail.com)
+router.post('/send-email-otp', validate(sendEmailOtpSchema), (req, res, next) =>
+  authController.sendEmailOtp(req, res, next)
+);
+
+router.post('/verify-email-otp', validate(verifyEmailOtpSchema), (req, res, next) =>
+  authController.verifyEmailOtp(req, res, next)
 );
 
 router.post('/reset-password', validate(resetPasswordSchema), (req, res, next) =>

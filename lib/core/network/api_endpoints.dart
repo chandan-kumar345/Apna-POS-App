@@ -358,6 +358,8 @@ class ApiEndpoints {
   static const String staffLogin = '/auth/staff-login';
   static const String sendWhatsappOtp = '/auth/send-whatsapp-otp';
   static const String verifyWhatsappOtp = '/auth/verify-whatsapp-otp';
+  static const String sendEmailOtp = '/auth/send-email-otp';
+  static const String verifyEmailOtp = '/auth/verify-email-otp';
   static const String resetPassword = '/auth/reset-password';
   static const String refresh = '/auth/refresh';
   static const String logout = '/auth/logout';

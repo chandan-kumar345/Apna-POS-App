@@ -123,7 +123,7 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
     });
 
     try {
-      await EmailService().sendOtpEmail(email);
+      await EmailService().sendOtpEmail(email, purpose: 'forgot_password');
       if (!mounted) return;
 
       setState(() {
@@ -168,7 +168,11 @@ class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
     }
 
     // 3. Verify OTP code
-    final isOtpValid = EmailService().verifyOtp(email, otp);
+    final isOtpValid = await EmailService().verifyOtpAsync(
+      email,
+      otp,
+      purpose: 'forgot_password',
+    );
     if (!isOtpValid) {
       setState(() => _errorMessage = 'Invalid or expired OTP code. Please check your email or click Resend.');
       return;

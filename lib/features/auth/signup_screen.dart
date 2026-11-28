@@ -191,9 +191,23 @@ class _RegisterFormWidgetState extends State<RegisterFormWidget> {
 
     try {
       // Dispatch OTP Email from sooftcode@gmail.com
-      await EmailService().sendOtpEmail(emailText);
+      await EmailService().sendOtpEmail(emailText, purpose: 'signup');
     } catch (e) {
-      debugPrint('OTP dispatch warning: $e');
+      if (mounted) {
+        setState(() => _isLoading = false);
+        final msg = e.toString().replaceFirst('Exception: ', '').trim();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.redAccent,
+            content: Text(
+              msg.isEmpty ? 'Failed to send verification OTP email.' : msg,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+      return;
     }
 
     if (mounted) {
@@ -387,18 +401,32 @@ class _RegisterFormWidgetState extends State<RegisterFormWidget> {
                                         otpError = null;
                                         otpController.clear();
                                       });
-                                      await EmailService().sendOtpEmail(emailText);
-                                      if (context.mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(
-                                            backgroundColor: GlassTheme.primaryNavy,
-                                            content: Text(
-                                              'OTP verification code resent to $emailText',
-                                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                                            ),
-                                            duration: const Duration(seconds: 4),
-                                          ),
+                                      try {
+                                        await EmailService().sendOtpEmail(
+                                          emailText,
+                                          purpose: 'signup',
                                         );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              backgroundColor: GlassTheme.primaryNavy,
+                                              content: Text(
+                                                'OTP verification code resent to $emailText',
+                                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                                              ),
+                                              duration: const Duration(seconds: 4),
+                                            ),
+                                          );
+                                        }
+                                      } catch (e) {
+                                        if (context.mounted) {
+                                          final msg = e.toString().replaceFirst('Exception: ', '').trim();
+                                          setDialogState(() {
+                                            otpError = msg.isEmpty
+                                                ? 'Failed to resend OTP email. Please try again.'
+                                                : msg;
+                                          });
+                                        }
                                       }
                                     },
                                     style: TextButton.styleFrom(
@@ -458,8 +486,11 @@ class _RegisterFormWidgetState extends State<RegisterFormWidget> {
                                             otpError = null;
                                           });
 
-                                          final isOtpValid =
-                                              EmailService().verifyOtp(emailText, enteredCode);
+                                          final isOtpValid = await EmailService().verifyOtpAsync(
+                                            emailText,
+                                            enteredCode,
+                                            purpose: 'signup',
+                                          );
 
                                           if (!isOtpValid) {
                                             setDialogState(() {

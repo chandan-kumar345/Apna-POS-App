@@ -118,6 +118,39 @@ class AuthController {
       next(error);
     }
   }
+
+  // Send 4-digit OTP email from configured Apna POS Gmail sender
+  async sendEmailOtp(req, res, next) {
+    try {
+      const { email, purpose } = req.body;
+      const result = await authService.sendEmailOtp(email, { purpose });
+      if (!result.success) {
+        return res.status(502).json({
+          success: false,
+          emailSent: false,
+          message: result.message,
+          error: {
+            code: 'EMAIL_OTP_DISPATCH_FAILED',
+            message: result.message,
+          },
+        });
+      }
+      return ApiResponse.success(res, result, result.message);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Verify 4-digit OTP sent via email
+  async verifyEmailOtp(req, res, next) {
+    try {
+      const { email, otp, purpose } = req.body;
+      const result = await authService.verifyEmailOtp(email, otp, { purpose });
+      return ApiResponse.success(res, result, 'Email OTP verified successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new AuthController();

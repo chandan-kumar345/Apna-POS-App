@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,106 @@ class LoyaltyService {
   LoyaltyBrandingModel? _cachedBranding;
 
   LoyaltyBrandingModel? get cachedBranding => _cachedBranding;
+
+  // Fast in-memory & persistent customer loyalty cache + realtime broadcast stream
+  final Map<String, CustomerLoyaltyModel> _customerLoyaltyCache = {};
+  final Map<String, DateTime> _customerLoyaltyCacheTimes = {};
+  final Map<String, Future<CustomerLoyaltyModel?>> _inFlightCustomerQueries = {};
+  final StreamController<CustomerLoyaltyModel> _customerLoyaltyStreamController =
+      StreamController<CustomerLoyaltyModel>.broadcast();
+  static const String _customerCachePrefsKey = 'apna_pos_customer_loyalty_cache_v1';
+
+  Stream<CustomerLoyaltyModel> get customerLoyaltyUpdates =>
+      _customerLoyaltyStreamController.stream;
+
+  /// Normalizes phone numbers so '+91 9709593705', '919709593705', and '9709593705' share one cache key.
+  static String normalizePhoneKey(String phone) {
+    final trimmed = phone.trim().toLowerCase();
+    if (trimmed.isEmpty) return '';
+    final digits = trimmed.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length >= 10) {
+      return digits.substring(digits.length - 10);
+    }
+    return digits.isNotEmpty ? digits : trimmed;
+  }
+
+  /// Synchronously peeks cached customer loyalty for instant 0ms UI rendering.
+  static CustomerLoyaltyModel? peekCachedCustomerLoyalty(String phone) =>
+      _instance.getCachedCustomerLoyalty(phone);
+
+  CustomerLoyaltyModel? getCachedCustomerLoyalty(String phone) {
+    final key = normalizePhoneKey(phone);
+    if (key.isEmpty) return null;
+    return _customerLoyaltyCache[key];
+  }
+
+  /// Applies a real-time socket or local balance update into cache and notifies Cart / Redeem listeners.
+  void applyRealtimeCustomerLoyaltyUpdate(Map<String, dynamic> data) {
+    final phone = data['customerPhone']?.toString() ?? data['phone']?.toString() ?? '';
+    final key = normalizePhoneKey(phone);
+    if (key.isEmpty) return;
+
+    final existing = _customerLoyaltyCache[key];
+    final pointsBalance = (data['pointsBalance'] as num?)?.toInt() ??
+        (data['newBalance'] as num?)?.toInt() ??
+        (data['remainingBalance'] as num?)?.toInt() ??
+        existing?.pointsBalance ??
+        0;
+    final cashbackBalance = (data['cashbackBalance'] as num?)?.toDouble() ??
+        (data['newCashbackBalance'] as num?)?.toDouble() ??
+        (data['remainingCashbackBalance'] as num?)?.toDouble() ??
+        existing?.cashbackBalance ??
+        0.0;
+
+    final updated = CustomerLoyaltyModel(
+      customerPhone: phone.trim().isNotEmpty ? phone.trim() : (existing?.customerPhone ?? key),
+      customerName: (data['customerName']?.toString().trim().isNotEmpty ?? false)
+          ? data['customerName'].toString().trim()
+          : (existing?.customerName ?? ''),
+      pointsBalance: pointsBalance < 0 ? 0 : pointsBalance,
+      cashbackBalance: cashbackBalance < 0 ? 0.0 : cashbackBalance,
+      totalCashbackEarned:
+          (data['totalCashbackEarned'] as num?)?.toDouble() ?? existing?.totalCashbackEarned ?? 0.0,
+      totalCashbackRedeemed:
+          (data['totalCashbackRedeemed'] as num?)?.toDouble() ?? existing?.totalCashbackRedeemed ?? 0.0,
+      totalVisits: (data['totalVisits'] as num?)?.toInt() ?? existing?.totalVisits ?? 0,
+      totalPointsEarned:
+          (data['totalPointsEarned'] as num?)?.toInt() ?? existing?.totalPointsEarned ?? 0,
+      totalPointsRedeemed:
+          (data['totalPointsRedeemed'] as num?)?.toInt() ?? existing?.totalPointsRedeemed ?? 0,
+      pointsName: (data['pointsName']?.toString().trim().isNotEmpty ?? false)
+          ? data['pointsName'].toString().trim()
+          : (existing?.pointsName ?? 'Cookie'),
+      programName: (data['programName']?.toString().trim().isNotEmpty ?? false)
+          ? data['programName'].toString().trim()
+          : (existing?.programName ?? 'THE ROYAL GARDENIA'),
+      isProgramActive: data.containsKey('isProgramActive')
+          ? data['isProgramActive'] != false
+          : (existing?.isProgramActive ?? true),
+      hasActiveCashback: data.containsKey('hasActiveCashback')
+          ? data['hasActiveCashback'] == true
+          : (existing?.hasActiveCashback ?? (cashbackBalance > 0)),
+      orderTypes: data['orderTypes'] is List
+          ? (data['orderTypes'] as List).map((e) => e.toString()).toList()
+          : (existing?.orderTypes ?? const ['DineIn', 'Takeaway']),
+      unlockedStages: data['unlockedStages'] is List
+          ? (data['unlockedStages'] as List).map((e) => e.toString()).toList()
+          : (existing?.unlockedStages ?? const []),
+      availableStages: existing?.availableStages ?? const [],
+    );
+
+    _cacheCustomerLoyalty(key, updated);
+    if (!_customerLoyaltyStreamController.isClosed) {
+      _customerLoyaltyStreamController.add(updated);
+    }
+  }
+
+  void _cacheCustomerLoyalty(String key, CustomerLoyaltyModel model) {
+    if (key.isEmpty) return;
+    _customerLoyaltyCache[key] = model;
+    _customerLoyaltyCacheTimes[key] = DateTime.now();
+    unawaited(_persistCustomerLoyaltyToPrefs(key, model));
+  }
 
   /// Default fallback programs if fresh offline or first launch
   LoyaltyBrandingModel getDefaultLoyaltyBranding() {
@@ -359,21 +460,81 @@ class LoyaltyService {
     );
   }
 
-  /// Fetch Customer Loyalty Profile by Phone
-  Future<CustomerLoyaltyModel?> getCustomerLoyalty(String phone, {String name = ''}) async {
-    if (phone.trim().isEmpty) return null;
+  /// Load cached Customer Loyalty Profile from memory or SharedPreferences
+  Future<CustomerLoyaltyModel?> loadCachedCustomerLoyalty(String phone) async {
+    final key = normalizePhoneKey(phone);
+    if (key.isEmpty) return null;
+    final inMem = _customerLoyaltyCache[key];
+    if (inMem != null) return inMem;
+    final fromPrefs = await _loadCustomerLoyaltyFromPrefs(key);
+    if (fromPrefs != null) {
+      _customerLoyaltyCache[key] = fromPrefs;
+      _customerLoyaltyCacheTimes[key] = DateTime.now();
+    }
+    return fromPrefs;
+  }
 
+  /// Fetch Customer Loyalty Profile by Phone (deduplicated, cached, offline-resilient)
+  Future<CustomerLoyaltyModel?> getCustomerLoyalty(String phone, {String name = ''}) async {
+    return getCustomerLoyaltyFast(phone, name: name, forceRefresh: true);
+  }
+
+  Future<CustomerLoyaltyModel?> getCustomerLoyaltyFast(
+    String phone, {
+    String name = '',
+    bool forceRefresh = false,
+  }) async {
+    final cleanPhone = phone.trim();
+    if (cleanPhone.isEmpty) return null;
+
+    final key = normalizePhoneKey(cleanPhone);
+    if (!forceRefresh) {
+      final cached = _customerLoyaltyCache[key];
+      final cachedAt = _customerLoyaltyCacheTimes[key];
+      if (cached != null &&
+          cachedAt != null &&
+          DateTime.now().difference(cachedAt).inSeconds < 5) {
+        return cached;
+      }
+    }
+
+    if (_inFlightCustomerQueries.containsKey(key)) {
+      return _inFlightCustomerQueries[key]!;
+    }
+
+    final future = _fetchCustomerLoyaltyFromServer(cleanPhone, key, name: name);
+    _inFlightCustomerQueries[key] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightCustomerQueries[key], future)) {
+        _inFlightCustomerQueries.remove(key);
+      }
+    }
+  }
+
+  Future<CustomerLoyaltyModel?> _fetchCustomerLoyaltyFromServer(
+    String cleanPhone,
+    String cacheKey, {
+    String name = '',
+  }) async {
     try {
       final isAuth = await _authService.isAuthenticated();
       if (isAuth) {
-        final uri = '${ApiEndpoints.loyaltyCustomer}/${phone.trim()}${name.isNotEmpty ? '?name=${Uri.encodeComponent(name)}' : ''}';
+        final uri =
+            '${ApiEndpoints.loyaltyCustomer}/$cleanPhone${name.isNotEmpty ? '?name=${Uri.encodeComponent(name)}' : ''}';
         final response = await _apiClient.get(uri);
         if (response != null) {
           final data = (response is Map<String, dynamic> && response.containsKey('data'))
               ? response['data']
               : response;
           if (data is Map<String, dynamic>) {
-            return CustomerLoyaltyModel.fromJson(data);
+            final model = CustomerLoyaltyModel.fromJson(data);
+            _cacheCustomerLoyalty(cacheKey, model);
+            if (!_customerLoyaltyStreamController.isClosed) {
+              _customerLoyaltyStreamController.add(model);
+            }
+            return model;
           }
         }
       }
@@ -381,7 +542,7 @@ class LoyaltyService {
       debugPrint('[LoyaltyService.getCustomerLoyalty] API error: $e');
     }
 
-    return null;
+    return _customerLoyaltyCache[cacheKey] ?? await _loadCustomerLoyaltyFromPrefs(cacheKey);
   }
 
   /// Request OTP for Stage Level or Custom Cashback Loyalty Redemption
@@ -482,9 +643,17 @@ class LoyaltyService {
           },
         );
         if (response != null) {
-          return (response is Map<String, dynamic> && response.containsKey('data'))
+          final resData = (response is Map<String, dynamic> && response.containsKey('data'))
               ? (response['data'] as Map<String, dynamic>)
               : (response as Map<String, dynamic>);
+          applyRealtimeCustomerLoyaltyUpdate({
+            'customerPhone': phone.trim(),
+            if (resData.containsKey('remainingBalance'))
+              'pointsBalance': resData['remainingBalance'],
+            if (resData.containsKey('remainingCashbackBalance'))
+              'cashbackBalance': resData['remainingCashbackBalance'],
+          });
+          return resData;
         }
       }
     } catch (e) {
@@ -514,6 +683,47 @@ class LoyaltyService {
       return response;
     }
     return {'success': false, 'message': 'Unexpected server response'};
+  }
+
+  Future<void> _persistCustomerLoyaltyToPrefs(
+    String cacheKey,
+    CustomerLoyaltyModel model,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_customerCachePrefsKey);
+      final Map<String, dynamic> cacheMap = raw != null && raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      cacheMap[cacheKey] = model.toJson();
+      if (cacheMap.length > 50) {
+        final keysToRemove = cacheMap.keys.take(cacheMap.length - 50).toList();
+        for (final k in keysToRemove) {
+          cacheMap.remove(k);
+        }
+      }
+      await prefs.setString(_customerCachePrefsKey, jsonEncode(cacheMap));
+    } catch (_) {}
+  }
+
+  Future<CustomerLoyaltyModel?> _loadCustomerLoyaltyFromPrefs(String cacheKey) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_customerCachePrefsKey);
+      if (raw != null && raw.isNotEmpty) {
+        final cacheMap = jsonDecode(raw) as Map<String, dynamic>;
+        final entry = cacheMap[cacheKey];
+        if (entry is Map<String, dynamic>) {
+          return CustomerLoyaltyModel.fromJson(entry);
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void clearCustomerLoyaltyCache() {
+    _customerLoyaltyCache.clear();
+    _customerLoyaltyCacheTimes.clear();
   }
 
   Future<void> _persistBrandingToPrefs(LoyaltyBrandingModel branding) async {

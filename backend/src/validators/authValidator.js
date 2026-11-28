@@ -80,6 +80,41 @@ const checkUserSchema = Joi.object({
   phone: Joi.string().allow('', null).optional(),
 });
 
+const sendEmailOtpSchema = Joi.object({
+  email: Joi.string()
+    .email()
+    .required()
+    .trim()
+    .lowercase()
+    .messages({
+      'string.empty': 'Email is required',
+      'string.email': 'Please provide a valid email address',
+      'any.required': 'Email is required',
+    }),
+  purpose: Joi.string().trim().max(40).allow('', null).optional(),
+});
+
+const verifyEmailOtpSchema = Joi.object({
+  email: Joi.string()
+    .email()
+    .required()
+    .trim()
+    .lowercase()
+    .messages({
+      'string.empty': 'Email is required',
+      'string.email': 'Please provide a valid email address',
+      'any.required': 'Email is required',
+    }),
+  otp: Joi.string()
+    .trim()
+    .required()
+    .messages({
+      'string.empty': 'OTP code is required',
+      'any.required': 'OTP code is required',
+    }),
+  purpose: Joi.string().trim().max(40).allow('', null).optional(),
+});
+
 module.exports = {
   registerSchema,
   loginSchema,
@@ -87,5 +122,7 @@ module.exports = {
   refreshSchema,
   resetPasswordSchema,
   checkUserSchema,
+  sendEmailOtpSchema,
+  verifyEmailOtpSchema,
 };
 

@@ -14,18 +14,22 @@ class AuthInterceptor extends Interceptor {
     // ignore: prefer_initializing_formals
     : _refreshClient = refreshClient;
 
+  static bool _isPublicAuthPath(String path) {
+    return path.contains('/auth/login') ||
+        path.contains('/auth/register') ||
+        path.contains('/auth/refresh') ||
+        path.contains('/auth/refresh-token') ||
+        path.contains('/auth/reset-password') ||
+        path.contains('/auth/send-email-otp') ||
+        path.contains('/auth/verify-email-otp');
+  }
+
   @override
   Future<void> onRequest(
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final path = options.path;
-    final isAuthEndpoint =
-        path.contains('/auth/login') ||
-        path.contains('/auth/register') ||
-        path.contains('/auth/refresh') ||
-        path.contains('/auth/refresh-token') ||
-        path.contains('/auth/reset-password');
+    final isAuthEndpoint = _isPublicAuthPath(options.path);
 
     if (!isAuthEndpoint && !options.headers.containsKey('Authorization')) {
       var accessToken = await _storageService.getAccessToken();
@@ -71,13 +75,7 @@ class AuthInterceptor extends Interceptor {
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    final path = err.requestOptions.path;
-    final isAuthNonRefreshable =
-        path.contains('/auth/login') ||
-        path.contains('/auth/register') ||
-        path.contains('/auth/refresh') ||
-        path.contains('/auth/refresh-token') ||
-        path.contains('/auth/reset-password');
+    final isAuthNonRefreshable = _isPublicAuthPath(err.requestOptions.path);
 
     if (err.response?.statusCode != 401 ||
         isAuthNonRefreshable ||

@@ -21,7 +21,10 @@ class RegistrationRemoteDataSource implements IRegistrationRemoteDataSource {
   @override
   Future<Map<String, dynamic>> registerFullUser(RegistrationRequestModel model) async {
     // Send Email OTP from sooftcode@gmail.com to user's registered email
-    await _emailService.sendOtpEmail(model.entity.email);
+    await _emailService.sendOtpEmail(
+      model.entity.email,
+      purpose: 'registration',
+    );
 
     try {
       final formData = await model.toFormData();
@@ -74,13 +77,20 @@ class RegistrationRemoteDataSource implements IRegistrationRemoteDataSource {
       if (response.statusCode == 200) return true;
     } catch (_) {}
     
-    // Verify against EmailService active OTPs or local demo fallback
-    return _emailService.verifyOtp(identifier, code);
+    // Verify against backend/EmailService active OTPs
+    return await _emailService.verifyOtpAsync(
+      identifier,
+      code,
+      purpose: purpose,
+    );
   }
 
   @override
   Future<bool> resendOtp(String identifier, String channel) async {
-    await _emailService.sendOtpEmail(identifier);
+    await _emailService.sendOtpEmail(
+      identifier,
+      purpose: channel == 'email' ? 'registration' : channel,
+    );
     try {
       final response = await _dio.post('/api/v1/auth/resend-otp', data: {
         'identifier': identifier,

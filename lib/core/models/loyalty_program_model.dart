@@ -1202,6 +1202,16 @@ class AvailableRewardStageModel {
       isUnlocked: json['isUnlocked'] == true,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'requiredPoints': requiredPoints,
+        'rewardType': rewardType,
+        'rewardValue': rewardValue,
+        'minimumPurchase': minimumPurchase,
+        'freeItemName': freeItemName,
+        'isUnlocked': isUnlocked,
+      };
 }
 
 class CustomerLoyaltyModel {
@@ -1285,5 +1295,24 @@ class CustomerLoyaltyModel {
       availableStages: stages,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'customerPhone': customerPhone,
+        'customerName': customerName,
+        'pointsBalance': pointsBalance,
+        'cashbackBalance': cashbackBalance,
+        'totalCashbackEarned': totalCashbackEarned,
+        'totalCashbackRedeemed': totalCashbackRedeemed,
+        'totalVisits': totalVisits,
+        'totalPointsEarned': totalPointsEarned,
+        'totalPointsRedeemed': totalPointsRedeemed,
+        'pointsName': pointsName,
+        'programName': programName,
+        'isProgramActive': isProgramActive,
+        'hasActiveCashback': hasActiveCashback,
+        'orderTypes': orderTypes,
+        'unlockedStages': unlockedStages,
+        'availableStages': availableStages.map((s) => s.toJson()).toList(),
+      };
 }
 

@@ -1,5 +1,6 @@
 const request = require('supertest');
 const app = require('../src/app');
+const emailService = require('../src/services/emailService');
 require('./setup');
 
 describe('Authentication APIs (/api/v1/auth)', () => {
@@ -227,6 +228,136 @@ describe('Authentication APIs (/api/v1/auth)', () => {
 
       expect(resetRes.status).toBe(404);
       expect(resetRes.body.success).toBe(false);
+    });
+  });
+
+  describe('Email OTP endpoints (/api/v1/auth/send-email-otp & /verify-email-otp)', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('should send OTP email and verify the issued OTP code', async () => {
+      let capturedPayload = null;
+      jest.spyOn(emailService, 'sendOtpEmail').mockImplementation(async (payload) => {
+        capturedPayload = payload;
+        return {
+          sent: true,
+          messageId: 'mock-msg-id-123',
+          sender: 'sooftcode@gmail.com',
+          recipient: payload.to,
+        };
+      });
+
+      const sendRes = await request(app)
+        .post('/api/v1/auth/send-email-otp')
+        .send({ email: 'Owner.Test@Example.com', purpose: 'signup' });
+
+      expect(sendRes.status).toBe(200);
+      expect(sendRes.body.success).toBe(true);
+      expect(sendRes.body.data.emailSent).toBe(true);
+      expect(sendRes.body.data.sender).toBe('sooftcode@gmail.com');
+      expect(sendRes.body.data.email).toBe('owner.test@example.com');
+      expect(capturedPayload).toBeTruthy();
+      expect(capturedPayload.otp).toMatch(/^\d{4}$/);
+
+      // Wrong code should fail (using 0000 which is outside 1000..9999 and not master test PIN)
+      const badVerifyRes = await request(app)
+        .post('/api/v1/auth/verify-email-otp')
+        .send({ email: 'owner.test@example.com', otp: '0000', purpose: 'signup' });
+
+      expect(badVerifyRes.status).toBe(401);
+      expect(badVerifyRes.body.success).toBe(false);
+      expect(badVerifyRes.body.error.code).toBe('INVALID_OTP');
+
+      // Issued code should verify cleanly
+      const verifyRes = await request(app)
+        .post('/api/v1/auth/verify-email-otp')
+        .send({ email: 'owner.test@example.com', otp: capturedPayload.otp, purpose: 'signup' });
+
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.success).toBe(true);
+      expect(verifyRes.body.data.verified).toBe(true);
+    });
+
+    it('should return 502 EMAIL_OTP_DISPATCH_FAILED when SMTP delivery fails', async () => {
+      jest.spyOn(emailService, 'sendOtpEmail').mockResolvedValue({
+        sent: false,
+        sender: 'sooftcode@gmail.com',
+        recipient: 'fail_delivery@example.com',
+        error: '535 Username and Password not accepted',
+      });
+
+      const sendRes = await request(app)
+        .post('/api/v1/auth/send-email-otp')
+        .send({ email: 'fail_delivery@example.com', purpose: 'forgot_password' });
+
+      expect(sendRes.status).toBe(502);
+      expect(sendRes.body.success).toBe(false);
+      expect(sendRes.body.emailSent).toBe(false);
+      expect(sendRes.body.error.code).toBe('EMAIL_OTP_DISPATCH_FAILED');
+    });
+
+    it('should reject invalid email format with 422 validation error', async () => {
+      const res = await request(app)
+        .post('/api/v1/auth/send-email-otp')
+        .send({ email: 'invalid-email' });
+
+      expect(res.status).toBe(422);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('should reject expired OTP after 5 minutes', async () => {
+      let capturedOtp = null;
+      jest.spyOn(emailService, 'sendOtpEmail').mockImplementation(async (payload) => {
+        capturedOtp = payload.otp;
+        return {
+          sent: true,
+          messageId: 'mock-msg-expiry',
+          sender: 'sooftcode@gmail.com',
+          recipient: payload.to,
+        };
+      });
+
+      const startMs = Date.now();
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(startMs);
+
+      const sendRes = await request(app)
+        .post('/api/v1/auth/send-email-otp')
+        .send({ email: 'expiry_test@example.com', purpose: 'signup' });
+      expect(sendRes.status).toBe(200);
+
+      // Advance clock by 6 minutes
+      nowSpy.mockReturnValue(startMs + 6 * 60 * 1000);
+
+      const verifyRes = await request(app)
+        .post('/api/v1/auth/verify-email-otp')
+        .send({ email: 'expiry_test@example.com', otp: capturedOtp, purpose: 'signup' });
+
+      expect(verifyRes.status).toBe(401);
+      expect(verifyRes.body.success).toBe(false);
+      expect(verifyRes.body.error.code).toBe('OTP_EXPIRED');
+    });
+
+    it('should build enhanced OTP email HTML with split digit tiles, CID logo, and escaped recipient', () => {
+      const tpl = emailService.buildOtpEmailTemplate({
+        otp: '4829',
+        recipientEmail: '<script>alert(1)</script>@example.com',
+        purpose: 'forgot_password',
+        senderEmail: 'sooftcode@gmail.com',
+      });
+
+      expect(tpl.subject).toBe('4829 is your Apna POS password reset OTP');
+      expect(tpl.html).toContain('Reset Your Apna POS Password');
+      expect(tpl.html).toContain('sooftcode@gmail.com');
+      expect(tpl.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;@example.com');
+      expect(tpl.html).not.toContain('<script>alert(1)</script>');
+      expect(tpl.html).toContain('cid:apna_pos_logo');
+      expect(tpl.attachments.length).toBe(1);
+      expect(tpl.attachments[0].cid).toBe('apna_pos_logo');
+      expect(tpl.html).toContain('>4<');
+      expect(tpl.html).toContain('>8<');
+      expect(tpl.html).toContain('>2<');
+      expect(tpl.html).toContain('>9<');
     });
   });
 });

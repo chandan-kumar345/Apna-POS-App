@@ -26,6 +26,7 @@ typedef OrderUpdatedCallback = void Function(Map<String, dynamic> data);
 typedef OrderCreatedCallback = void Function(OrderModel order);
 typedef OrderDeletedCallback = void Function(Map<String, dynamic> data);
 typedef SubscriptionUpdateCallback = void Function(Map<String, dynamic> data);
+typedef LoyaltyUpdatedCallback = void Function(Map<String, dynamic> data);
 typedef WhatsAppMessageCallback = void Function(Map<String, dynamic> data);
 typedef WhatsAppChatUpdateCallback = void Function(Map<String, dynamic> data);
 typedef WhatsAppMessageUpdatedCallback = void Function(Map<String, dynamic> data);
@@ -56,6 +57,7 @@ class SocketService {
   OrderCreatedCallback? onOrderCreated;
   OrderDeletedCallback? onOrderDeleted;
   SubscriptionUpdateCallback? onSubscriptionUpdated;
+  LoyaltyUpdatedCallback? onLoyaltyUpdated;
   WhatsAppMessageCallback? onWhatsAppMessage;
   WhatsAppChatUpdateCallback? onWhatsAppChatUpdated;
   WhatsAppMessageUpdatedCallback? onWhatsAppMessageUpdated;
@@ -178,6 +180,9 @@ class SocketService {
       // Subscription updated events (real-time toggle from MongoDB Compass or API)
       socket.on('subscription:updated', (data) => _handleSubscriptionUpdated(data));
 
+      // Real-time customer loyalty points & cashback balance updates
+      socket.on('loyalty:updated', (data) => _handleLoyaltyUpdated(data));
+
       // Instant push notification delivery (<50ms)
       socket.on('notification:new', (data) => _handleNotificationNew(data));
 
@@ -236,6 +241,20 @@ class SocketService {
     _currentBusinessId = businessId.trim();
     if (_socket != null && _socket!.connected) {
       joinAllRelevantRooms(businessId: _currentBusinessId);
+    }
+  }
+
+  void _handleLoyaltyUpdated(dynamic data) {
+    try {
+      if (data == null) return;
+      final Map<String, dynamic> rawMap =
+          data is Map ? Map<String, dynamic>.from(data) : {};
+      if (rawMap.isNotEmpty) {
+        debugPrint('[SocketService] Received loyalty:updated event for: ${rawMap['customerPhone']}');
+        onLoyaltyUpdated?.call(rawMap);
+      }
+    } catch (e) {
+      debugPrint('[SocketService] Error processing loyalty:updated event: $e');
     }
   }
 

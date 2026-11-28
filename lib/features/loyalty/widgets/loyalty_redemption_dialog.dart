@@ -8,6 +8,7 @@ class LoyaltyRedemptionDialog extends StatefulWidget {
   final String customerPhone;
   final String customerName;
   final double currentOrderTotal;
+  final CustomerLoyaltyModel? initialLoyalty;
   final void Function(double discountAmount, String stageId, int pointsToRedeem) onDiscountApplied;
   final LoyaltyService? loyaltyService;
 
@@ -16,6 +17,7 @@ class LoyaltyRedemptionDialog extends StatefulWidget {
     required this.customerPhone,
     this.customerName = '',
     required this.currentOrderTotal,
+    this.initialLoyalty,
     required this.onDiscountApplied,
     this.loyaltyService,
   });
@@ -25,6 +27,7 @@ class LoyaltyRedemptionDialog extends StatefulWidget {
     required String customerPhone,
     String customerName = '',
     required double currentOrderTotal,
+    CustomerLoyaltyModel? initialLoyalty,
     required void Function(double discountAmount, String stageId, int pointsToRedeem) onDiscountApplied,
   }) {
     return showModalBottomSheet(
@@ -36,6 +39,7 @@ class LoyaltyRedemptionDialog extends StatefulWidget {
         customerPhone: customerPhone,
         customerName: customerName,
         currentOrderTotal: currentOrderTotal,
+        initialLoyalty: initialLoyalty,
         onDiscountApplied: onDiscountApplied,
       ),
     );
@@ -50,9 +54,12 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
   static const Color _primaryGreen = Color(0xFF047857);
 
   bool _isLoading = true;
+  bool _isRefreshing = false;
+  bool _userAdjustedRedeemAmount = false;
   String? _errorMessage;
   CustomerLoyaltyModel? _customerLoyalty;
   double _redeemAmount = 0.0;
+  StreamSubscription<CustomerLoyaltyModel>? _loyaltySub;
 
   // OTP Step State
   bool _isOtpStep = false;
@@ -65,14 +72,52 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
   int _resendCountdown = 60;
   Timer? _countdownTimer;
 
+  double _initialRedeemFor(CustomerLoyaltyModel? loyalty) {
+    final available = loyalty?.cashbackBalance ?? 0.0;
+    final maxEligible = widget.currentOrderTotal > 0
+        ? min(available, widget.currentOrderTotal)
+        : available;
+    return maxEligible > 0 ? maxEligible : 0.0;
+  }
+
   @override
   void initState() {
     super.initState();
-    _fetchCustomerLoyalty();
+    final seed = widget.initialLoyalty ??
+        (widget.loyaltyService == null
+            ? LoyaltyService.peekCachedCustomerLoyalty(widget.customerPhone)
+            : null);
+    if (seed != null) {
+      _customerLoyalty = seed;
+      _isLoading = false;
+      _redeemAmount = _initialRedeemFor(seed);
+    }
+
+    if (widget.loyaltyService == null) {
+      final targetKey = LoyaltyService.normalizePhoneKey(widget.customerPhone);
+      _loyaltySub = _loyaltyService.customerLoyaltyUpdates.listen((updated) {
+        if (!mounted || targetKey.isEmpty) return;
+        if (LoyaltyService.normalizePhoneKey(updated.customerPhone) == targetKey) {
+          setState(() {
+            _customerLoyalty = updated;
+            _isLoading = false;
+            final maxEligible = _maxRedeemable;
+            if (!_userAdjustedRedeemAmount) {
+              _redeemAmount = maxEligible > 0 ? maxEligible : 0.0;
+            } else if (_redeemAmount > maxEligible) {
+              _redeemAmount = maxEligible;
+            }
+          });
+        }
+      });
+    }
+
+    _fetchCustomerLoyalty(silent: seed != null);
   }
 
   @override
   void dispose() {
+    _loyaltySub?.cancel();
     _countdownTimer?.cancel();
     _otpController.dispose();
     _customPointsController.dispose();
@@ -92,11 +137,37 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
     });
   }
 
-  Future<void> _fetchCustomerLoyalty() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _fetchCustomerLoyalty({bool silent = false}) async {
+    if (silent) {
+      if (mounted) {
+        setState(() {
+          _isRefreshing = true;
+          _errorMessage = null;
+        });
+      }
+    } else {
+      if (mounted) {
+        setState(() {
+          _isLoading = true;
+          _errorMessage = null;
+        });
+      }
+      // Race in persistent cache load when using singleton so cold-start opens nearly instantly
+      if (widget.loyaltyService == null) {
+        unawaited(_loyaltyService.loadCachedCustomerLoyalty(widget.customerPhone).then((cached) {
+          if (mounted && cached != null && _customerLoyalty == null) {
+            setState(() {
+              _customerLoyalty = cached;
+              _isLoading = false;
+              _isRefreshing = true;
+              if (!_userAdjustedRedeemAmount) {
+                _redeemAmount = _initialRedeemFor(cached);
+              }
+            });
+          }
+        }));
+      }
+    }
 
     try {
       final loyalty = await _loyaltyService.getCustomerLoyalty(
@@ -105,21 +176,30 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
       );
 
       if (mounted) {
-        final available = loyalty?.cashbackBalance ?? 0.0;
+        final effective = loyalty ?? _customerLoyalty;
+        final available = effective?.cashbackBalance ?? 0.0;
         final maxEligible = widget.currentOrderTotal > 0
             ? min(available, widget.currentOrderTotal)
             : available;
         setState(() {
-          _customerLoyalty = loyalty;
+          _customerLoyalty = effective;
           _isLoading = false;
-          _redeemAmount = maxEligible > 0 ? maxEligible : 0.0;
+          _isRefreshing = false;
+          if (!_userAdjustedRedeemAmount) {
+            _redeemAmount = maxEligible > 0 ? maxEligible : 0.0;
+          } else if (_redeemAmount > maxEligible) {
+            _redeemAmount = maxEligible;
+          }
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _errorMessage = 'Could not load loyalty balance: $e';
+          if (_customerLoyalty == null) {
+            _errorMessage = 'Could not load loyalty balance: $e';
+          }
           _isLoading = false;
+          _isRefreshing = false;
         });
       }
     }
@@ -158,6 +238,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
     final maxVal = _maxRedeemable;
     if (maxVal <= 0) return;
     setState(() {
+      _userAdjustedRedeemAmount = true;
       _redeemAmount = min(maxVal, _redeemAmount + 10.0);
     });
   }
@@ -165,6 +246,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
   void _decrementRedeem() {
     if (_redeemAmount <= 0) return;
     setState(() {
+      _userAdjustedRedeemAmount = true;
       _redeemAmount = max(0.0, _redeemAmount - 10.0);
     });
   }
@@ -213,6 +295,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
             onPressed: () {
               final val = double.tryParse(controller.text.trim()) ?? 0.0;
               setState(() {
+                _userAdjustedRedeemAmount = true;
                 _redeemAmount = val.clamp(0.0, maxVal);
               });
               Navigator.pop(ctx);
