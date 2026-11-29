@@ -138,8 +138,8 @@ class EmailService implements IEmailService {
             <td bgcolor="#091D42" style="background: linear-gradient(135deg, #06132E 0%, #0D2D6B 55%, #1D4ED8 100%); padding: 28px 24px 24px 24px; text-align: center;">
               <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0" style="margin: 0 auto 14px auto;">
                 <tr>
-                  <td align="center" bgcolor="#FFFFFF" style="background-color: #FFFFFF; border-radius: 16px; padding: 10px 18px; border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.20);">
-                    <img src="$logoSrc" alt="Apna POS" width="150" style="display: block; width: 150px; max-width: 100%; height: auto; border: 0;" />
+                  <td align="center" bgcolor="#FFFFFF" style="background-color: #FFFFFF; border-radius: 18px; padding: 12px 20px; border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.20);">
+                    <img src="$logoSrc" alt="Apna POS" width="124" style="display: block; width: 124px; max-width: 100%; height: auto; border: 0;" />
                   </td>
                 </tr>
               </table>
@@ -346,13 +346,15 @@ class EmailService implements IEmailService {
 
   Future<File?> _materializeAssetLogoForSmtp() async {
     const assetCandidates = [
+      'assets/images/apna_pos_new_logo.png',
+      'assets/images/apna_pos_brand_logo.png',
       'assets/images/logo.png',
       'assets/images/logoq.png',
     ];
     for (final assetPath in assetCandidates) {
       try {
         final data = await rootBundle.load(assetPath);
-        final tempFile = File('${Directory.systemTemp.path}${Platform.pathSeparator}apna_pos_otp_logo.png');
+        final tempFile = File('${Directory.systemTemp.path}${Platform.pathSeparator}apna_pos_otp_logo_v2.png');
         await tempFile.writeAsBytes(
           data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
           flush: true,

@@ -242,6 +242,7 @@ class StorefrontController {
           itemType: p.itemType || p.foodType || 'Veg',
           rating: p.rating ?? 4.8,
           variants: Array.isArray(p.variants) ? p.variants : [],
+          addons: Array.isArray(p.addons) ? p.addons : [],
         })),
         addons: addons.map((a) => ({
           ...a,

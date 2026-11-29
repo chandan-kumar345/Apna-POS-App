@@ -46,8 +46,11 @@ import '../../features/storefront/models/storefront_model.dart';
 import '../../features/orders/incoming_order_accept_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/notification_setting_model.dart';
+import '../network/api_exception.dart';
 import '../services/upload_service.dart';
 import 'dart:io' show File;
+
+String _encodeJsonPayloadIsolate(Object? payload) => jsonEncode(payload);
 
 class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   static final DatabaseService _instance = DatabaseService._internal();
@@ -300,9 +303,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (restaurant?.name.trim().isNotEmpty == true) {
       final hashNum = (restaurant!.name.hashCode.abs() % 900000 + 100000).toString();
-      final gen = 'BUS-$hashNum';
-      _prefs?.setString('business_id', gen);
-      return gen;
+      return 'BUS-$hashNum';
     }
     return 'BUS-APNA888';
   }
@@ -310,13 +311,16 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> saveBusinessId(String bizId) async {
     final clean = bizId.trim();
     if (clean.isEmpty) return;
-    if (currentBusinessId == clean && _prefs?.getString('business_id') == clean) return;
+    final alreadyStored = currentBusinessId == clean && _prefs?.getString('business_id') == clean;
     clearInMemoryWhatsAppSettings();
     await _prefs?.setString('business_id', clean);
     await _prefs?.setString('apna_pos_business_id', clean);
-    try {
-      await SecureStorageService().saveBusinessId(clean);
-    } catch (_) {}
+    if (SecureStorageService.isValidRemoteBusinessId(clean)) {
+      try {
+        await SecureStorageService().saveBusinessId(clean);
+      } catch (_) {}
+    }
+    if (alreadyStored) return;
     if (restaurant != null) {
       restaurant = restaurant!.copyWith(id: clean);
       await _saveRestaurantToPrefs();
@@ -2008,7 +2012,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Performs a silent, non-blocking background sync of live tables and active orders across all devices
   Future<void> syncTablesAndOrdersSilently() async {
-    if (_isSilentSyncing) return;
+    if (_isSilentSyncing || _activeFullSyncFuture != null) return;
     try {
       final isAuth = await _authService.isAuthenticated();
       if (!isAuth) return;
@@ -2169,8 +2173,26 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Syncs all in-memory data with the live production backend MongoDB APIs
-  Future<void> syncWithBackend() async {
+  Future<void>? _activeFullSyncFuture;
+  Future<void>? _activeOrdersSyncFuture;
+  final Map<String, int> _missingOrderRetryAfter = <String, int>{};
+  static final RegExp _leadingHashRegex = RegExp(r'^#+');
+  static const int _maxArchivedTerminalOrders = 600;
+
+  /// Syncs all in-memory data with the live production backend MongoDB APIs.
+  /// Concurrent calls share the same in-flight future to prevent duplicate API storms.
+  Future<void> syncWithBackend() {
+    if (_activeFullSyncFuture != null) return _activeFullSyncFuture!;
+    final future = _performSyncWithBackend();
+    _activeFullSyncFuture = future;
+    return future.whenComplete(() {
+      if (identical(_activeFullSyncFuture, future)) {
+        _activeFullSyncFuture = null;
+      }
+    });
+  }
+
+  Future<void> _performSyncWithBackend() async {
     try {
       final isAuth = await _authService.isAuthenticated();
       if (!isAuth) return;
@@ -2179,7 +2201,6 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       FcmService().registerTokenWithBackend().catchError((_) => false);
 
       _isSyncing = true;
-      notifyListeners();
 
       if (restaurant != null && restaurant!.id.isNotEmpty) {
         startListeningToCloudOrders(restaurant!.id);
@@ -3048,6 +3069,11 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     await _prefs?.remove('apna_pos_wa_waba_id');
     await _prefs?.remove('apna_pos_wa_access_token');
     await _prefs?.remove('apna_pos_wa_webhook_token');
+    await _prefs?.remove('business_id');
+    await _prefs?.remove('apna_pos_business_id');
+    try {
+      await SecureStorageService().clearBusinessId();
+    } catch (_) {}
     clearInMemoryWhatsAppSettings();
 
     restaurant = RestaurantModel(
@@ -3171,6 +3197,11 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> logout() async {
     await flushLiveCartPersistence();
     stopAutoSync();
+    _orderRadarTimer?.cancel();
+    _orderRadarTimer = null;
+    await _cloudStorefrontOrdersSub?.cancel();
+    _cloudStorefrontOrdersSub = null;
+    _missingOrderRetryAfter.clear();
     _socketService.disconnect();
     ProductService.clearPosCache();
     currentUser = null;
@@ -3187,6 +3218,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
 
     await sessionManager.clearSession();
     await _prefs?.remove('apna_pos_user');
+    await _prefs?.remove('business_id');
+    await _prefs?.remove('apna_pos_business_id');
+    await SecureStorageService().clearBusinessId();
     notifyListeners();
   }
 
@@ -3959,7 +3993,12 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // --- MENU MANAGEMENT SERVICES ---
-  Future<void> saveMenuItem(MenuItemModel item) async {
+  Future<void> saveMenuItem(
+    MenuItemModel item, {
+    bool isEdit = false,
+    bool awaitRemoteSync = false,
+    void Function(String error)? onRemoteSyncError,
+  }) async {
     final String catName = item.category.trim();
     if (catName.isNotEmpty && !categories.any((c) => c.toLowerCase() == catName.toLowerCase())) {
       categories.add(catName);
@@ -3985,40 +4024,50 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     await _saveMenuToPrefs();
     notifyListeners();
 
-    unawaited(() async {
+    final bool shouldCreate = !isEdit && isNewItem;
+
+    Future<void> syncToRemote() async {
       try {
         final isAuth = await _authService.isAuthenticated();
-        if (isAuth) {
-          if (isNewItem || item.id.startsWith('prod_') || item.id.startsWith('TEMP_') || item.id.startsWith('PRD-') || item.id.startsWith('item_')) {
-            final created = await _productService.createProduct(item);
-            final newIdx = menuItems.indexWhere((element) =>
-                element.id == item.id ||
-                (element.productId.isNotEmpty && element.productId == item.productId) ||
-                element.name.trim().toLowerCase() == cleanName);
-            if (newIdx >= 0) {
-              menuItems[newIdx] = created;
-              _deduplicateMenuItems();
-              await _saveMenuToPrefs();
-              notifyListeners();
-            }
-          } else {
-            final updated = await _productService.updateProduct(item);
-            final newIdx = menuItems.indexWhere((element) =>
-                element.id == item.id ||
-                (element.productId.isNotEmpty && element.productId == item.productId) ||
-                element.name.trim().toLowerCase() == cleanName);
-            if (newIdx >= 0) {
-              menuItems[newIdx] = updated;
-              _deduplicateMenuItems();
-              await _saveMenuToPrefs();
-              notifyListeners();
+        if (!isAuth) return;
+
+        MenuItemModel syncedItem;
+        if (shouldCreate) {
+          syncedItem = await _productService.createProduct(item);
+        } else {
+          try {
+            syncedItem = await _productService.updateProduct(item);
+          } on ApiException catch (e) {
+            // If product only existed locally before sync (404 on backend), create it cleanly.
+            if (e.statusCode == 404) {
+              syncedItem = await _productService.createProduct(item);
+            } else {
+              rethrow;
             }
           }
         }
+
+        final newIdx = menuItems.indexWhere((element) =>
+            element.id == item.id ||
+            (element.productId.isNotEmpty && element.productId == item.productId) ||
+            element.name.trim().toLowerCase() == cleanName);
+        if (newIdx >= 0) {
+          menuItems[newIdx] = syncedItem;
+          _deduplicateMenuItems();
+          await _saveMenuToPrefs();
+          notifyListeners();
+        }
       } catch (e) {
         debugPrint('[DatabaseService.saveMenuItem] API error: $e');
+        onRemoteSyncError?.call(e.toString());
       }
-    }());
+    }
+
+    if (awaitRemoteSync) {
+      await syncToRemote();
+    } else {
+      unawaited(syncToRemote());
+    }
   }
 
   /// Bulk import products from CSV and sync to both local cache and cloud MongoDB backend
@@ -4047,6 +4096,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           imageUrl: item.imageUrl.isNotEmpty ? item.imageUrl : existing.imageUrl,
           images: item.images.isNotEmpty ? item.images : existing.images,
           videoUrl: item.videoUrl.isNotEmpty ? item.videoUrl : existing.videoUrl,
+          addons: item.addons.isNotEmpty ? item.addons : existing.addons,
         );
         menuItems[existingIndex] = merged;
       } else {
@@ -4075,6 +4125,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
                 imageUrl: synced.imageUrl.isNotEmpty ? synced.imageUrl : existing.imageUrl,
                 images: synced.images.isNotEmpty ? synced.images : existing.images,
                 videoUrl: synced.videoUrl.isNotEmpty ? synced.videoUrl : existing.videoUrl,
+                addons: synced.addons.isNotEmpty ? synced.addons : existing.addons,
               );
             } else {
               menuItems.add(synced);
@@ -5350,28 +5401,86 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  String _orderNumberKey(String number) => number.replaceFirst(RegExp(r'^#'), '').trim();
+  String _orderNumberKey(String number) => number.replaceFirst(_leadingHashRegex, '').trim();
+
+  List<OrderModel> _pruneOldTerminalOrders(List<OrderModel> list) {
+    if (list.length <= _maxArchivedTerminalOrders) return list;
+    final kept = <OrderModel>[];
+    int terminalCount = 0;
+    for (final o in list) {
+      final isTerminal = o.status == OrderStatus.completed || o.status == OrderStatus.cancelled;
+      if (!isTerminal || !o.isSynced) {
+        kept.add(o);
+      } else if (terminalCount < _maxArchivedTerminalOrders) {
+        kept.add(o);
+        terminalCount++;
+      }
+    }
+    return kept;
+  }
 
   Future<List<OrderModel>> _fetchOrdersForSync({required int limit}) async {
     final remoteOrders = await _orderService.fetchOrders(limit: limit);
     final ids = remoteOrders.map((o) => o.id).toSet();
     final numbers = remoteOrders.map((o) => _orderNumberKey(o.orderNumber)).toSet();
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final pendingLookups = <({String id, String number})>[];
+    final queuedNumbers = <String>{};
+
     // An old cached active order can fall outside the recent page after another
-    // device closes it. Resolve it explicitly instead of retaining it forever.
+    // device closes it. Resolve missing active orders in bounded parallel batches.
     for (final local in List<OrderModel>.of(orders)) {
       final number = _orderNumberKey(local.orderNumber);
-      if (local.status == OrderStatus.completed || local.status == OrderStatus.cancelled ||
-          ids.contains(local.id) || numbers.contains(number) || number.isEmpty) {
+      if (local.status == OrderStatus.completed ||
+          local.status == OrderStatus.cancelled ||
+          ids.contains(local.id) ||
+          numbers.contains(number) ||
+          number.isEmpty ||
+          queuedNumbers.contains(number)) {
         continue;
       }
-      final matches = await _orderService.fetchOrders(search: number, limit: 10);
-      for (final match in matches) {
-        if ((local.id.isNotEmpty && match.id == local.id) ||
-            _orderNumberKey(match.orderNumber) == number) {
-          remoteOrders.add(match);
-          ids.add(match.id);
-          numbers.add(_orderNumberKey(match.orderNumber));
-          break;
+      final retryAt = _missingOrderRetryAfter[number];
+      if (retryAt != null && nowMs < retryAt) {
+        continue;
+      }
+      queuedNumbers.add(number);
+      pendingLookups.add((id: local.id, number: number));
+      if (pendingLookups.length >= 12) break;
+    }
+
+    for (int i = 0; i < pendingLookups.length; i += 4) {
+      final chunk = pendingLookups.skip(i).take(4).toList();
+      final results = await Future.wait(
+        chunk.map((target) async {
+          try {
+            final matches = await _orderService.fetchOrders(search: target.number, limit: 10);
+            for (final match in matches) {
+              if ((target.id.isNotEmpty && match.id == target.id) ||
+                  _orderNumberKey(match.orderNumber) == target.number) {
+                return (target: target, match: match);
+              }
+            }
+          } catch (_) {}
+          return (target: target, match: null);
+        }),
+      );
+
+      for (final res in results) {
+        final number = res.target.number;
+        final match = res.match;
+        if (match != null) {
+          _missingOrderRetryAfter.remove(number);
+          if (!ids.contains(match.id) && !numbers.contains(_orderNumberKey(match.orderNumber))) {
+            remoteOrders.add(match);
+            ids.add(match.id);
+            numbers.add(_orderNumberKey(match.orderNumber));
+          }
+        } else {
+          if (_missingOrderRetryAfter.length >= 200) {
+            _missingOrderRetryAfter.clear();
+          }
+          _missingOrderRetryAfter[number] = nowMs + 120000;
         }
       }
     }
@@ -5413,17 +5522,23 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     }
     final result = deduplicateOrdersList(merged);
     result.sort((a, b) => b.createdDateTime.compareTo(a.createdDateTime));
-    return result;
+    return _pruneOldTerminalOrders(result);
   }
 
   /// Clear only the cart bound to a closed order, preserving newer table orders.
   void _clearTablesForTerminalOrders() {
     final tablesWithActiveOrders = <String>{};
+    final closedById = <String, OrderModel>{};
+    final closedByNumber = <String, OrderModel>{};
     for (final o in orders) {
       if (o.status != OrderStatus.completed && o.status != OrderStatus.cancelled) {
         if (o.tableNumber != null && o.tableNumber!.trim().isNotEmpty) {
           tablesWithActiveOrders.add(o.tableNumber!.trim().toLowerCase());
         }
+      } else {
+        if (o.id.isNotEmpty) closedById.putIfAbsent(o.id, () => o);
+        final numKey = _orderNumberKey(o.orderNumber);
+        if (numKey.isNotEmpty) closedByNumber.putIfAbsent(numKey, () => o);
       }
     }
 
@@ -5434,12 +5549,11 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           tablesWithActiveOrders.contains('t-${table.tableNumber}')) {
         continue;
       }
-      final closedOrder = orders.where((o) =>
-          (o.status == OrderStatus.completed || o.status == OrderStatus.cancelled) &&
-          ((table.currentOrderId != null && o.id == table.currentOrderId) ||
-           (table.currentOrderId == null && table.activeOrderNumber != null &&
-            _orderNumberKey(o.orderNumber) == _orderNumberKey(table.activeOrderNumber!))))
-          .firstOrNull;
+      final OrderModel? closedOrder = (table.currentOrderId != null)
+          ? closedById[table.currentOrderId]
+          : (table.activeOrderNumber != null
+              ? closedByNumber[_orderNumberKey(table.activeOrderNumber!)]
+              : null);
       if (closedOrder != null) {
         clearTableCartAndFree(table.name, syncToBackend: false, persist: false, notify: false);
       }
@@ -5447,7 +5561,18 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Targeted order sync for OrdersScreen without reloading catalogs or assets.
-  Future<void> syncOrdersOnly() async {
+  Future<void> syncOrdersOnly() {
+    if (_activeOrdersSyncFuture != null) return _activeOrdersSyncFuture!;
+    final future = _performSyncOrdersOnly();
+    _activeOrdersSyncFuture = future;
+    return future.whenComplete(() {
+      if (identical(_activeOrdersSyncFuture, future)) {
+        _activeOrdersSyncFuture = null;
+      }
+    });
+  }
+
+  Future<void> _performSyncOrdersOnly() async {
     try {
       final isAuth = await _authService.isAuthenticated();
       if (!isAuth) return;
@@ -5455,10 +5580,12 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       final remoteOrders = await _fetchOrdersForSync(limit: 100);
       if (remoteOrders.isNotEmpty) {
         final mergedOrders = _mergeRemoteOrders(remoteOrders);
-        orders = mergedOrders;
-        _saveOrdersToPrefs();
-        _reconcileTablesWithRunningOrders();
-        notifyListeners();
+        if (_haveOrdersChanged(orders, mergedOrders)) {
+          orders = mergedOrders;
+          _saveOrdersToPrefs();
+          _reconcileTablesWithRunningOrders();
+          notifyListeners();
+        }
       }
     } catch (e) {
       debugPrint('[DatabaseService.syncOrdersOnly] error: $e');
@@ -6315,7 +6442,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
 
     for (final order in sourceOrders) {
       final cleanId = order.id.trim();
-      final cleanOrderNum = order.orderNumber.replaceAll(RegExp(r'^#'), '').trim();
+      final cleanOrderNum = _orderNumberKey(order.orderNumber);
 
       // 1. Check ID collision (valid, non-empty, non-generic ID)
       if (cleanId.isNotEmpty && cleanId != '0' && cleanId != 'null' && seenIdsIndex.containsKey(cleanId)) {
@@ -6404,7 +6531,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> Function()? _pendingOrdersSave;
 
   Future<void> saveOrdersToPrefs({bool immediate = false}) async {
-    orders = deduplicateOrdersList(orders);
+    orders = _pruneOldTerminalOrders(deduplicateOrdersList(orders));
     if (immediate) {
       _saveOrdersDebounceTimer?.cancel();
       _saveOrdersDebounceTimer = null;
@@ -6427,7 +6554,10 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final bizKey = _businessKey('orders');
       final currentScope = '$bizKey|${_userKey('orders')}';
-      final encoded = jsonEncode(orders.map((e) => e.toJson()).toList());
+      final rawMaps = orders.map((e) => e.toJson()).toList(growable: false);
+      final encoded = rawMaps.length > 60
+          ? await compute(_encodeJsonPayloadIsolate, rawMaps)
+          : jsonEncode(rawMaps);
       if (_lastSavedOrdersScope == currentScope && _lastSavedOrdersEncoded == encoded) {
         return;
       }

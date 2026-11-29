@@ -1,5 +1,30 @@
 const mongoose = require('mongoose');
 
+const addonSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: [true, 'Addon name is required'],
+      trim: true,
+    },
+    price: {
+      type: Number,
+      default: 0,
+      min: [0, 'Addon price cannot be negative'],
+    },
+    imageUrl: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    isAvailable: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  { _id: false }
+);
+
 const variantSchema = new mongoose.Schema(
   {
     name: {
@@ -30,6 +55,10 @@ const variantSchema = new mongoose.Schema(
     stock: {
       type: Number,
       default: -1,
+    },
+    addons: {
+      type: [addonSchema],
+      default: [],
     },
   },
   { _id: false }
@@ -106,6 +135,10 @@ const productSchema = new mongoose.Schema(
     },
     variants: {
       type: [variantSchema],
+      default: [],
+    },
+    addons: {
+      type: [addonSchema],
       default: [],
     },
     isAvailable: {

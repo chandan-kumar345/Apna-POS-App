@@ -90,6 +90,13 @@ class ApiClient {
     }
   }
 
+  dynamic _retrySafeData(dynamic data, bool isRetry) {
+    if (isRetry && data is FormData) {
+      return data.clone();
+    }
+    return data;
+  }
+
   Future<dynamic> post(
     String path, {
     dynamic data,
@@ -97,13 +104,18 @@ class ApiClient {
     Options? options,
   }) async {
     try {
+      bool firstAttempt = true;
       final response = await _executeWithRetry(
-        () => _dio.post(
-          path,
-          data: data,
-          queryParameters: queryParameters,
-          options: options,
-        ),
+        () {
+          final requestData = _retrySafeData(data, !firstAttempt);
+          firstAttempt = false;
+          return _dio.post(
+            path,
+            data: requestData,
+            queryParameters: queryParameters,
+            options: options,
+          );
+        },
       );
       return response.data;
     } on DioException catch (e) {
@@ -134,13 +146,18 @@ class ApiClient {
     Options? options,
   }) async {
     try {
+      bool firstAttempt = true;
       final response = await _executeWithRetry(
-        () => _dio.patch(
-          path,
-          data: data,
-          queryParameters: queryParameters,
-          options: options,
-        ),
+        () {
+          final requestData = _retrySafeData(data, !firstAttempt);
+          firstAttempt = false;
+          return _dio.patch(
+            path,
+            data: requestData,
+            queryParameters: queryParameters,
+            options: options,
+          );
+        },
       );
       return response.data;
     } on DioException catch (e) {
@@ -157,13 +174,18 @@ class ApiClient {
     Options? options,
   }) async {
     try {
+      bool firstAttempt = true;
       final response = await _executeWithRetry(
-        () => _dio.put(
-          path,
-          data: data,
-          queryParameters: queryParameters,
-          options: options,
-        ),
+        () {
+          final requestData = _retrySafeData(data, !firstAttempt);
+          firstAttempt = false;
+          return _dio.put(
+            path,
+            data: requestData,
+            queryParameters: queryParameters,
+            options: options,
+          );
+        },
       );
       return response.data;
     } on DioException catch (e) {

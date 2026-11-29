@@ -1,5 +1,6 @@
 const request = require('supertest');
 const app = require('../src/app');
+const grantBusinessAccess = require('./helpers/grantBusinessAccess');
 require('./setup');
 
 describe('Customer APIs (/api/v1/customers)', () => {
@@ -18,6 +19,7 @@ describe('Customer APIs (/api/v1/customers)', () => {
 
     token = res.body.data.accessToken;
     businessId = res.body.data.user.businessId;
+    await grantBusinessAccess(token);
   });
 
   describe('POST /api/v1/customers', () => {
@@ -59,7 +61,7 @@ describe('Customer APIs (/api/v1/customers)', () => {
       expect(updateRes.body.data.customer.name).toBe('Chandan K.');
     });
 
-    it('should award bonus coins when customer provides name, phone, gender, birthday, anniversary', async () => {
+    it('should save complete customer profile without awarding loyalty bonus points', async () => {
       const res = await request(app)
         .post('/api/v1/customers')
         .set('Authorization', `Bearer ${token}`)
@@ -73,18 +75,17 @@ describe('Customer APIs (/api/v1/customers)', () => {
         });
 
       expect(res.status).toBe(200);
-      expect(res.body.data.customer.bonusPointsAwarded).toBe(true);
-      expect(res.body.data.customer.bonusAwarded).toBeDefined();
-      expect(res.body.data.customer.bonusAwarded.amount).toBe(100);
+      expect(res.body.data.customer.name).toBe('Vikas Sharma');
+      expect(res.body.data.customer.bonusAwarded).toBeUndefined();
 
-      // Verify CustomerLoyalty balance
+      // Verify CustomerLoyalty has 0 points balance
       const loyaltyRes = await request(app)
         .get('/api/v1/loyalty/customer/9898989898')
         .set('Authorization', `Bearer ${token}`);
 
       expect(loyaltyRes.status).toBe(200);
-      expect(loyaltyRes.body.data.pointsBalance).toBe(100);
-      expect(loyaltyRes.body.data.bonusPointsAwarded).toBe(true);
+      expect(loyaltyRes.body.data.pointsBalance).toBe(0);
+      expect(loyaltyRes.body.data.cashbackBalance).toBe(0);
     });
   });
 

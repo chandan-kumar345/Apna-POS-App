@@ -89,27 +89,25 @@ class LoyaltyService {
       ? visitConfig.orderType.split(',').map((s) => s.trim().replace('-', '')).filter(Boolean)
       : ['DineIn', 'Takeaway'];
     const hasActiveCashback = Array.isArray(activeCashbackPrograms) && activeCashbackPrograms.length > 0;
-    const isProgramActive =
-      (visitConfig?.isActive === true && visitConfig?.status !== 'draft' && visitConfig?.status !== 'inactive') ||
-      hasActiveCashback;
+    const isProgramActive = hasActiveCashback;
 
     return {
       customerPhone: customerLoyalty.customerPhone,
       customerName: customerLoyalty.customerName || '',
-      pointsBalance: Number(customerLoyalty.pointsBalance || 0),
+      pointsBalance: 0,
       cashbackBalance: Number(customerLoyalty.cashbackBalance || 0),
       totalCashbackEarned: Number(customerLoyalty.totalCashbackEarned || 0),
       totalCashbackRedeemed: Number(customerLoyalty.totalCashbackRedeemed || 0),
       totalVisits: Number(customerLoyalty.totalVisits || 0),
-      totalPointsEarned: Number(customerLoyalty.totalPointsEarned || 0),
-      totalPointsRedeemed: Number(customerLoyalty.totalPointsRedeemed || 0),
-      bonusPointsAwarded: customerLoyalty.bonusPointsAwarded === true,
-      pointsName: visitConfig?.pointsName || 'Cookie',
-      programName: visitConfig?.programName || 'THE ROYAL GARDENIA',
+      totalPointsEarned: 0,
+      totalPointsRedeemed: 0,
+      bonusPointsAwarded: false,
+      pointsName: 'Cashback',
+      programName: activeCashbackPrograms[0]?.title || visitConfig?.programName || 'Cashback Rewards',
       isProgramActive,
       hasActiveCashback,
       orderTypes: orderTypesList.length > 0 ? orderTypesList : ['DineIn', 'Takeaway'],
-      unlockedStages: Array.isArray(customerLoyalty.unlockedStages) ? customerLoyalty.unlockedStages : [],
+      unlockedStages: [],
     };
   }
 
@@ -120,17 +118,27 @@ class LoyaltyService {
   _getPhoneVariants(phone) {
     if (!phone) return [];
     const raw = String(phone).trim();
-    const digits = raw.replace(/\D/g, '');
+    let digits = raw.replace(/\D/g, '');
     const set = new Set([raw, digits]);
+    if (digits.startsWith('00')) {
+      digits = digits.substring(2);
+    } else if (digits.startsWith('0') && digits.length === 11) {
+      digits = digits.substring(1);
+    } else if (digits.startsWith('910') && digits.length === 13) {
+      digits = `91${digits.substring(3)}`;
+    }
+    if (digits) set.add(digits);
     if (digits.length === 10) {
       set.add(`91${digits}`);
       set.add(`+91${digits}`);
       set.add(`+91 ${digits}`);
+      set.add(`0${digits}`);
     } else if (digits.length === 12 && digits.startsWith('91')) {
       const ten = digits.slice(2);
       set.add(ten);
       set.add(`+91${ten}`);
       set.add(`+91 ${ten}`);
+      set.add(`0${ten}`);
     }
     return Array.from(set).filter(Boolean);
   }
@@ -270,14 +278,16 @@ class LoyaltyService {
         bgGradientEnd: '#166E8D',
         rewardColorStart: '#08435E',
         rewardColorEnd: '#166E8D',
-        pointsName: 'Rupee',
-        pointsPerVisit: 10,
+        pointsName: 'Cashback',
+        pointsPerVisit: 0,
+        bonusPointsEnabled: false,
+        bonusPointsAmount: 0,
         minimumPurchase: 100,
         rewardStages: stages,
         termsNote: 'Terms and conditions apply.\nMinimum purchase of ₹100 required.',
-        status: 'active',
-        isActive: true,
-        isConfigured: true,
+        status: 'inactive',
+        isActive: false,
+        isConfigured: false,
       },
       programs: [],
       isConfigured: true,
@@ -443,34 +453,27 @@ class LoyaltyService {
       }
     }
 
-    // Hydrate per-program live statistics dynamically
+    // Hydrate per-program live statistics dynamically (exclude legacy points/visit_made programs)
     const rawProgramsList = Array.isArray(loyaltyDoc.programs) ? loyaltyDoc.programs : [];
     const cashbackProgramsList = rawProgramsList.filter(
-      (pr) => pr.type !== 'visit_made' && pr.id !== 'prog_visit_made'
+      (pr) => pr.type !== 'visit_made' && pr.type !== 'points' && pr.id !== 'prog_visit_made'
     );
     const primaryCashbackProg =
       cashbackProgramsList.find((pr) => pr.isActive !== false && pr.status !== 'inactive' && pr.status !== 'draft') ||
       (cashbackProgramsList.length > 0 ? cashbackProgramsList[0] : null);
 
-    const hydratedPrograms = rawProgramsList.map((rawProg) => {
+    const hydratedPrograms = cashbackProgramsList.map((rawProg) => {
       const p = rawProg.toObject ? rawProg.toObject() : { ...rawProg };
-      const isVisitProg = p.type === 'visit_made' || p.id === 'prog_visit_made';
 
       let matchingTxs = allTxs.filter((tx) => tx.programId && tx.programId === p.id);
 
       // Legacy fallback for historical transactions recorded without programId on cashback programs
-      if (matchingTxs.length === 0) {
-        if (isVisitProg) {
-          matchingTxs = allTxs.filter(
-            (tx) => (!tx.programId || tx.programId === 'prog_visit_made') && tx.stageId !== 'cashback_custom'
-          );
-        } else if (primaryCashbackProg && primaryCashbackProg.id === p.id) {
-          matchingTxs = allTxs.filter(
-            (tx) =>
-              (tx.type === 'earn' && Number(tx.discountAmount) > 0 && (!tx.programId || tx.programId === 'prog_visit_made')) ||
-              (tx.type === 'redeem' && tx.stageId === 'cashback_custom')
-          );
-        }
+      if (matchingTxs.length === 0 && primaryCashbackProg && primaryCashbackProg.id === p.id) {
+        matchingTxs = allTxs.filter(
+          (tx) =>
+            (tx.type === 'earn' && Number(tx.discountAmount) > 0 && (!tx.programId || tx.programId === 'prog_visit_made')) ||
+            (tx.type === 'redeem' && tx.stageId === 'cashback_custom')
+        );
       }
 
       const uniqueProgCustomers = new Set(
@@ -483,16 +486,9 @@ class LoyaltyService {
       const txCashbackRedeemed = progRedeemTxs.reduce((s, tx) => s + (Number(tx.discountAmount) || 0), 0);
       const txCashbackGiven = txCashbackEarned > 0 ? txCashbackEarned : txCashbackRedeemed;
 
-      let computedRate = 0;
-      if (isVisitProg) {
-        const ptsIssued = progEarnTxs.reduce((s, tx) => s + (Number(tx.points) || 0), 0);
-        const ptsRedeemed = progRedeemTxs.reduce((s, tx) => s + Math.abs(Number(tx.points) || 0), 0);
-        computedRate = ptsIssued > 0 ? Math.min(100, Number(((ptsRedeemed / ptsIssued) * 100).toFixed(1))) : 0;
-      } else {
-        computedRate = txCashbackEarned > 0
-          ? Math.min(100, Number(((txCashbackRedeemed / txCashbackEarned) * 100).toFixed(1)))
-          : (progRedeemTxs.length > 0 ? 100 : 0);
-      }
+      const computedRate = txCashbackEarned > 0
+        ? Math.min(100, Number(((txCashbackRedeemed / txCashbackEarned) * 100).toFixed(1)))
+        : (progRedeemTxs.length > 0 ? 100 : 0);
 
       const ordersCount = Math.max(progEarnTxs.length, Number(p.stats?.ordersCount || 0));
       const cashbackGiven = Math.max(txCashbackGiven, Number(p.stats?.cashbackGiven || 0));
@@ -738,6 +734,9 @@ class LoyaltyService {
         pointsBalance: 0,
         totalPointsEarned: 0,
         totalPointsRedeemed: 0,
+        cashbackBalance: 0,
+        totalCashbackEarned: 0,
+        totalCashbackRedeemed: 0,
         totalVisits: 0,
         unlockedStages: [],
       });
@@ -747,32 +746,6 @@ class LoyaltyService {
     }
 
     const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
-    const stages = visitConfig?.rewardStages || this.getDefaultRewardStages();
-
-    const balance = customerLoyalty.pointsBalance || 0;
-    const availableStages = stages.map((stage) => {
-      const requiredPoints = Number(stage.visitCount || stage.value || 0);
-      const isUnlocked = balance >= requiredPoints;
-      return {
-        id: stage.id,
-        requiredPoints,
-        rewardType: stage.rewardType || '₹ Discount',
-        rewardValue: Number(stage.rewardValue || 100),
-        minimumPurchase: Number(stage.minimumPurchase || 100),
-        freeItemName: stage.freeItemName || `Cheers ! Rs ${stage.rewardValue || 100} off on your purchase.`,
-        isUnlocked,
-      };
-    });
-
-    const unlockedStageIds = availableStages.filter((s) => s.isUnlocked).map((s) => s.id);
-    const prevStages = Array.isArray(customerLoyalty.unlockedStages) ? customerLoyalty.unlockedStages : [];
-    if (
-      prevStages.length !== unlockedStageIds.length ||
-      prevStages.some((id, idx) => id !== unlockedStageIds[idx])
-    ) {
-      customerLoyalty.unlockedStages = unlockedStageIds;
-      needsSave = true;
-    }
 
     if (needsSave) {
       await customerLoyalty.save();
@@ -780,7 +753,7 @@ class LoyaltyService {
 
     const activeCashbackPrograms = this._getActiveCashbackPrograms(quickLoyaltyDoc);
     const hasActiveCashback = activeCashbackPrograms.length > 0;
-    const isProgramActive = (visitConfig?.isActive === true && visitConfig?.status !== 'draft' && visitConfig?.status !== 'inactive') || hasActiveCashback;
+    const isProgramActive = hasActiveCashback;
     const orderTypesList = visitConfig?.orderType
       ? visitConfig.orderType.split(',').map((s) => s.trim().replace('-', '')).filter(Boolean)
       : ['DineIn', 'Takeaway'];
@@ -788,16 +761,16 @@ class LoyaltyService {
     return {
       customerPhone: customerLoyalty.customerPhone,
       customerName: customerLoyalty.customerName,
-      pointsBalance: customerLoyalty.pointsBalance,
+      pointsBalance: 0,
       cashbackBalance: customerLoyalty.cashbackBalance || 0,
       totalCashbackEarned: customerLoyalty.totalCashbackEarned || 0,
       totalCashbackRedeemed: customerLoyalty.totalCashbackRedeemed || 0,
       totalVisits: customerLoyalty.totalVisits,
-      totalPointsEarned: customerLoyalty.totalPointsEarned,
-      totalPointsRedeemed: customerLoyalty.totalPointsRedeemed,
-      bonusPointsAwarded: customerLoyalty.bonusPointsAwarded === true,
-      pointsName: visitConfig?.pointsName || 'Cookie',
-      programName: visitConfig?.programName || 'THE ROYAL GARDENIA',
+      totalPointsEarned: 0,
+      totalPointsRedeemed: 0,
+      bonusPointsAwarded: false,
+      pointsName: 'Cashback',
+      programName: activeCashbackPrograms[0]?.title || visitConfig?.programName || 'Cashback Rewards',
       isProgramActive: isProgramActive,
       hasActiveCashback: hasActiveCashback,
       activeCashbackPrograms: activeCashbackPrograms.map((p) => ({
@@ -810,8 +783,8 @@ class LoyaltyService {
         maximumCashback: p.maximumCashback,
       })),
       orderTypes: orderTypesList.length > 0 ? orderTypesList : ['DineIn', 'Takeaway'],
-      unlockedStages: unlockedStageIds,
-      availableStages,
+      unlockedStages: [],
+      availableStages: [],
     };
   }
 
@@ -885,67 +858,20 @@ class LoyaltyService {
     await this._getQuickLoyaltyDoc(businessId);
     const loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
     const visitConfig = loyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
-
-    const isVisitActive = visitConfig && visitConfig.isActive !== false && visitConfig.status !== 'inactive' && visitConfig.status !== 'draft';
     const activeCashbackPrograms = (loyaltyDoc?.programs || []).filter(
       (p) => (p.type === 'cashback' || p.cashbackPercentage > 0 || p.cashbackAmount > 0) && p.isActive !== false && p.status !== 'inactive' && p.status !== 'draft'
     );
 
-    if (!isVisitActive && activeCashbackPrograms.length === 0) {
-      return { earned: false, reason: 'No active loyalty or cashback programs found' };
+    if (activeCashbackPrograms.length === 0) {
+      return { earned: false, reason: 'No active cashback programs found' };
     }
 
     const orderTotal = Number(order.totalAmount || order.subtotal || 0);
-    let pointsAwarded = 0;
-    let pointsName = visitConfig?.pointsName || 'Cookie';
-    let programName = visitConfig?.programName || 'THE ROYAL GARDENIA';
-
-    // 1. Visit Points calculation (if visit loyalty is active)
-    let shouldAwardPoints = isVisitActive;
-    if (shouldAwardPoints) {
-      if (visitConfig.minSpendConditionEnabled && Number(visitConfig.minSpendCondition) > 0) {
-        if (orderTotal < Number(visitConfig.minSpendCondition)) {
-          shouldAwardPoints = false;
-        }
-      } else {
-        const minPurchase = Number(visitConfig.minimumPurchase || 0);
-        if (minPurchase > 0 && orderTotal < minPurchase) {
-          shouldAwardPoints = false;
-        }
-      }
-
-      if (shouldAwardPoints && visitConfig.orderType) {
-        const allowedTypes = visitConfig.orderType.toLowerCase().split(',').map((t) => t.trim().replace('-', ''));
-        const currentType = (order.orderType || 'dineIn').toLowerCase().replace('-', '').replace('_', '');
-        const isAllowed = allowedTypes.some((t) => currentType.includes(t) || t.includes(currentType));
-        if (!isAllowed && allowedTypes.length > 0) {
-          shouldAwardPoints = false;
-        }
-      }
-    }
+    const programName = loyaltyDoc?.companyName || visitConfig?.programName || 'Apna POS';
 
     let customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
 
-    if (shouldAwardPoints && visitConfig.pointEarningGapEnabled && Number(visitConfig.pointEarningGap) > 0) {
-      if (customerLoyalty && customerLoyalty.lastEarningAt) {
-        const hoursSinceLast = (Date.now() - new Date(customerLoyalty.lastEarningAt).getTime()) / (1000 * 60 * 60);
-        if (hoursSinceLast < Number(visitConfig.pointEarningGap)) {
-          shouldAwardPoints = false;
-        }
-      }
-    }
-
-    if (shouldAwardPoints) {
-      let perVisit = Number(visitConfig.pointsPerVisit || 10);
-      if (visitConfig.maxCashbackLimitEnabled && Number(visitConfig.maxCashbackLimit) > 0) {
-        if (perVisit > Number(visitConfig.maxCashbackLimit)) {
-          perVisit = Number(visitConfig.maxCashbackLimit);
-        }
-      }
-      pointsAwarded = perVisit;
-    }
-
-    // 2. Cashback Rewards calculation
+    // Cashback Rewards calculation
     let totalCashbackAwarded = 0;
     const appliedCashbackPrograms = [];
 
@@ -981,8 +907,8 @@ class LoyaltyService {
       }
     }
 
-    if (pointsAwarded === 0 && totalCashbackAwarded === 0) {
-      return { earned: false, reason: 'Order conditions for loyalty points or cashback were not met' };
+    if (totalCashbackAwarded === 0) {
+      return { earned: false, reason: 'Order conditions for loyalty cashback were not met' };
     }
 
     if (!customerLoyalty) {
@@ -1001,22 +927,17 @@ class LoyaltyService {
       });
     }
 
-    if (pointsAwarded > 0) {
-      customerLoyalty.pointsBalance += pointsAwarded;
-      customerLoyalty.totalPointsEarned += pointsAwarded;
-    }
+    customerLoyalty.cashbackBalance = (customerLoyalty.cashbackBalance || 0) + totalCashbackAwarded;
+    customerLoyalty.totalCashbackEarned = (customerLoyalty.totalCashbackEarned || 0) + totalCashbackAwarded;
+    customerLoyalty.pointsBalance = 0;
+    customerLoyalty.unlockedStages = [];
 
-    if (totalCashbackAwarded > 0) {
-      customerLoyalty.cashbackBalance = (customerLoyalty.cashbackBalance || 0) + totalCashbackAwarded;
-      customerLoyalty.totalCashbackEarned = (customerLoyalty.totalCashbackEarned || 0) + totalCashbackAwarded;
-
-      if (loyaltyDoc) {
-        if (!loyaltyDoc.dashboardMetrics) loyaltyDoc.dashboardMetrics = {};
-        loyaltyDoc.dashboardMetrics.totalCashback = (loyaltyDoc.dashboardMetrics.totalCashback || 0) + totalCashbackAwarded;
-        loyaltyDoc.markModified('dashboardMetrics');
-        loyaltyDoc.markModified('programs');
-        await loyaltyDoc.save();
-      }
+    if (loyaltyDoc) {
+      if (!loyaltyDoc.dashboardMetrics) loyaltyDoc.dashboardMetrics = {};
+      loyaltyDoc.dashboardMetrics.totalCashback = (loyaltyDoc.dashboardMetrics.totalCashback || 0) + totalCashbackAwarded;
+      loyaltyDoc.markModified('dashboardMetrics');
+      loyaltyDoc.markModified('programs');
+      await loyaltyDoc.save();
     }
 
     customerLoyalty.totalVisits += 1;
@@ -1025,24 +946,11 @@ class LoyaltyService {
       customerLoyalty.customerName = order.customerName;
     }
 
-    const stages = visitConfig?.rewardStages || this.getDefaultRewardStages();
-    const unlockedIds = stages
-      .filter((s) => customerLoyalty.pointsBalance >= Number(s.visitCount || s.value || 0))
-      .map((s) => s.id);
-    customerLoyalty.unlockedStages = unlockedIds;
-
     await customerLoyalty.save();
 
-    let msg = '';
-    if (totalCashbackAwarded > 0 && pointsAwarded > 0) {
-      msg = `[APNA POS] Congratulations! You earned ₹${totalCashbackAwarded} cashback & ${pointsAwarded} ${pointsName} on your order at ${programName}. Total cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
-    } else if (totalCashbackAwarded > 0) {
-      msg = `[APNA POS] Congratulations! You earned ₹${totalCashbackAwarded} cashback on your order at ${programName}. Total cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
-    } else {
-      msg = `[APNA POS] Congratulations! You earned ${pointsAwarded} ${pointsName} on your order at ${programName}. Total balance: ${customerLoyalty.pointsBalance} ${pointsName}.`;
-    }
+    const msg = `[APNA POS] Congratulations! You earned ₹${totalCashbackAwarded} cashback on your order at ${programName}. Total cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
 
-    const earnProgramId = appliedCashbackPrograms.length > 0 ? appliedCashbackPrograms[0].id : 'prog_visit_made';
+    const earnProgramId = appliedCashbackPrograms[0]?.id || 'prog_cashback';
     const resolvedCustomerName = order.customerName || customerLoyalty.customerName || 'Valued Customer';
     let earnTx;
     try {
@@ -1054,39 +962,30 @@ class LoyaltyService {
         ...(earnKey ? { earnKey } : {}),
         type: 'earn',
         programId: earnProgramId,
-        points: pointsAwarded > 0 ? pointsAwarded : totalCashbackAwarded,
+        points: totalCashbackAwarded,
         discountAmount: totalCashbackAwarded,
-        balanceAfter: customerLoyalty.pointsBalance,
+        balanceAfter: customerLoyalty.cashbackBalance,
         messageHeader: 'APNA POS',
         message: msg,
-        whatsappStatus: totalCashbackAwarded > 0 ? 'pending' : 'not_applicable',
-        whatsappMetadata:
-          totalCashbackAwarded > 0
-            ? {
-                customerName: resolvedCustomerName,
-                businessName: programName || 'Apna POS',
-                cashbackEarned: totalCashbackAwarded,
-                availableBalance: customerLoyalty.cashbackBalance,
-                orderNumber: order.orderNumber || '',
-                attemptErrors: [],
-              }
-            : {},
+        whatsappStatus: 'pending',
+        whatsappMetadata: {
+          customerName: resolvedCustomerName,
+          businessName: programName || 'Apna POS',
+          cashbackEarned: totalCashbackAwarded,
+          availableBalance: customerLoyalty.cashbackBalance,
+          orderNumber: order.orderNumber || '',
+          attemptErrors: [],
+        },
       });
     } catch (createErr) {
       if (createErr && createErr.code === 11000) {
         // Another worker awarded this order simultaneously — roll back local increments cleanly
-        if (pointsAwarded > 0) {
-          customerLoyalty.pointsBalance = Math.max(0, (customerLoyalty.pointsBalance || 0) - pointsAwarded);
-          customerLoyalty.totalPointsEarned = Math.max(0, (customerLoyalty.totalPointsEarned || 0) - pointsAwarded);
-        }
-        if (totalCashbackAwarded > 0) {
-          customerLoyalty.cashbackBalance = Math.max(0, (customerLoyalty.cashbackBalance || 0) - totalCashbackAwarded);
-          customerLoyalty.totalCashbackEarned = Math.max(0, (customerLoyalty.totalCashbackEarned || 0) - totalCashbackAwarded);
-          if (loyaltyDoc && loyaltyDoc.dashboardMetrics) {
-            loyaltyDoc.dashboardMetrics.totalCashback = Math.max(0, (loyaltyDoc.dashboardMetrics.totalCashback || 0) - totalCashbackAwarded);
-            loyaltyDoc.markModified('dashboardMetrics');
-            await loyaltyDoc.save().catch(() => {});
-          }
+        customerLoyalty.cashbackBalance = Math.max(0, (customerLoyalty.cashbackBalance || 0) - totalCashbackAwarded);
+        customerLoyalty.totalCashbackEarned = Math.max(0, (customerLoyalty.totalCashbackEarned || 0) - totalCashbackAwarded);
+        if (loyaltyDoc && loyaltyDoc.dashboardMetrics) {
+          loyaltyDoc.dashboardMetrics.totalCashback = Math.max(0, (loyaltyDoc.dashboardMetrics.totalCashback || 0) - totalCashbackAwarded);
+          loyaltyDoc.markModified('dashboardMetrics');
+          await loyaltyDoc.save().catch(() => {});
         }
         customerLoyalty.totalVisits = Math.max(0, (customerLoyalty.totalVisits || 1) - 1);
         await customerLoyalty.save().catch(() => {});
@@ -1102,7 +1001,7 @@ class LoyaltyService {
         });
         return {
           earned: false,
-          reason: 'Points already awarded for this order',
+          reason: 'Cashback already awarded for this order',
           transactionId: duplicateWinner ? String(duplicateWinner._id) : null,
           whatsappStatus: duplicateWinner?.whatsappStatus || 'not_applicable',
           whatsappMessageId: duplicateWinner?.whatsappMessageId || null,
@@ -1114,24 +1013,21 @@ class LoyaltyService {
     }
 
     // Send automated WhatsApp notification for earned cashback & record result
-    let whatsappNotification = null;
-    if (totalCashbackAwarded > 0) {
-      whatsappNotification = await this._dispatchAndRecordCashbackWhatsApp(earnTx, {
-        businessId,
-        phone: cleanPhone,
-        customerName: resolvedCustomerName,
-        businessName: programName || 'Apna POS',
-        cashbackEarned: totalCashbackAwarded,
-        availableBalance: customerLoyalty.cashbackBalance,
-        orderNumber: order.orderNumber || '',
-      });
-    }
+    const whatsappNotification = await this._dispatchAndRecordCashbackWhatsApp(earnTx, {
+      businessId,
+      phone: cleanPhone,
+      customerName: resolvedCustomerName,
+      businessName: programName || 'Apna POS',
+      cashbackEarned: totalCashbackAwarded,
+      availableBalance: customerLoyalty.cashbackBalance,
+      orderNumber: order.orderNumber || '',
+    });
 
     try {
       await Notification.create({
         businessId,
-        type: totalCashbackAwarded > 0 ? 'whatsapp_message' : 'system',
-        title: totalCashbackAwarded > 0 ? `[APNA POS] ₹${totalCashbackAwarded} Cashback Earned` : `[APNA POS] ${pointsAwarded} ${pointsName} Earned`,
+        type: 'whatsapp_message',
+        title: `[APNA POS] ₹${totalCashbackAwarded} Cashback Earned`,
         message: msg,
         isRead: false,
         entityType: 'order',
@@ -1139,9 +1035,9 @@ class LoyaltyService {
         metadata: {
           transactionId: String(earnTx._id),
           recipientPhone: cleanPhone,
-          pointsEarned: pointsAwarded,
+          pointsEarned: 0,
           cashbackEarned: totalCashbackAwarded,
-          newBalance: customerLoyalty.pointsBalance,
+          newBalance: customerLoyalty.cashbackBalance,
           newCashbackBalance: customerLoyalty.cashbackBalance,
           orderNumber: order.orderNumber,
           whatsappStatus: earnTx.whatsappStatus,
@@ -1162,12 +1058,12 @@ class LoyaltyService {
     return {
       earned: true,
       transactionId: String(earnTx._id),
-      pointsAwarded,
+      pointsAwarded: 0,
       cashbackAwarded: totalCashbackAwarded,
-      newBalance: customerLoyalty.pointsBalance,
+      newBalance: customerLoyalty.cashbackBalance,
       newCashbackBalance: customerLoyalty.cashbackBalance,
       totalVisits: customerLoyalty.totalVisits,
-      unlockedStages: unlockedIds,
+      unlockedStages: [],
       appliedPrograms: appliedCashbackPrograms,
       message: msg,
       whatsappNotification,
@@ -1208,45 +1104,18 @@ class LoyaltyService {
     const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
     const storeName = business?.profile?.companyName || business?.name || visitConfig?.programName || 'Apna POS';
 
-    let requiredPoints = 0;
-    let discountValue = 0;
-    let effectiveStageId = stageId || 'cashback_custom';
-    let redemptionType = 'stage';
+    const discountValue = Number(amountToRedeem || pointsToRedeem || 0);
+    const requiredPoints = discountValue;
+    const effectiveStageId = 'cashback_custom';
+    const redemptionType = 'cashback';
 
-    // 1. Check if custom cashback points redemption
-    const isCustomCashback = (pointsToRedeem != null && Number(pointsToRedeem) > 0) ||
-      (amountToRedeem != null && Number(amountToRedeem) > 0) ||
-      stageId === 'cashback_custom';
+    if (discountValue <= 0) {
+      throw ApiError.badRequest('Please enter a valid cashback amount to redeem');
+    }
 
-    if (isCustomCashback) {
-      redemptionType = 'cashback';
-      effectiveStageId = 'cashback_custom';
-      discountValue = Number(amountToRedeem || pointsToRedeem || 0);
-      requiredPoints = Number(pointsToRedeem || amountToRedeem || 0);
-
-      if (discountValue <= 0) {
-        throw ApiError.badRequest('Please enter a valid amount of cashback points to redeem');
-      }
-
-      const availableCashback = Number(customerLoyalty.cashbackBalance || 0);
-      if (availableCashback < requiredPoints) {
-        throw ApiError.badRequest(`Insufficient cashback balance. You have ₹${availableCashback} cashback available.`);
-      }
-    } else {
-      // 2. Stage-based redemption fallback
-      const stages = visitConfig?.rewardStages || this.getDefaultRewardStages();
-      const stage = stages.find((s) => s.id === stageId);
-
-      if (!stage) {
-        throw ApiError.badRequest('Invalid reward stage selected');
-      }
-
-      requiredPoints = Number(stage.visitCount || stage.value || 0);
-      discountValue = Number(stage.rewardValue || 100);
-
-      if (customerLoyalty.pointsBalance < requiredPoints) {
-        throw ApiError.badRequest(`Insufficient points balance. Requires ${requiredPoints} ${visitConfig.pointsName || 'Cookies'}, current balance is ${customerLoyalty.pointsBalance}`);
-      }
+    const availableCashback = Number(customerLoyalty.cashbackBalance || 0);
+    if (availableCashback < discountValue) {
+      throw ApiError.badRequest(`Insufficient cashback balance. You have ₹${availableCashback} cashback available.`);
     }
 
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
@@ -1263,35 +1132,23 @@ class LoyaltyService {
 
     await customerLoyalty.save();
 
-    const otpSummary = redemptionType === 'cashback'
-      ? `[APNA POS] Loyalty redemption OTP dispatched for ₹${discountValue} cashback at ${storeName}.`
-      : `[APNA POS] Loyalty redemption OTP dispatched for ₹${discountValue} OFF (${requiredPoints} ${visitConfig.pointsName || 'Cookies'}) at ${storeName}.`;
+    const otpSummary = `[APNA POS] Loyalty cashback OTP dispatched for ₹${discountValue} cashback at ${storeName}.`;
 
     if (process.env.NODE_ENV !== 'production') {
       console.log(`[LoyaltyService.sendLoyaltyRedemptionOtp] Phone: ${cleanPhone} | Discount: ₹${discountValue} (${redemptionType})`);
     }
 
-    try {
-      await Notification.create({
-        businessId,
-        type: 'whatsapp_message',
-        title: '[APNA POS] Loyalty Redemption OTP',
-        message: otpSummary,
-        isRead: false,
-        entityType: 'system',
-        metadata: { recipientPhone: cleanPhone, stageId: effectiveStageId, discountValue, pointsToRedeem: requiredPoints, redemptionType },
-      });
-    } catch (e) {
-      // Non-blocking
-    }
-
+    const whatsappService = require('./whatsappService');
+    const normalizedRecipient = whatsappService.normalizePhoneNumber(cleanPhone) || cleanPhone;
+    let otpDispatch = null;
     let whatsappDispatched = false;
     let whatsappError = '';
-    // Send WhatsApp OTP to customer
+    let whatsappErrorCode = '';
+
+    // Send WhatsApp OTP to customer BEFORE marking notification dispatched or returning success
     try {
       const waCreds = await this._resolveStoreWhatsAppContext(businessId, storeName);
-      const whatsappService = require('./whatsappService');
-      const otpDispatch = await whatsappService.sendOtpMessage({
+      otpDispatch = await whatsappService.sendOtpMessage({
         to: cleanPhone,
         otpCode: otp,
         purpose: 'loyalty_redemption',
@@ -1302,23 +1159,90 @@ class LoyaltyService {
         appSecret: waCreds.appSecret,
       });
       whatsappDispatched = Boolean(otpDispatch && otpDispatch.success !== false);
+      if (!whatsappDispatched) {
+        whatsappError = otpDispatch?.error || 'WhatsApp OTP dispatch failed';
+        whatsappErrorCode = String(otpDispatch?.errorCode || 'OTP_DISPATCH_FAILED');
+      }
     } catch (waErr) {
       whatsappError = waErr.message || 'WhatsApp OTP dispatch failed';
-      console.warn('[sendLoyaltyRedemptionOtp] WhatsApp OTP dispatch notice:', whatsappError);
+      whatsappErrorCode = String(waErr.code || waErr.statusCode || 'OTP_DISPATCH_FAILED');
+      console.warn('[sendLoyaltyRedemptionOtp] WhatsApp OTP dispatch failed:', whatsappError);
+    }
+
+    if (!whatsappDispatched) {
+      customerLoyalty.activeOtp = null;
+      await customerLoyalty.save().catch(() => {});
+
+      try {
+        await Notification.create({
+          businessId,
+          type: 'whatsapp_message',
+          title: '[APNA POS] Loyalty Redemption OTP Failed',
+          message: `[APNA POS] Failed to deliver ₹${discountValue} cashback OTP to ${normalizedRecipient}: ${whatsappError}`,
+          isRead: false,
+          entityType: 'system',
+          metadata: {
+            recipientPhone: cleanPhone,
+            normalizedPhone: normalizedRecipient,
+            stageId: effectiveStageId,
+            discountValue,
+            pointsToRedeem: requiredPoints,
+            redemptionType,
+            whatsappStatus: 'failed',
+            whatsappError,
+            whatsappErrorCode,
+          },
+        });
+      } catch (_) {
+        // Non-blocking audit log
+      }
+
+      throw ApiError.badRequest(
+        whatsappError || 'Failed to deliver WhatsApp OTP to customer number.',
+        null,
+        whatsappErrorCode || 'OTP_DISPATCH_FAILED'
+      );
+    }
+
+    const whatsappStatus = otpDispatch?.isSimulated ? 'simulated' : 'accepted';
+    try {
+      await Notification.create({
+        businessId,
+        type: 'whatsapp_message',
+        title: '[APNA POS] Loyalty Redemption OTP',
+        message: otpSummary,
+        isRead: false,
+        entityType: 'system',
+        metadata: {
+          recipientPhone: cleanPhone,
+          normalizedPhone: otpDispatch?.recipient || normalizedRecipient,
+          stageId: effectiveStageId,
+          discountValue,
+          pointsToRedeem: requiredPoints,
+          redemptionType,
+          whatsappStatus,
+          whatsappMessageId: otpDispatch?.messageId || null,
+          whatsappTemplateName: otpDispatch?.templateName || '',
+          whatsappPhoneNumberId: otpDispatch?.whatsappPhoneNumberId || '',
+        },
+      });
+    } catch (e) {
+      // Non-blocking
     }
 
     return {
       success: true,
-      message: whatsappDispatched
-        ? 'OTP sent to customer WhatsApp'
-        : 'Verification OTP sent to customer mobile/WhatsApp',
+      message: 'OTP sent to customer WhatsApp',
       phone: cleanPhone,
+      recipient: otpDispatch?.recipient || normalizedRecipient,
       stageId: effectiveStageId,
       discountValue,
       pointsToRedeem: requiredPoints,
       redemptionType,
-      whatsappDispatched,
-      ...(whatsappError ? { whatsappError } : {}),
+      whatsappDispatched: true,
+      whatsappStatus,
+      whatsappMessageId: otpDispatch?.messageId || null,
+      whatsappTemplateName: otpDispatch?.templateName || '',
       ...(process.env.NODE_ENV === 'test' ? { otpDebug: otp } : {}),
     };
   }
@@ -1366,7 +1290,7 @@ class LoyaltyService {
   }
 
   /**
-   * Settle & Deduct Loyalty Redemption Points linked to Order
+   * Settle & Deduct Cashback Redemption linked to Order
    */
   async redeemLoyaltyPoints(businessId, phone, orderId, stageId, discountAmount, pointsToRedeem, orderNumber = '') {
     if (!phone) {
@@ -1380,38 +1304,30 @@ class LoyaltyService {
       throw ApiError.notFound('Customer loyalty account not found');
     }
 
-    const points = Number(pointsToRedeem) || 0;
-    const discount = Number(discountAmount) || points;
-    const isCashback = stageId === 'cashback_custom' || ((customerLoyalty.cashbackBalance || 0) >= points && points > 0);
-
-    if (isCashback) {
-      if ((customerLoyalty.cashbackBalance || 0) < points) {
-        throw ApiError.badRequest('Insufficient cashback balance for redemption');
-      }
-      customerLoyalty.cashbackBalance = Math.max(0, (customerLoyalty.cashbackBalance || 0) - points);
-      customerLoyalty.totalCashbackRedeemed = (customerLoyalty.totalCashbackRedeemed || 0) + points;
-    } else {
-      if (customerLoyalty.pointsBalance < points) {
-        throw ApiError.badRequest('Insufficient points balance for redemption');
-      }
-      customerLoyalty.pointsBalance = Math.max(0, customerLoyalty.pointsBalance - points);
-      customerLoyalty.totalPointsRedeemed += points;
+    const rawDiscount = Number(discountAmount) || 0;
+    const rawRequested = Number(pointsToRedeem) || 0;
+    const redeemAmount = rawDiscount > 0 ? rawDiscount : rawRequested;
+    if (redeemAmount <= 0) {
+      throw ApiError.badRequest('Please enter a valid cashback amount to redeem');
+    }
+    if ((customerLoyalty.cashbackBalance || 0) < redeemAmount) {
+      throw ApiError.badRequest('Insufficient cashback balance for redemption');
     }
 
+    customerLoyalty.cashbackBalance = Math.max(0, (customerLoyalty.cashbackBalance || 0) - redeemAmount);
+    customerLoyalty.totalCashbackRedeemed = (customerLoyalty.totalCashbackRedeemed || 0) + redeemAmount;
+    customerLoyalty.pointsBalance = 0;
+    customerLoyalty.unlockedStages = [];
     customerLoyalty.activeOtp = null;
     customerLoyalty.lastRedemptionAt = new Date();
 
     const quickLoyaltyDoc = await this._getQuickLoyaltyDoc(businessId);
     const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
-    const stages = visitConfig?.rewardStages || this.getDefaultRewardStages();
-    customerLoyalty.unlockedStages = stages
-      .filter((s) => customerLoyalty.pointsBalance >= Number(s.visitCount || s.value || 0))
-      .map((s) => s.id);
 
     await customerLoyalty.save();
 
-    // Increment redemptions counter on LoyaltyProgram doc & attribute programId
-    let redeemProgramId = 'prog_visit_made';
+    // Increment redemptions counter on LoyaltyProgram doc & attribute cashback programId
+    let redeemProgramId = 'prog_cashback';
     try {
       const loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
       if (loyaltyDoc) {
@@ -1421,20 +1337,22 @@ class LoyaltyService {
           await loyaltyDoc.save();
           this._invalidateQuickConfigCache(businessId);
         }
-        if (isCashback && Array.isArray(loyaltyDoc.programs)) {
+        if (Array.isArray(loyaltyDoc.programs)) {
           const cbProg = loyaltyDoc.programs.find(
-            (p) => p.type !== 'visit_made' && p.id !== 'prog_visit_made' && p.isActive !== false && p.status !== 'inactive'
-          ) || loyaltyDoc.programs.find((p) => p.type !== 'visit_made' && p.id !== 'prog_visit_made');
+            (p) =>
+              p.type !== 'visit_made' &&
+              p.type !== 'points' &&
+              p.id !== 'prog_visit_made' &&
+              p.isActive !== false &&
+              p.status !== 'inactive'
+          ) || loyaltyDoc.programs.find((p) => p.type !== 'visit_made' && p.type !== 'points' && p.id !== 'prog_visit_made');
           if (cbProg?.id) redeemProgramId = cbProg.id;
         }
       }
     } catch (_) {}
 
     const activeCashbackPrograms = this._getActiveCashbackPrograms(quickLoyaltyDoc);
-    const storeName = visitConfig?.programName || 'Apna POS';
-    const msg = isCashback
-      ? `[APNA POS] ₹${discount} cashback discount applied on Order #${orderNumber || 'POS'}. Remaining cashback balance: ₹${customerLoyalty.cashbackBalance}.`
-      : `[APNA POS] ₹${discount} discount applied on Order #${orderNumber || 'POS'}. ${points} ${visitConfig.pointsName || 'Cookies'} redeemed. Remaining balance: ${customerLoyalty.pointsBalance} ${visitConfig.pointsName || 'Cookies'}.`;
+    const msg = `[APNA POS] ₹${redeemAmount} cashback discount applied on Order #${orderNumber || 'POS'}. Remaining cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
 
     await LoyaltyTransaction.create({
       businessId,
@@ -1443,10 +1361,10 @@ class LoyaltyService {
       orderNumber: orderNumber || '',
       type: 'redeem',
       programId: redeemProgramId,
-      points: -points,
-      balanceAfter: isCashback ? customerLoyalty.cashbackBalance : customerLoyalty.pointsBalance,
-      stageId: stageId || (isCashback ? 'cashback_custom' : ''),
-      discountAmount: discount,
+      points: -redeemAmount,
+      balanceAfter: customerLoyalty.cashbackBalance,
+      stageId: stageId || 'cashback_custom',
+      discountAmount: redeemAmount,
       messageHeader: 'APNA POS',
       message: msg,
     });
@@ -1458,11 +1376,12 @@ class LoyaltyService {
 
     return {
       success: true,
-      pointsRedeemed: points,
-      remainingBalance: customerLoyalty.pointsBalance,
+      pointsRedeemed: redeemAmount,
+      cashbackRedeemed: redeemAmount,
+      remainingBalance: customerLoyalty.cashbackBalance,
       remainingCashbackBalance: customerLoyalty.cashbackBalance,
-      discountApplied: discount,
-      isCashback,
+      discountApplied: redeemAmount,
+      isCashback: true,
       message: msg,
     };
   }
@@ -1733,34 +1652,10 @@ class LoyaltyService {
     const loyaltyDoc = loyaltyDocRaw;
     const rawPrograms = loyaltyDoc && Array.isArray(loyaltyDoc.programs) ? loyaltyDoc.programs : [];
     
-    // Return all configured and active loyalty programs
+    // Return only non-points (cashback) loyalty programs
     const programsList = [];
-    const isVisitConfigured = loyaltyDoc?.visitConfig && (loyaltyDoc.visitConfig.isConfigured === true || loyaltyDoc.visitConfig.isActive === true || loyaltyDoc.visitConfig.status === 'active');
-
-    if (isVisitConfigured && loyaltyDoc.visitConfig) {
-      const vc = loyaltyDoc.visitConfig;
-      const isVcActive = vc.isActive === true && vc.status !== 'draft' && vc.status !== 'inactive';
-      const vcStatus = vc.status || (isVcActive ? 'active' : 'inactive');
-
-      programsList.push({
-        id: 'prog_visit_made',
-        type: 'visit_made',
-        title: vc.programName || loyaltyDoc.companyName || 'Visit Made Loyalty',
-        description: vc.slogan || 'Get rewarded on every purchase',
-        earningRule: `1 Visit Made = ${vc.pointsPerVisit || 10} ${vc.pointsName || 'Cookie'}`,
-        rewardCurrency: vc.pointsName || 'Cookie',
-        gradientColors: [vc.bgGradientStart || '#4A082F', vc.bgGradientEnd || '#8E1449'],
-        milestones: vc.rewardStages || [],
-        status: vcStatus,
-        isActive: isVcActive,
-        orderIndex: 0,
-        createdAt: loyaltyDoc.createdAt || new Date(),
-      });
-    }
-
-    // Include other programs (e.g. amount_spent or cashback) from programs array
     rawPrograms.forEach((p) => {
-      if (p.type !== 'visit_made' && p.id !== 'prog_visit_made') {
+      if (p.type !== 'visit_made' && p.type !== 'points' && p.id !== 'prog_visit_made') {
         const isPActive = p.isActive === true && p.status !== 'draft' && p.status !== 'inactive';
         programsList.push({
           ...p,
@@ -1961,49 +1856,39 @@ class LoyaltyService {
     // 8. Program Library Section
     const programLibrary = programsList.map((p) => {
       const pStatus = p.status || (p.isActive ? 'active' : 'inactive');
-      const pCategory = p.type === 'visit_made' ? 'Visit Made' : p.type === 'amount_spent' ? 'Amount Spent' : 'Cashback';
+      const pCategory = p.type === 'amount_spent' ? 'Amount Spent' : 'Cashback';
       const createdDateStr = p.createdAt
         ? new Date(p.createdAt).toLocaleDateString('en-GB')
         : (loyaltyDoc.createdAt ? new Date(loyaltyDoc.createdAt).toLocaleDateString('en-GB') : '');
 
-      const vConfig = (p.type === 'visit_made' && loyaltyDoc.visitConfig) ? loyaltyDoc.visitConfig : null;
-      
-      let orderTypesList = ['Dine-In', 'Takeaway'];
-      if (vConfig && vConfig.orderType) {
-        orderTypesList = Array.isArray(vConfig.orderType)
-          ? vConfig.orderType
-          : String(vConfig.orderType).split(',').map((s) => s.trim()).filter(Boolean);
-      }
-
-      const stagesList = vConfig?.rewardStages && vConfig.rewardStages.length > 0
-        ? vConfig.rewardStages
-        : (p.milestones && p.milestones.length > 0 ? p.milestones : []);
+      const orderTypesList = ['Dine-In', 'Takeaway'];
+      const stagesList = (p.milestones && p.milestones.length > 0) ? p.milestones : [];
 
       const starterStage = stagesList.length > 0 ? stagesList[0] : null;
       const starterRewardTitle = starterStage
         ? (starterStage.freeItemName || starterStage.rewardText || `🎁 Level 1 Offer (₹${starterStage.rewardValue || 100} off)`)
-        : '🎁 Level 1 Offer';
+        : '🎁 Cashback Offer';
       const starterRewardSubtext = starterStage
         ? `On ${starterStage.visitCount || starterStage.value || 1} Visit${(starterStage.visitCount || starterStage.value || 1) > 1 ? 's' : ''}`
-        : 'Starter Reward';
+        : 'Starter Cashback';
 
       return {
         id: p.id,
-        name: p.title || vConfig?.programName || loyaltyDoc.companyName || 'Loyalty Program',
+        name: p.title || loyaltyDoc.companyName || 'Cashback Program',
         status: pStatus,
         createDate: createdDateStr,
         category: pCategory,
         channel: 'Store Visit',
-        orderTypes: orderTypesList.length > 0 ? orderTypesList : ['Dine-In', 'Takeaway'],
-        bannerImageUrl: vConfig?.bannerImageUrl || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800',
-        logoUrl: vConfig?.logoUrl || loyaltyDoc.companyLogo || '',
-        pointsName: p.rewardCurrency || vConfig?.pointsName || 'Cookie',
-        pointsPerVisit: vConfig?.pointsPerVisit || 10,
-        slogan: vConfig?.slogan || p.description || 'Get rewarded on every purchase',
-        bgGradientStart: vConfig?.bgGradientStart || (p.gradientColors && p.gradientColors[0]) || '#4A082F',
-        bgGradientEnd: vConfig?.bgGradientEnd || (p.gradientColors && p.gradientColors[1]) || '#8E1449',
-        rewardColorStart: vConfig?.rewardColorStart || '#0F766E',
-        rewardColorEnd: vConfig?.rewardColorEnd || '#064E3B',
+        orderTypes: orderTypesList,
+        bannerImageUrl: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800',
+        logoUrl: loyaltyDoc.companyLogo || '',
+        pointsName: p.rewardCurrency || 'Cashback',
+        pointsPerVisit: 0,
+        slogan: p.description || 'Get rewarded on every purchase',
+        bgGradientStart: (p.gradientColors && p.gradientColors[0]) || '#4A082F',
+        bgGradientEnd: (p.gradientColors && p.gradientColors[1]) || '#8E1449',
+        rewardColorStart: '#0F766E',
+        rewardColorEnd: '#064E3B',
         starterRewardTitle: starterRewardTitle,
         starterRewardSubtext: starterRewardSubtext,
         isActive: pStatus === 'active',
@@ -2153,6 +2038,15 @@ class LoyaltyService {
     }
 
     const progId = programData.id || `prog_${Date.now()}`;
+    const rawType = String(programData.type || '').toLowerCase();
+    if (
+      progId === 'prog_visit_made' ||
+      rawType === 'visit_made' ||
+      rawType === 'points'
+    ) {
+      throw ApiError.badRequest('Loyalty points programs have been removed; only cashback programs are supported');
+    }
+
     const isDraft = programData.status === 'draft' || programData.isDraft === true;
     const isProgramActive = !isDraft && (programData.isActive === true || programData.status === 'active');
 
@@ -2164,16 +2058,11 @@ class LoyaltyService {
           if (p.status === 'active') p.status = 'inactive';
         }
       });
-      if (loyaltyDoc.visitConfig) {
-        const isVisitMade = progId === 'prog_visit_made' || programData.type === 'visit_made';
-        loyaltyDoc.visitConfig.isActive = isVisitMade;
-        loyaltyDoc.visitConfig.status = isVisitMade ? 'active' : 'inactive';
-      }
-    } else if (progId === 'prog_visit_made' || programData.type === 'visit_made') {
-      if (loyaltyDoc.visitConfig) {
-        loyaltyDoc.visitConfig.isActive = isProgramActive;
-        loyaltyDoc.visitConfig.status = isDraft ? 'draft' : (isProgramActive ? 'active' : 'inactive');
-      }
+    }
+    if (loyaltyDoc.visitConfig) {
+      loyaltyDoc.visitConfig.isActive = false;
+      loyaltyDoc.visitConfig.status = 'inactive';
+      loyaltyDoc.markModified('visitConfig');
     }
 
     const cleanProgram = {
@@ -2402,7 +2291,49 @@ class LoyaltyService {
     if (!update || !update.messageId) return null;
 
     const tx = await LoyaltyTransaction.findOne({ whatsappMessageId: update.messageId });
-    if (!tx) return null;
+    if (!tx) {
+      const otpNotification = await Notification.findOne({ 'metadata.whatsappMessageId': update.messageId });
+      if (!otpNotification) return null;
+
+      const incoming = String(update.status || '').toLowerCase();
+      const nextMeta = { ...(otpNotification.metadata || {}) };
+      let notifChanged = false;
+
+      if (['read', 'delivered', 'sent'].includes(incoming)) {
+        if (incoming === 'read' || (incoming === 'delivered' && nextMeta.whatsappStatus !== 'read') || (incoming === 'sent' && !['delivered', 'read'].includes(nextMeta.whatsappStatus))) {
+          nextMeta.whatsappStatus = incoming;
+          if (incoming === 'delivered' || incoming === 'read') {
+            nextMeta.whatsappDeliveredAt = nextMeta.whatsappDeliveredAt || update.timestamp || new Date();
+            nextMeta.whatsappError = '';
+            nextMeta.whatsappErrorCode = '';
+          }
+          notifChanged = true;
+        }
+      } else if (incoming === 'failed') {
+        const whatsappService = require('./whatsappService');
+        const firstErr = Array.isArray(update.errors) ? update.errors[0] : update.errors;
+        const errCodeStr = firstErr?.code != null ? String(firstErr.code) : 'WEBHOOK_FAILED';
+        const formattedErr = firstErr
+          ? whatsappService.formatCampaignFailure(firstErr)
+          : 'WhatsApp delivery failed asynchronously';
+
+        nextMeta.whatsappStatus = 'failed';
+        nextMeta.whatsappError = formattedErr;
+        nextMeta.whatsappErrorCode = errCodeStr;
+        nextMeta.webhookError = firstErr || null;
+        nextMeta.webhookFailedAt = update.timestamp || new Date();
+        otpNotification.title = '[APNA POS] Loyalty Redemption OTP Failed';
+        otpNotification.message = `[APNA POS] Loyalty OTP delivery failed (${errCodeStr}): ${formattedErr}`;
+        notifChanged = true;
+      }
+
+      if (notifChanged) {
+        otpNotification.metadata = nextMeta;
+        otpNotification.markModified('metadata');
+        await otpNotification.save();
+      }
+      return otpNotification;
+    }
 
     const incoming = String(update.status || '').toLowerCase();
     let modified = false;

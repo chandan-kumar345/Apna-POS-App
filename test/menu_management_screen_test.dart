@@ -1,8 +1,12 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/core/models/menu_item_model.dart';
+import 'package:apna_pos/core/utils/csv_download_helper.dart';
 import 'package:apna_pos/features/menu/menu_management_screen.dart';
 import 'package:apna_pos/core/services/socket_service.dart';
 import 'package:apna_pos/core/services/network_service.dart';
@@ -322,5 +326,79 @@ void main() {
     db.stopAutoSync();
     SocketService().disconnect();
     NetworkService().dispose();
+  });
+
+  testWidgets('MenuManagementScreen downloads CSV template via scoped-storage safe FilePicker on Android', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+
+    String? capturedFileName;
+    Uint8List? capturedBytes;
+    FileType? capturedType;
+    List<String>? capturedExtensions;
+    bool shouldCancel = false;
+
+    CsvDownloadHelper.testFilePickerSave = ({
+      String? dialogTitle,
+      String? fileName,
+      FileType type = FileType.any,
+      List<String>? allowedExtensions,
+      Uint8List? bytes,
+    }) async {
+      capturedFileName = fileName;
+      capturedBytes = bytes;
+      capturedType = type;
+      capturedExtensions = allowedExtensions;
+      return shouldCancel ? null : '/content/Download/$fileName';
+    };
+
+    try {
+      final db = DatabaseService();
+      db.stopAutoSync();
+      SocketService().disconnect();
+      NetworkService().dispose();
+      db.categories = ['Main Course'];
+      db.menuItems = [];
+
+      await tester.pumpWidget(const MaterialApp(home: MenuManagementScreen()));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(find.text('Import CSV').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Download CSV Template'), findsOneWidget);
+      await tester.tap(find.text('Download CSV Template'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(capturedFileName, 'Apna_POS_Menu_Template.csv');
+      expect(capturedType, FileType.custom);
+      expect(capturedExtensions, ['csv']);
+      expect(capturedBytes, isNotNull);
+      expect(utf8.decode(capturedBytes!), contains('Product Name,Category,Price,Food Type'));
+      expect(find.text('✓ CSV template downloaded successfully!'), findsOneWidget);
+      expect(find.textContaining('Permission denied'), findsNothing);
+
+      ScaffoldMessenger.of(tester.element(find.text('Download CSV Template'))).hideCurrentSnackBar();
+      await tester.pump();
+      shouldCancel = true;
+      await tester.tap(find.text('Download CSV Template'));
+      await tester.pump();
+      expect(find.textContaining('Failed to download template'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 2));
+      db.stopAutoSync();
+      SocketService().disconnect();
+      NetworkService().dispose();
+    } finally {
+      CsvDownloadHelper.testFilePickerSave = null;
+      CsvDownloadHelper.testSaveOverride = null;
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

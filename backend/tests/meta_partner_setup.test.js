@@ -23,6 +23,9 @@ beforeEach(() => {
   delete process.env.WHATSAPP_ACCESS_TOKEN;
   delete process.env.META_APP_ID;
   delete process.env.META_APP_SECRET;
+  delete process.env.WHATSAPP_APP_SECRET;
+  delete process.env.META_PUBLIC_BASE_URL;
+  delete process.env.RENDER_EXTERNAL_URL;
 });
 test('an unconfigured business has no fabricated channel or verified metrics', async () => {
   const result = await service.getChannels(tenant);
@@ -104,6 +107,22 @@ test('a phone outside the selected WABA cannot be linked', async () => {
 test('missing server configuration blocks signup instead of connecting a shared demo account', async () => {
   await expect(service.startEmbeddedSignup(tenant, { userId: tenant })).rejects.toThrow('not configured');
   expect(Signup.create).not.toHaveBeenCalled();
+
+  const status = await service.getPartnerStatus(tenant);
+  expect(status.signupAvailable).toBe(false);
+  expect(status.missingSignupConfig).toEqual(['META_APP_SECRET', 'META_PUBLIC_BASE_URL']);
+});
+test('signup accepts WHATSAPP_APP_SECRET fallback with public HTTPS URL', async () => {
+  process.env.WHATSAPP_APP_SECRET = 'wa-secret';
+  process.env.META_PUBLIC_BASE_URL = 'https://apna-pos-app.onrender.com';
+  Signup.create.mockResolvedValue({ id: 'session-1' });
+
+  const status = await service.getPartnerStatus(tenant);
+  expect(status.signupAvailable).toBe(true);
+  expect(status.missingSignupConfig).toEqual([]);
+
+  const started = await service.startEmbeddedSignup(tenant, { userId: tenant });
+  expect(started.url).toMatch(/^https:\/\/apna-pos-app\.onrender\.com\/api\/v1\/meta-partner\/onboarding#session=[a-f0-9]{64}$/);
 });
 test('a used or expired browser session cannot exchange another code', async () => {
   Signup.findOneAndUpdate.mockResolvedValue(null);

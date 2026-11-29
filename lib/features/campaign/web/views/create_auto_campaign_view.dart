@@ -205,7 +205,7 @@ class _CreateAutoCampaignViewState extends State<CreateAutoCampaignView> {
       {'key': 'new_customer', 'title': 'New Customer', 'subtitle': 'Send welcome message when a new customer registers', 'icon': Icons.person_add_outlined, 'color': const Color(0xFF2563EB)},
       {'key': 'inactive_x_days', 'title': 'No Order for X Days', 'subtitle': 'Re-engagement campaign', 'icon': Icons.hourglass_empty_rounded, 'color': const Color(0xFF7C3AED)},
       {'key': 'post_purchase', 'title': 'Post Purchase', 'subtitle': 'Send message after a successful order', 'icon': Icons.receipt_long_rounded, 'color': const Color(0xFF059669)},
-      {'key': 'loyalty_points', 'title': 'Loyalty Points', 'subtitle': 'Notify when points earned or redeemed', 'icon': Icons.stars_rounded, 'color': const Color(0xFFD97706)},
+      {'key': 'loyalty_points', 'title': 'Cashback Rewards', 'subtitle': 'Notify when cashback is earned or redeemed', 'icon': Icons.stars_rounded, 'color': const Color(0xFFD97706)},
       {'key': 'custom_date', 'title': 'Custom Date', 'subtitle': 'Send on specific dates (e.g. festivals)', 'icon': Icons.event_rounded, 'color': const Color(0xFFE11D48)},
     ];
 

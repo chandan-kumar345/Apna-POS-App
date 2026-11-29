@@ -10,11 +10,18 @@ import 'package:apna_pos/core/theme/glass_theme.dart';
 
 class FakeMetaService extends MetaPartnerService {
   FakeMetaService() : super.forTesting();
-  bool fail = false, registered = false;
+  bool fail = false, registered = false, notConnected = false, signupAvailable = true;
   int registrations = 0;
   @override
   Future<MetaPartnerStatus?> getStatus() async {
     if (fail) throw Exception('Server unavailable. Try again.');
+    if (notConnected) {
+      return MetaPartnerStatus(
+        partnerStatus: 'NOT_CONFIGURED',
+        signupAvailable: signupAvailable,
+        missingSignupConfig: signupAvailable ? const [] : const ['META_APP_SECRET'],
+      );
+    }
     return MetaPartnerStatus(
       partnerStatus: 'SETUP_REQUIRED',
       phoneNumberId: '555001',
@@ -23,20 +30,23 @@ class FakeMetaService extends MetaPartnerService {
       verifiedName: 'Test Cafe',
       metaPartnerVerified: true,
       pinRegistered: registered,
+      signupAvailable: signupAvailable,
     );
   }
 
   @override
-  Future<List<MetaChannelItem>> getChannels() async => [
-    MetaChannelItem(
-      channelId: 'line-1',
-      name: 'Test Cafe',
-      phoneNumber: '+91 98765 43210',
-      phoneNumberId: '555001',
-      wabaId: '444001',
-      pinRegistered: registered,
-    ),
-  ];
+  Future<List<MetaChannelItem>> getChannels() async => notConnected
+      ? const []
+      : [
+          MetaChannelItem(
+            channelId: 'line-1',
+            name: 'Test Cafe',
+            phoneNumber: '+91 98765 43210',
+            phoneNumberId: '555001',
+            wabaId: '444001',
+            pinRegistered: registered,
+          ),
+        ];
   @override
   Future<List<MetaTemplateItem>> getTemplates() async => [
     const MetaTemplateItem(
@@ -276,6 +286,31 @@ void main() {
     await screenshot(tester, key, 'meta-large-text-390');
     await reveal(tester, 'Enable');
     expect(find.text('Enable').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('redesigned Android screen renders Meta Partner sections and server config hint', (
+    tester,
+  ) async {
+    final service = FakeMetaService()
+      ..notConnected = true
+      ..signupAvailable = false;
+    final key = await show(tester, 390, service);
+    expect(find.text('Meta Partner'), findsOneWidget);
+    expect(find.text('Business Partner'), findsOneWidget);
+    expect(find.text('Campaigns'), findsOneWidget);
+    expect(find.text('Bulk Messages'), findsOneWidget);
+    expect(find.text('Automation'), findsOneWidget);
+    expect(find.text('Reports'), findsOneWidget);
+    expect(find.text('WhatsApp API Status'), findsOneWidget);
+    expect(find.text('Not connected'), findsOneWidget);
+    expect(find.textContaining('META_APP_SECRET'), findsOneWidget);
+    expect(find.text('Why Connect with Meta?'), findsOneWidget);
+    expect(find.text('Official & Secure'), findsOneWidget);
+    expect(find.text('Better Reach'), findsOneWidget);
+    expect(find.text('Business Growth'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Connect with Meta'), findsOneWidget);
+    await screenshot(tester, key, 'meta-android-redesign-390');
     expect(tester.takeException(), isNull);
   });
 }

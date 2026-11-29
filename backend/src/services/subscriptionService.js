@@ -91,7 +91,7 @@ class SubscriptionService {
           name: 'Loyalty & Cashback Suite',
           icon: 'card_giftcard',
           priceMonthly: 499,
-          description: 'Visit-made rewards, points redemption, customer tiers & branded passes.',
+          description: 'Cashback rewards, instant redemption, customer tiers & branded passes.',
         },
         {
           id: 'addon_campaign',

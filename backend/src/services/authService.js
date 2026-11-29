@@ -107,6 +107,10 @@ class AuthService {
         ownerId: user._id,
       });
     }
+    if (!user.businessId || String(user.businessId) !== String(business._id)) {
+      user.businessId = business._id;
+      await user.save();
+    }
 
     // Initialize Default False Subscription in unified premiumsubscriptions collection
     try {
@@ -152,6 +156,7 @@ class AuthService {
 
     // Generate tokens
     const tokens = await tokenService.generateAuthTokens(user);
+    const businessData = await businessResponse(business, user, null);
 
     return {
       user: {
@@ -161,11 +166,14 @@ class AuthService {
         name: business?.profile?.name || '',
         companyName: business?.profile?.companyName || '',
         profilePhotoPath: business?.profile?.profileImage || '',
+        businessId: business._id,
         role: user.role,
         permissions: ['*'],
         onboardingCompleted: user.onboardingCompleted,
         onboardingStep: user.onboardingStep,
       },
+      businessId: business._id,
+      business: businessData,
       ...tokens,
     };
   }

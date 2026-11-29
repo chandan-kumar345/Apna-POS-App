@@ -1,6 +1,7 @@
 import '../network/api_client.dart';
 import '../network/api_endpoints.dart';
 import '../database/database_service.dart';
+import '../security/secure_storage_service.dart';
 
 
 class OnboardingService {
@@ -36,6 +37,15 @@ class OnboardingService {
 
     final data = response['data'] as Map<String, dynamic>;
 
+    final businessJson = data['business'] as Map<String, dynamic>?;
+    final returnedBizId =
+        (businessJson?['_id'] ?? businessJson?['id'] ?? data['businessId'])
+            ?.toString();
+    if (returnedBizId != null && returnedBizId.trim().isNotEmpty) {
+      await _db.saveBusinessId(returnedBizId.trim());
+      await SecureStorageService().saveBusinessId(returnedBizId.trim());
+    }
+
     // Update local DatabaseService cache
     final currentUser = _db.currentUser;
     if (currentUser != null) {
@@ -46,6 +56,10 @@ class OnboardingService {
         website: website?.trim(),
         referralCode: referralCode?.trim(),
         profilePhotoPath: profileImage,
+        restaurantId:
+            (returnedBizId != null && returnedBizId.trim().isNotEmpty)
+                ? returnedBizId.trim()
+                : currentUser.restaurantId,
         onboardingStep: (data['onboardingStep'] as num?)?.toInt() ?? 1,
       );
       await _db.saveActiveUser(updated);
@@ -55,6 +69,9 @@ class OnboardingService {
     if (rest != null) {
       await _db.saveRestaurantOnboarding(
         rest.copyWith(
+          id: (returnedBizId != null && returnedBizId.trim().isNotEmpty)
+              ? returnedBizId.trim()
+              : rest.id,
           name: companyName.trim(),
           phone: phone.trim(),
         ),

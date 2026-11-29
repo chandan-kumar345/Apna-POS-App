@@ -51,10 +51,31 @@ class ProductImageItem {
     }
   }
 
+  static bool isServerOrAssetMediaUrl(String value) {
+    final trimmed = value.trim();
+    return trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('/uploads/') ||
+        trimmed.startsWith('uploads/') ||
+        trimmed.startsWith('assets/');
+  }
+
+  static Uint8List? decodeDataUriBytes(String uri) {
+    if (!(uri.startsWith('data:') || uri.startsWith('data:image'))) return null;
+    try {
+      final comma = uri.indexOf(',');
+      if (comma != -1) {
+        final clean = uri.substring(comma + 1).replaceAll('\n', '').replaceAll('\r', '').trim();
+        return base64Decode(clean);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   bool get isRemote =>
       remoteUrl != null &&
       remoteUrl!.isNotEmpty &&
-      (remoteUrl!.startsWith('http://') || remoteUrl!.startsWith('https://'));
+      isServerOrAssetMediaUrl(remoteUrl!);
 
   String getResolvedUrl() {
     final rawPath = remoteUrl ?? path ?? '';
@@ -143,24 +164,44 @@ class _AddProductScreenState extends State<AddProductScreen> {
       _selectedType = item.itemType;
       _selectedCategory = item.category;
 
-      // Populate Images
-      if (item.images.isNotEmpty) {
-        for (int i = 0; i < item.images.length; i++) {
-          final img = item.images[i].trim();
-          if (img.isNotEmpty) {
+      // Populate Images (promote local/base64 legacy images to R2 in background on Edit)
+      final rawExistingImages = item.images.isNotEmpty
+          ? item.images
+          : (item.imageUrl.trim().isNotEmpty ? [item.imageUrl.trim()] : const <String>[]);
+      for (int i = 0; i < rawExistingImages.length; i++) {
+        final img = rawExistingImages[i].trim();
+        if (img.isEmpty) continue;
+        if (ProductImageItem.isServerOrAssetMediaUrl(img)) {
+          _selectedImages.add(ProductImageItem(
+            remoteUrl: img,
+            path: img,
+            name: item.images.isEmpty ? 'Cover Image' : 'Image ${i + 1}',
+          ));
+        } else {
+          final dataBytes = ProductImageItem.decodeDataUriBytes(img);
+          if (dataBytes != null && dataBytes.isNotEmpty) {
+            final pendingItem = ProductImageItem(
+              bytes: dataBytes,
+              name: 'image_${i + 1}.jpg',
+              isUploading: true,
+            );
+            pendingItem.uploadFuture = _startBackgroundUpload(pendingItem);
+            _selectedImages.add(pendingItem);
+          } else if (!kIsWeb && File(img).existsSync()) {
+            final pendingItem = ProductImageItem(
+              path: img,
+              name: img.split(RegExp(r'[\\/]')).last,
+              isUploading: true,
+            );
+            pendingItem.uploadFuture = _startBackgroundUpload(pendingItem);
+            _selectedImages.add(pendingItem);
+          } else {
             _selectedImages.add(ProductImageItem(
-              remoteUrl: img,
               path: img,
               name: 'Image ${i + 1}',
             ));
           }
         }
-      } else if (item.imageUrl.trim().isNotEmpty) {
-        _selectedImages.add(ProductImageItem(
-          remoteUrl: item.imageUrl.trim(),
-          path: item.imageUrl.trim(),
-          name: 'Cover Image',
-        ));
       }
 
       // Populate Video (deferred to post-frame so edit screen loads instantly)
@@ -271,123 +312,134 @@ class _AddProductScreenState extends State<AddProductScreen> {
     );
   }
 
+  void _enqueuePickedImages(List<ProductImageItem> newItems) {
+    if (newItems.isEmpty) {
+      if (mounted) setState(() => _isImageLoading = false);
+      return;
+    }
+    for (final item in newItems) {
+      item.isUploading = true;
+      item.uploadFuture = _startBackgroundUpload(item);
+      _selectedImages.add(item);
+    }
+    if (mounted) {
+      setState(() {
+        _isImageLoading = false;
+        _activeImagePreviewIndex = _selectedImages.length - 1;
+      });
+      _showSuccessSnackBar('${newItems.length} image(s) added & uploading in background!');
+    }
+  }
+
   Future<void> _pickImagesFromGallery() async {
     setState(() => _isImageLoading = true);
+    final bool isMobile = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+
+    if (isMobile) {
+      try {
+        final picker = ImagePicker();
+        // Native OS downsampling avoids decoding multi-megapixel photos on the Dart isolate.
+        final pickedFiles = await picker.pickMultiImage(
+          maxWidth: 960,
+          maxHeight: 960,
+          imageQuality: 78,
+        );
+        final items = pickedFiles
+            .map((pf) => ProductImageItem(path: pf.path, name: pf.name))
+            .toList();
+        _enqueuePickedImages(items);
+        return;
+      } catch (e) {
+        debugPrint('[AddProductScreen] ImagePicker mobile fallback: $e');
+      }
+    }
+
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'jfif'],
         allowMultiple: true,
-        withData: true,
+        withData: kIsWeb,
       );
-      if (result != null && result.files.isNotEmpty) {
-        int count = 0;
-        for (final file in result.files) {
-          Uint8List? bytes = file.bytes;
-          if ((bytes == null || bytes.isEmpty) && file.path != null && file.path!.isNotEmpty) {
-            try {
-              final localFile = File(file.path!);
-              if (localFile.existsSync()) {
-                bytes = await localFile.readAsBytes();
-              }
-            } catch (_) {}
-          }
-          if ((bytes != null && bytes.isNotEmpty) || (file.path != null && file.path!.isNotEmpty)) {
-            final item = ProductImageItem(
-              path: file.path,
-              bytes: bytes,
-              name: file.name,
-              isUploading: true,
-            );
-            item.uploadFuture = _startBackgroundUpload(item);
-            _selectedImages.add(item);
-            count++;
-          }
-        }
-        setState(() {
-          _isImageLoading = false;
-          _activeImagePreviewIndex = _selectedImages.length - 1;
-        });
-        _showSuccessSnackBar('$count image(s) added & uploading in background!');
-        return;
-      } else if (result == null) {
-        // User cancelled picker dialog
+      if (result == null) {
         if (mounted) setState(() => _isImageLoading = false);
         return;
       }
+      final items = <ProductImageItem>[];
+      for (final file in result.files) {
+        final hasBytes = file.bytes != null && file.bytes!.isNotEmpty;
+        final hasPath = file.path != null && file.path!.isNotEmpty;
+        if (hasBytes || hasPath) {
+          items.add(ProductImageItem(
+            path: file.path,
+            bytes: hasBytes ? file.bytes : null,
+            name: file.name,
+          ));
+        }
+      }
+      _enqueuePickedImages(items);
     } catch (e) {
       debugPrint('[AddProductScreen] FilePicker multiple: $e');
-    }
-
-    try {
-      final picker = ImagePicker();
-      final pickedFiles = await picker.pickMultiImage(
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 82,
-      );
-      if (pickedFiles.isNotEmpty) {
-        for (final pf in pickedFiles) {
-          final bytes = await pf.readAsBytes();
-          final item = ProductImageItem(
-            path: pf.path,
-            bytes: bytes,
-            name: pf.name,
-            isUploading: true,
-          );
-          item.uploadFuture = _startBackgroundUpload(item);
-          _selectedImages.add(item);
-        }
-        setState(() {
-          _isImageLoading = false;
-          _activeImagePreviewIndex = _selectedImages.length - 1;
-        });
-        _showSuccessSnackBar('${pickedFiles.length} image(s) added & uploading in background!');
-        return;
+      if (mounted) {
+        setState(() => _isImageLoading = false);
+        _showErrorSnackBar('Gallery pick error: $e');
       }
-    } catch (e) {
-      _showErrorSnackBar('Gallery pick error: $e');
-    } finally {
-      if (mounted) setState(() => _isImageLoading = false);
     }
   }
 
   Future<void> _startBackgroundUpload(ProductImageItem item) async {
     if (item.isRemote) {
       item.isUploading = false;
+      item.error = null;
       return;
     }
     item.isUploading = true;
+    item.error = null;
     try {
-      String? uploadedUrl;
+      Uint8List? uploadBytes;
       if (item.bytes != null && item.bytes!.isNotEmpty) {
-        // Compress image in background isolate: shrinks 10MB to ~80KB and frees UI thread RAM
-        final compressed = await ImageCompressHelper.compressImageBytes(item.bytes!);
-        item.bytes = compressed;
-        uploadedUrl = await UploadService().uploadImageBytes(
-          compressed,
-          fileName: (item.name != null && item.name!.isNotEmpty)
-              ? item.name!
-              : 'prod_${DateTime.now().millisecondsSinceEpoch}.jpg',
-          skipCompression: true,
-        ).timeout(const Duration(seconds: 25), onTimeout: () => null);
-      } else if (item.path != null && item.path!.isNotEmpty) {
+        uploadBytes = await ImageCompressHelper.compressImageBytes(item.bytes!);
+      } else if (!kIsWeb && item.path != null && item.path!.isNotEmpty) {
         final f = File(item.path!);
         if (f.existsSync()) {
-          final compressed = await ImageCompressHelper.compressImageFile(f);
-          item.bytes = compressed;
-          uploadedUrl = await UploadService().uploadImageBytes(
-            compressed,
-            fileName: (item.name != null && item.name!.isNotEmpty)
-                ? item.name!
-                : 'prod_${DateTime.now().millisecondsSinceEpoch}.jpg',
-            skipCompression: true,
-          ).timeout(const Duration(seconds: 25), onTimeout: () => null);
+          uploadBytes = await ImageCompressHelper.compressImageFile(f);
         }
       }
+
+      if (uploadBytes == null || uploadBytes.isEmpty) {
+        item.error = 'Could not read image file';
+        return;
+      }
+
+      item.bytes = uploadBytes;
+      String? uploadError;
+      final fileName = (item.name != null && item.name!.trim().isNotEmpty)
+          ? item.name!.trim()
+          : 'prod_${DateTime.now().millisecondsSinceEpoch}.jpg';
+
+      final uploadedUrl = await UploadService()
+          .uploadImageBytes(
+            uploadBytes,
+            fileName: fileName,
+            folder: 'products',
+            skipCompression: true,
+            onError: (msg) => uploadError = msg,
+          )
+          .timeout(
+            const Duration(seconds: 35),
+            onTimeout: () {
+              uploadError = 'Upload timed out';
+              return null;
+            },
+          );
+
       if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
         item.remoteUrl = uploadedUrl;
-        item.isUploading = false;
+        item.error = null;
+      } else {
+        item.error = uploadError ?? 'Cloud upload failed';
       }
     } catch (e) {
       debugPrint('[AddProductScreen] background upload error: $e');
@@ -946,25 +998,35 @@ class _AddProductScreenState extends State<AddProductScreen> {
       final discountVal = double.tryParse(_discountController.text.trim()) ?? 0.0;
       final stockVal = int.tryParse(_stockController.text.trim()) ?? 50;
 
-      // 1. Process & Upload All Images Concurrently (Fast, non-blocking pipeline)
+      // 1. Process & Upload All Images Concurrently (with automatic retry for failed uploads)
+      int failedCloudUploads = 0;
       final uploadTasks = _selectedImages.map((img) async {
-        // A. Already uploaded in background or remote URL
-        if (img.remoteUrl != null && img.remoteUrl!.isNotEmpty) {
+        // A. Already uploaded to cloud / server URL
+        if (img.isRemote) {
           return ApiEndpoints.resolveMediaUrl(img.remoteUrl!);
         }
 
-        // B. Await in-flight background upload with a 15-second cap
+        // B. Await in-flight background upload
         if (img.uploadFuture != null && img.isUploading) {
           try {
-            await img.uploadFuture!.timeout(const Duration(seconds: 15));
+            await img.uploadFuture!.timeout(const Duration(seconds: 30));
           } catch (_) {}
         }
-        if (img.remoteUrl != null && img.remoteUrl!.isNotEmpty) {
+        if (img.isRemote) {
           return ApiEndpoints.resolveMediaUrl(img.remoteUrl!);
         }
 
-        // C. Ultra-fast fallback: use compressed bytes as base64 or local path (never hangs!)
-        if (img.bytes != null && img.bytes!.isNotEmpty) {
+        // C. Retry upload once if background upload previously failed or had not started
+        try {
+          await _startBackgroundUpload(img).timeout(const Duration(seconds: 25));
+        } catch (_) {}
+        if (img.isRemote || (img.remoteUrl != null && img.remoteUrl!.isNotEmpty)) {
+          return ApiEndpoints.resolveMediaUrl(img.remoteUrl!);
+        }
+
+        // D. Offline fallback only if cloud upload is genuinely unreachable
+        failedCloudUploads++;
+        if (img.bytes != null && img.bytes!.isNotEmpty && img.bytes!.lengthInBytes <= 400 * 1024) {
           return 'data:image/jpeg;base64,${base64Encode(img.bytes!)}';
         }
         if (img.path != null && img.path!.isNotEmpty) {
@@ -1032,16 +1094,20 @@ class _AddProductScreenState extends State<AddProductScreen> {
         }
       }
 
-      final uniqueProdId = widget.editItem?.productId ??
-          widget.editItem?.id ??
-          'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}-${1000 + (DateTime.now().microsecond % 9000)}';
+      final existingProdId = widget.editItem?.productId.trim() ?? '';
+      final existingId = widget.editItem?.id.trim() ?? '';
+      final uniqueProdId = existingProdId.isNotEmpty
+          ? existingProdId
+          : (existingId.isNotEmpty
+              ? existingId
+              : 'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}-${1000 + (DateTime.now().microsecond % 9000)}');
 
       final double calculatedSalePrice = _addDiscount && discountVal > 0
           ? price * (1 - discountVal / 100)
           : (double.tryParse(_salePriceController.text.trim()) ?? price);
 
       final item = MenuItemModel(
-        id: widget.editItem?.id ?? uniqueProdId,
+        id: existingId.isNotEmpty ? existingId : uniqueProdId,
         productId: uniqueProdId,
         name: title,
         category: catName,
@@ -1057,14 +1123,31 @@ class _AddProductScreenState extends State<AddProductScreen> {
         discountPercent: discountVal,
         stockQuantity: stockVal,
         variants: List.from(_variants),
+        addons: List.from(widget.editItem?.addons ?? const []),
         gstPercent: _selectedGstPercent,
         trackInventory: _trackInventory,
       );
 
-      await db.saveMenuItem(item);
+      String? remoteSyncError;
+      await db.saveMenuItem(
+        item,
+        isEdit: widget.editItem != null,
+        awaitRemoteSync: true,
+        onRemoteSyncError: (err) => remoteSyncError = err,
+      );
       if (!mounted) return;
 
-      _showSuccessSnackBar('Product saved successfully!');
+      if (remoteSyncError != null) {
+        _showErrorSnackBar('Saved locally, but server sync failed: $remoteSyncError');
+      } else if (failedCloudUploads > 0) {
+        _showErrorSnackBar(
+          'Product saved, but $failedCloudUploads image(s) could not upload to cloud.',
+        );
+      } else {
+        _showSuccessSnackBar(
+          widget.editItem != null ? 'Product updated successfully!' : 'Product saved successfully!',
+        );
+      }
       Navigator.pop(context, true);
     } catch (e) {
       debugPrint('[AddProductScreen] _saveProduct error: $e');
@@ -1853,6 +1936,18 @@ class _AddProductScreenState extends State<AddProductScreen> {
                             if (activeItem.isUploading) ...[
                               const SizedBox(width: 5),
                               const Text('• Uploading...', style: TextStyle(color: Color(0xFFFDE047), fontSize: 9, fontWeight: FontWeight.bold)),
+                            ] else if (activeItem.error != null) ...[
+                              const SizedBox(width: 5),
+                              GestureDetector(
+                                onTap: () {
+                                  activeItem.uploadFuture = _startBackgroundUpload(activeItem);
+                                  setState(() {});
+                                },
+                                child: const Text(
+                                  '• Tap to Retry',
+                                  style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 9, fontWeight: FontWeight.bold),
+                                ),
+                              ),
                             ] else if (activeItem.remoteUrl != null && activeItem.remoteUrl!.isNotEmpty) ...[
                               const SizedBox(width: 5),
                               const Text('• Ready', style: TextStyle(color: Color(0xFF86EFAC), fontSize: 9, fontWeight: FontWeight.bold)),

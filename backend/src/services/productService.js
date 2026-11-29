@@ -21,6 +21,27 @@ class ProductService {
     return `PRD-${timestamp}-${random}`;
   }
 
+  _normalizeAddons(rawAddons) {
+    if (!Array.isArray(rawAddons)) return [];
+    const seen = new Set();
+    const list = [];
+    for (const addon of rawAddons) {
+      if (!addon || typeof addon !== 'object') continue;
+      const name = (addon.name || addon.title || '').toString().trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        name,
+        price: Math.max(0, parseFloat(addon.price ?? addon.rate ?? addon.amount) || 0),
+        imageUrl: (addon.imageUrl || addon.image || '').toString().trim(),
+        isAvailable: addon.isAvailable === undefined ? true : Boolean(addon.isAvailable),
+      });
+    }
+    return list;
+  }
+
   _normalizeProductData(data, isCreate = false) {
     const normalized = {};
 
@@ -83,8 +104,13 @@ class ProductService {
           discountPercent: vDiscPct,
           salePrice: vSalePrice,
           stock: v.stock !== undefined ? parseInt(v.stock, 10) : -1,
+          addons: this._normalizeAddons(v.addons),
         };
       });
+    }
+
+    if (Array.isArray(data.addons)) {
+      normalized.addons = this._normalizeAddons(data.addons);
     }
 
     if (data.isAvailable !== undefined) {
@@ -496,10 +522,16 @@ class ProductService {
       const normalized = this._normalizeProductData(item, true);
       if (!normalized.name) continue;
 
-      // Safeguard: In bulk import (e.g. CSV), do not overwrite existing product images with empty strings
+      // Safeguard: In bulk import (e.g. CSV), do not overwrite existing media or addons with empty values
       if (!normalized.image) {
         delete normalized.image;
         delete normalized.images;
+      }
+      if (!normalized.videoUrl) {
+        delete normalized.videoUrl;
+      }
+      if (!Array.isArray(normalized.addons) || normalized.addons.length === 0) {
+        delete normalized.addons;
       }
 
       const escapedName = this._escapeRegex(normalized.name);

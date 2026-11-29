@@ -4,63 +4,65 @@ import 'package:image/image.dart' as img;
 
 /// Ultra-fast background image compression utility
 /// Resizes and converts images to lightweight, web-optimized JPEGs
-/// without blocking the UI thread (runs in background isolate via compute).
+/// without blocking the UI thread (runs disk I/O + decoding inside compute isolate).
 class ImageCompressHelper {
+  static const int _skipThresholdBytes = 140 * 1024;
+
   /// Compresses [rawBytes] to maximum [maxWidth] x [maxHeight] at [quality] (1-100).
-  /// Skips compression if image is already small (<160KB).
+  /// Skips compression if image is already lightweight (<140KB).
   static Future<Uint8List> compressImageBytes(
     Uint8List rawBytes, {
-    int maxWidth = 1024,
-    int maxHeight = 1024,
-    int quality = 82,
+    int maxWidth = 960,
+    int maxHeight = 960,
+    int quality = 78,
   }) async {
-    // If the image is already lightweight (<160KB), don't waste CPU cycles re-encoding
-    if (rawBytes.lengthInBytes < 160 * 1024) {
+    if (rawBytes.lengthInBytes < _skipThresholdBytes) {
       return rawBytes;
     }
 
     try {
-      final compressed = await compute(_compressImageIsolate, {
+      return await compute(_compressImageIsolate, {
         'bytes': rawBytes,
         'maxWidth': maxWidth,
         'maxHeight': maxHeight,
         'quality': quality,
       });
-      return compressed;
     } catch (e) {
       debugPrint('[ImageCompressHelper] Compression error, using original: $e');
       return rawBytes;
     }
   }
 
-  /// Compresses [file] and returns compressed bytes.
+  /// Compresses [file] completely inside a background isolate (zero main-thread read or copy).
   static Future<Uint8List> compressImageFile(
     File file, {
-    int maxWidth = 1024,
-    int maxHeight = 1024,
-    int quality = 82,
+    int maxWidth = 960,
+    int maxHeight = 960,
+    int quality = 78,
   }) async {
     try {
-      final bytes = await file.readAsBytes();
-      return await compressImageBytes(
-        bytes,
-        maxWidth: maxWidth,
-        maxHeight: maxHeight,
-        quality: quality,
-      );
+      final length = await file.length();
+      if (length > 0 && length < _skipThresholdBytes) {
+        return await file.readAsBytes();
+      }
+      return await compute(_compressFileIsolate, {
+        'path': file.path,
+        'maxWidth': maxWidth,
+        'maxHeight': maxHeight,
+        'quality': quality,
+      });
     } catch (e) {
       debugPrint('[ImageCompressHelper] Error reading file for compression: $e');
       return await file.readAsBytes();
     }
   }
 
-  /// Background isolate entrypoint
-  static Uint8List _compressImageIsolate(Map<String, dynamic> params) {
-    final Uint8List bytes = params['bytes'];
-    final int maxWidth = params['maxWidth'];
-    final int maxHeight = params['maxHeight'];
-    final int quality = params['quality'];
-
+  static Uint8List _encodeOptimizedJpg(
+    Uint8List bytes,
+    int maxWidth,
+    int maxHeight,
+    int quality,
+  ) {
     final decoded = img.decodeImage(bytes);
     if (decoded == null) return bytes;
 
@@ -73,6 +75,30 @@ class ImageCompressHelper {
       }
     }
 
-    return Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+    final encoded = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+    return encoded.lengthInBytes < bytes.lengthInBytes ? encoded : bytes;
+  }
+
+  static Uint8List _compressImageIsolate(Map<String, dynamic> params) {
+    return _encodeOptimizedJpg(
+      params['bytes'] as Uint8List,
+      params['maxWidth'] as int,
+      params['maxHeight'] as int,
+      params['quality'] as int,
+    );
+  }
+
+  static Uint8List _compressFileIsolate(Map<String, dynamic> params) {
+    final file = File(params['path'] as String);
+    final bytes = file.readAsBytesSync();
+    if (bytes.lengthInBytes < _skipThresholdBytes) {
+      return bytes;
+    }
+    return _encodeOptimizedJpg(
+      bytes,
+      params['maxWidth'] as int,
+      params['maxHeight'] as int,
+      params['quality'] as int,
+    );
   }
 }

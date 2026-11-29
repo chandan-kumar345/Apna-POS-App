@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../network/api_endpoints.dart';
 import '../database/database_service.dart';
+import 'socket_service.dart';
 
 /// Global network connectivity & reachability service for offline/online state detection.
 class NetworkService {
@@ -33,7 +34,14 @@ class NetworkService {
 
   void _startMonitoring() {
     _monitorTimer?.cancel();
-    _monitorTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _monitorTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      // Skip external probe storms when already online with an active WebSocket session.
+      if (isOnlineNotifier.value &&
+          SocketService().isConnected &&
+          _lastCheckTime != null &&
+          DateTime.now().difference(_lastCheckTime!) < const Duration(seconds: 36)) {
+        return;
+      }
       checkNow();
     });
     checkNow();
@@ -127,7 +135,6 @@ class NetworkService {
 
     final checks = <Future<bool>>[
       _probeGenerate204('https://connectivitycheck.gstatic.com/generate_204'),
-      _probeGenerate204('https://clients3.google.com/generate_204'),
       _probeSocket('1.1.1.1', 443),
       _probeSocket('8.8.8.8', 53),
     ];

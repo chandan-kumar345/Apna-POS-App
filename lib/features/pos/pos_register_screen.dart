@@ -82,10 +82,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     } finally {
       _publishingCart = false;
     }
-    for (final entry in _productQuantityChanges.entries) {
-      if (item.id == entry.key || item.id.startsWith('${entry.key}_var_')) {
-        entry.value.value++;
-      }
+    final varIdx = item.id.indexOf('_var_');
+    final baseId = varIdx > 0 ? item.id.substring(0, varIdx) : item.id;
+    _productQuantityChanges[item.id]?.value++;
+    if (baseId != item.id) {
+      _productQuantityChanges[baseId]?.value++;
     }
     _cartChanges.value++;
   }
@@ -200,10 +201,25 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   // Loyalty Program & Points State
   final LoyaltyService _loyaltyService = LoyaltyService();
   bool _isLoyaltyActive = false;
+  bool _isLoadingCustomerLoyalty = false;
   CustomerLoyaltyModel? _currentCustomerLoyalty;
+  StreamSubscription<CustomerLoyaltyModel>? _loyaltyUpdatesSub;
   String? _redeemedLoyaltyStageId;
   int _redeemedLoyaltyPoints = 0;
   double _loyaltyDiscountAmount = 0.0;
+
+  String _formatCartLoyaltyValue({bool emptyUsesLabel = true}) {
+    final hasPhone = _customerPhone.trim().isNotEmpty;
+    if (!hasPhone) {
+      return emptyUsesLabel ? 'L (Loyalty)' : 'Loyalty';
+    }
+    final loyalty = _currentCustomerLoyalty;
+    if (loyalty == null) {
+      return _isLoadingCustomerLoyalty ? 'Sync...' : '₹0';
+    }
+    final cashbackBal = loyalty.cashbackBalance;
+    return cashbackBal > 0 ? '₹${cashbackBal.toInt()}' : '₹0';
+  }
 
   Future<void> _initLoyaltyStatus() async {
     try {
@@ -225,27 +241,78 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     }
   }
 
-  Future<void> _checkCustomerLoyalty() async {
-    if (_customerPhone.trim().isEmpty && _customerName.trim().isEmpty) {
-      if (mounted) setState(() => _currentCustomerLoyalty = null);
+  Future<void> _checkCustomerLoyalty({bool forceRefresh = true}) async {
+    final cleanPhone = _customerPhone.trim();
+    final cleanName = _customerName.trim();
+    if (cleanPhone.isEmpty && cleanName.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _currentCustomerLoyalty = null;
+          _isLoadingCustomerLoyalty = false;
+        });
+        _cartChanges.value++;
+      }
       return;
     }
-    try {
-      final loyalty = await _loyaltyService.getCustomerLoyalty(
-        _customerPhone.trim(),
-        name: _customerName.trim(),
-      );
-      if (mounted) {
+
+    final targetKey = LoyaltyService.normalizePhoneKey(cleanPhone);
+    final cached = cleanPhone.isNotEmpty
+        ? _loyaltyService.getCachedCustomerLoyalty(cleanPhone)
+        : null;
+
+    if (mounted) {
+      setState(() {
+        if (cached != null) {
+          _currentCustomerLoyalty = cached;
+        } else if (_currentCustomerLoyalty != null &&
+            LoyaltyService.normalizePhoneKey(_currentCustomerLoyalty!.customerPhone) !=
+                targetKey) {
+          _currentCustomerLoyalty = null;
+        }
+        _isLoadingCustomerLoyalty = cleanPhone.isNotEmpty && _currentCustomerLoyalty == null;
+      });
+      _cartChanges.value++;
+    }
+
+    if (cleanPhone.isNotEmpty && cached == null) {
+      final prefsCached = await _loyaltyService.loadCachedCustomerLoyalty(cleanPhone);
+      if (mounted &&
+          prefsCached != null &&
+          LoyaltyService.normalizePhoneKey(_customerPhone) == targetKey) {
         setState(() {
-          _currentCustomerLoyalty = loyalty;
+          _currentCustomerLoyalty = prefsCached;
           _isLoyaltyActive = true;
+          _isLoadingCustomerLoyalty = false;
         });
+        _cartChanges.value++;
       }
+    }
+
+    try {
+      final loyalty = await _loyaltyService.getCustomerLoyaltyFast(
+        cleanPhone,
+        name: cleanName,
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted) return;
+      if (LoyaltyService.normalizePhoneKey(_customerPhone) != targetKey) {
+        return;
+      }
+      setState(() {
+        if (loyalty != null) {
+          _currentCustomerLoyalty = loyalty;
+        }
+        _isLoyaltyActive = true;
+        _isLoadingCustomerLoyalty = false;
+      });
+      _cartChanges.value++;
     } catch (_) {
-      if (mounted) {
+      if (mounted && LoyaltyService.normalizePhoneKey(_customerPhone) == targetKey) {
         setState(() {
           _isLoyaltyActive = true;
+          _isLoadingCustomerLoyalty = false;
         });
+        _cartChanges.value++;
       }
     }
   }
@@ -287,6 +354,18 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     PosRegisterScreen.isPosScreenActive = true;
     db.addListener(_onDbChange);
     _chotuService.addActionListener(_onChotuCommandReceived);
+    _loyaltyUpdatesSub = _loyaltyService.customerLoyaltyUpdates.listen((updated) {
+      if (!mounted || _customerPhone.trim().isEmpty) return;
+      if (LoyaltyService.normalizePhoneKey(updated.customerPhone) ==
+          LoyaltyService.normalizePhoneKey(_customerPhone)) {
+        setState(() {
+          _currentCustomerLoyalty = updated;
+          _isLoyaltyActive = true;
+          _isLoadingCustomerLoyalty = false;
+        });
+        _cartChanges.value++;
+      }
+    });
     _initLoyaltyStatus();
     if (widget.initialTable != null) {
       _loadCartForTable(widget.initialTable!, openCartModal: false);
@@ -346,6 +425,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     _promoCodeController.dispose();
     db.removeListener(_onDbChange);
     _chotuService.removeActionListener(_onChotuCommandReceived);
+    _loyaltyUpdatesSub?.cancel();
     unawaited(_flushCartEdits());
     _cartChanges.dispose();
     for (final notifier in _productQuantityChanges.values) {
@@ -5150,7 +5230,6 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       barrierDismissible: true,
       barrierColor: Colors.black.withValues(alpha: 0.35),
       builder: (ctx) {
-        final ptsName = activeLoyalty.pointsName.isNotEmpty ? activeLoyalty.pointsName : 'Cash';
         final orderTypesList = activeLoyalty.orderTypes.isNotEmpty ? activeLoyalty.orderTypes : ['DineIn', 'Takeaway'];
 
         return BackdropFilter(
@@ -5179,7 +5258,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                // Top-Right Large Translucent Circle Watermark with Currency Name ("Cash" / "Cookie")
+                // Top-Right Large Translucent Circle Watermark with Currency Name ("Cash")
                 Positioned(
                   top: -25,
                   right: -25,
@@ -5191,11 +5270,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 20, left: 10),
+                    child: const Padding(
+                      padding: EdgeInsets.only(top: 20, left: 10),
                       child: Text(
-                        ptsName,
-                        style: const TextStyle(
+                        'Cash',
+                        style: TextStyle(
                           color: Colors.white,
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
@@ -5265,9 +5344,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       textBaseline: TextBaseline.alphabetic,
                       children: [
                         Text(
-                          activeLoyalty.hasActiveCashback || activeLoyalty.cashbackBalance > 0
-                              ? '₹${activeLoyalty.cashbackBalance.toInt()}'
-                              : '${activeLoyalty.pointsBalance}',
+                          '₹${activeLoyalty.cashbackBalance.toInt()}',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 34,
@@ -5276,11 +5353,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          activeLoyalty.hasActiveCashback || activeLoyalty.cashbackBalance > 0
-                              ? 'Cashback'
-                              : ptsName,
-                          style: const TextStyle(
+                        const Text(
+                          'Cashback',
+                          style: TextStyle(
                             color: Colors.white,
                             fontSize: 20,
                             fontWeight: FontWeight.w800,
@@ -5300,9 +5375,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                activeLoyalty.hasActiveCashback || activeLoyalty.cashbackBalance > 0
-                                    ? 'Earned: ₹${activeLoyalty.totalCashbackEarned.toInt()}'
-                                    : 'Earned: ${activeLoyalty.totalPointsEarned}',
+                                'Earned: ₹${activeLoyalty.totalCashbackEarned.toInt()}',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 13,
@@ -5311,9 +5384,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                activeLoyalty.hasActiveCashback || activeLoyalty.cashbackBalance > 0
-                                    ? 'Redeemed: ₹${activeLoyalty.totalCashbackRedeemed.toInt()}'
-                                    : 'Redeemed: ${activeLoyalty.totalPointsRedeemed}',
+                                'Redeemed: ₹${activeLoyalty.totalCashbackRedeemed.toInt()}',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 13,
@@ -5333,6 +5404,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                               customerPhone: _customerPhone,
                               customerName: _customerName,
                               currentOrderTotal: cartSubtotal,
+                              initialLoyalty: activeLoyalty,
                               onDiscountApplied: (discountAmount, stageId, pointsToRedeem) {
                                 setState(() {
                                   _discountMode = 'flat';
@@ -5342,6 +5414,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                   _loyaltyDiscountAmount = discountAmount;
                                 });
                                 setStateModal(() {});
+                                _cartChanges.value++;
                                 _checkCustomerLoyalty();
                               },
                             );
@@ -5515,7 +5588,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                       color: Colors.white.withValues(alpha: 0.18),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.cookie_outlined, color: Color(0xFFFDE68A), size: 16),
+                                    child: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFFA7F3D0), size: 16),
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
@@ -5523,15 +5596,15 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Loyalty: ${_currentCustomerLoyalty?.pointsBalance ?? 0} ${_currentCustomerLoyalty?.pointsName ?? 'Cookies'}',
+                                          'Cashback: ₹${(_currentCustomerLoyalty?.cashbackBalance ?? 0.0).toInt()}',
                                           style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
                                         ),
                                         Text(
                                           _redeemedLoyaltyStageId != null
-                                              ? '₹${_loyaltyDiscountAmount.toInt()} Stage Discount Applied ✓'
-                                              : (_currentCustomerLoyalty?.hasUnlockedStages == true
-                                                  ? '⭐ Rewards unlocked and ready!'
-                                                  : 'Earn points on this order'),
+                                              ? '₹${_loyaltyDiscountAmount.toInt()} Cashback Discount Applied ✓'
+                                              : ((_currentCustomerLoyalty?.cashbackBalance ?? 0.0) > 0
+                                                  ? 'Available cashback ready to redeem!'
+                                                  : 'Earn cashback on this order'),
                                           style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 9.5),
                                         ),
                                       ],
@@ -6772,111 +6845,113 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Customer information',
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                      ),
-                      Builder(
-                        builder: (context) {
-                            final hasPhone = _customerPhone.trim().isNotEmpty;
-                            final cashbackBal = _currentCustomerLoyalty?.cashbackBalance ?? 0.0;
-                            final pointsBal = _currentCustomerLoyalty?.pointsBalance ?? 0;
-                            final isEnabled = hasPhone && (_isLoyaltyActive || _currentCustomerLoyalty?.isProgramActive == true);
-
-                            String badgeText;
-                            if (!hasPhone) {
-                              badgeText = 'L (Loyalty)';
-                            } else if (_currentCustomerLoyalty != null) {
-                              if (cashbackBal > 0) {
-                                badgeText = 'L: ₹${cashbackBal.toInt()}';
-                              } else if (pointsBal > 0) {
-                                badgeText = 'L: $pointsBal pts';
-                              } else {
-                                badgeText = 'L: ₹0';
-                              }
-                            } else {
-                              badgeText = 'L: ...';
-                            }
-
-                            return InkWell(
-                              onLongPress: () {
-                                if (hasPhone) {
-                                  _showLoyaltyPopupDialog(setStateCart);
-                                }
-                              },
-                              onTap: () {
-                                if (!hasPhone) {
-                                  _showAddCustomerDialog(setStateCart);
-                                } else {
-                                  LoyaltyRedemptionDialog.show(
-                                    context,
-                                    customerPhone: _customerPhone.trim(),
-                                    customerName: _customerName.trim(),
-                                    currentOrderTotal: cartSubtotal,
-                                    onDiscountApplied: (discountAmount, stageId, pointsToRedeem) {
-                                      setState(() {
-                                        _discountMode = 'flat';
-                                        _discountInputValue = discountAmount;
-                                        _loyaltyDiscountAmount = discountAmount;
-                                        _redeemedLoyaltyStageId = stageId;
-                                        _redeemedLoyaltyPoints = pointsToRedeem;
-                                      });
-                                      setStateCart(() {});
-                                      _checkCustomerLoyalty();
-                                    },
-                                  );
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: isEnabled ? const Color(0xFF00A86B) : const Color(0xFF051C48).withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(6),
-                                  boxShadow: isEnabled
-                                      ? [
-                                          BoxShadow(
-                                            color: const Color(0xFF00A86B).withValues(alpha: 0.25),
-                                            blurRadius: 4,
-                                            offset: const Offset(0, 1),
-                                          )
-                                        ]
-                                      : null,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 12,
-                                      height: 12,
-                                      decoration: BoxDecoration(
-                                        color: isEnabled ? Colors.white.withValues(alpha: 0.25) : Colors.transparent,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        'L',
-                                        style: TextStyle(
-                                          color: isEnabled ? Colors.white : const Color(0xFF051C48),
-                                          fontSize: 8,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      badgeText,
-                                      style: TextStyle(
-                                        color: isEnabled ? Colors.white : const Color(0xFF051C48),
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
+                      const Expanded(
+                        child: Text(
+                          'Customer information',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      ValueListenableBuilder<int>(
+                        valueListenable: _cartChanges,
+                        builder: (context, _, _) {
+                          final hasPhone = _customerPhone.trim().isNotEmpty;
+                          final isEnabled = hasPhone &&
+                              (_isLoyaltyActive ||
+                                  _currentCustomerLoyalty?.isProgramActive == true);
+                          final badgeText = _formatCartLoyaltyValue(emptyUsesLabel: false);
+
+                          return InkWell(
+                            onLongPress: () {
+                              if (hasPhone) {
+                                _showLoyaltyPopupDialog(setStateCart);
+                              }
+                            },
+                            onTap: () {
+                              if (!hasPhone) {
+                                _showAddCustomerDialog(setStateCart);
+                              } else {
+                                LoyaltyRedemptionDialog.show(
+                                  context,
+                                  customerPhone: _customerPhone.trim(),
+                                  customerName: _customerName.trim(),
+                                  currentOrderTotal: cartSubtotal,
+                                  initialLoyalty: _currentCustomerLoyalty,
+                                  onDiscountApplied: (discountAmount, stageId, pointsToRedeem) {
+                                    setState(() {
+                                      _discountMode = 'flat';
+                                      _discountInputValue = discountAmount;
+                                      _loyaltyDiscountAmount = discountAmount;
+                                      _redeemedLoyaltyStageId = stageId;
+                                      _redeemedLoyaltyPoints = pointsToRedeem;
+                                    });
+                                    setStateCart(() {});
+                                    _cartChanges.value++;
+                                    _checkCustomerLoyalty();
+                                  },
+                                );
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isEnabled
+                                    ? const Color(0xFF00A86B)
+                                    : const Color(0xFF051C48).withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                                boxShadow: isEnabled
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(0xFF00A86B).withValues(alpha: 0.25),
+                                          blurRadius: 4,
+                                          offset: const Offset(0, 1),
+                                        )
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 12,
+                                    height: 12,
+                                    decoration: BoxDecoration(
+                                      color: isEnabled
+                                          ? Colors.white.withValues(alpha: 0.25)
+                                          : Colors.transparent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      'L',
+                                      style: TextStyle(
+                                        color: isEnabled
+                                            ? Colors.white
+                                            : const Color(0xFF051C48),
+                                        fontSize: 8,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    badgeText,
+                                    style: TextStyle(
+                                      color: isEnabled
+                                          ? Colors.white
+                                          : const Color(0xFF051C48),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -7455,6 +7530,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         customerPhone: _customerPhone.trim(),
                         customerName: _customerName.trim(),
                         currentOrderTotal: cartSubtotal,
+                        initialLoyalty: _currentCustomerLoyalty,
                         onDiscountApplied: (discountAmount, stageId, pointsToRedeem) {
                           setState(() {
                             _discountMode = 'flat';
@@ -7464,13 +7540,16 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             _redeemedLoyaltyPoints = pointsToRedeem;
                           });
                           setStateCart(() {});
+                          _cartChanges.value++;
                           _checkCustomerLoyalty();
                         },
                       );
                     },
+                    onLongPress: () => _showLoyaltyPopupDialog(setStateCart),
                     borderRadius: BorderRadius.circular(22),
                     child: Container(
                       height: 40,
+                      constraints: const BoxConstraints(maxWidth: 118),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
                         color: const Color(0xFF00A86B),
@@ -7496,12 +7575,14 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             alignment: Alignment.center,
                             child: const Text('L', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            (_currentCustomerLoyalty?.cashbackBalance ?? 0) > 0
-                                ? '₹${_currentCustomerLoyalty!.cashbackBalance.toInt()}'
-                                : '₹0',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              _formatCartLoyaltyValue(emptyUsesLabel: false),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
+                            ),
                           ),
                         ],
                       ),
@@ -8239,6 +8320,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   }
 
   void _openCartScreenModal() {
+    if (_customerPhone.trim().isNotEmpty) {
+      unawaited(_checkCustomerLoyalty(forceRefresh: false));
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -8498,13 +8582,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             }
           }
 
-          // Deduct redeemed loyalty points asynchronously in background (non-blocking)
-          if (_redeemedLoyaltyStageId != null && _redeemedLoyaltyPoints > 0 && _customerPhone.isNotEmpty) {
+          // Deduct redeemed loyalty cashback asynchronously in background (non-blocking)
+          if (_redeemedLoyaltyStageId != null && (_loyaltyDiscountAmount > 0 || _redeemedLoyaltyPoints > 0) && _customerPhone.isNotEmpty) {
             _loyaltyService.redeemLoyaltyPoints(
               phone: _customerPhone,
               stageId: _redeemedLoyaltyStageId!,
               discountAmount: _loyaltyDiscountAmount,
-              pointsToRedeem: _redeemedLoyaltyPoints,
+              pointsToRedeem: _redeemedLoyaltyPoints > 0 ? _redeemedLoyaltyPoints : _loyaltyDiscountAmount.round(),
               orderId: completedOrder.id,
               orderNumber: completedOrder.orderNumber,
             ).catchError((e) {
@@ -10559,9 +10643,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       _selectedCategory = 'All';
     }
 
+    final selectedCatLower = _selectedCategory.toLowerCase();
+    final searchLower = _searchQuery.toLowerCase();
     final filteredItems = uniqueItems.where((item) {
-      final matchesCat = _selectedCategory == 'All' || item.category.toLowerCase() == _selectedCategory.toLowerCase();
-      final matchesSearch = _searchQuery.isEmpty || item.name.toLowerCase().contains(_searchQuery.toLowerCase()) || item.category.toLowerCase().contains(_searchQuery.toLowerCase());
+      final matchesCat = selectedCatLower == 'all' || item.category.toLowerCase() == selectedCatLower;
+      final matchesSearch = searchLower.isEmpty ||
+          item.name.toLowerCase().contains(searchLower) ||
+          item.category.toLowerCase().contains(searchLower);
       return matchesCat && matchesSearch;
     }).toList();
 
@@ -10868,13 +10956,16 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
         _suggestions = localMatches;
       });
 
-      // If user typed 10 digits and matches known customer, auto-fill name if empty
+      // If user typed 10 digits and matches known customer, auto-fill name if empty & pre-warm loyalty cache
       final cleanDigits = query.replaceAll(RegExp(r'[^0-9]'), '');
-      if (cleanDigits.length >= 10 && _nameCtrl.text.trim().isEmpty) {
-        final match = _db.getCustomerByPhone(cleanDigits);
-        if (match != null && match.name.isNotEmpty) {
-          _nameCtrl.text = match.name;
+      if (cleanDigits.length >= 10) {
+        if (_nameCtrl.text.trim().isEmpty) {
+          final match = _db.getCustomerByPhone(cleanDigits);
+          if (match != null && match.name.isNotEmpty) {
+            _nameCtrl.text = match.name;
+          }
         }
+        unawaited(LoyaltyService().getCustomerLoyaltyFast(cleanDigits));
       }
 
       // 2. Fetch fresh suggestions from server in background

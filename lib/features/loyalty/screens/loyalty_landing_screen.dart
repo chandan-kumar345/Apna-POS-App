@@ -159,15 +159,13 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
 
   void _onCashbackBannerTap(LoyaltyBrandingModel data) {
     final activeCb = data.programs
-        .where((p) => p.isActive && p.type != LoyaltyType.visitMade)
+        .where((p) => p.isActive)
         .toList();
     if (activeCb.isNotEmpty) {
       _navigateToProgramDetails(activeCb.first);
       return;
     }
-    final anyCb = data.programs
-        .where((p) => p.type != LoyaltyType.visitMade)
-        .toList();
+    final anyCb = data.programs.toList();
     if (anyCb.isNotEmpty) {
       _navigateToProgramDetails(anyCb.first);
       return;
@@ -1027,9 +1025,7 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
   }
 
   Widget _buildProgramCard(LoyaltyProgramModel program) {
-    final isVisitMade = program.type == LoyaltyType.visitMade;
-    final iconBg =
-        isVisitMade ? const Color(0xFFFEF3C7) : const Color(0xFFE2F7EC);
+    const iconBg = Color(0xFFE2F7EC);
     final subtitleText = program.description.trim().isNotEmpty
         ? program.description.trim()
         : (program.earningRule.trim().isNotEmpty
@@ -1073,20 +1069,14 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
                         color: iconBg,
                         shape: BoxShape.circle,
                       ),
-                      child: Center(
-                        child: isVisitMade
-                            ? const Icon(
-                                Icons.card_membership_rounded,
-                                color: Color(0xFFD97706),
-                                size: 19,
-                              )
-                            : const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CustomPaint(
-                                  painter: _CashbackLoopPainter(),
-                                ),
-                              ),
+                      child: const Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CustomPaint(
+                            painter: _CashbackLoopPainter(),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),

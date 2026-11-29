@@ -8,57 +8,132 @@ import '../utils/image_compress_helper.dart';
 class UploadService {
   final ApiClient _client = ApiClient();
 
+  @visibleForTesting
+  static ({String fileName, DioMediaType contentType}) resolveImageFormat(
+    Uint8List bytes,
+    String rawFileName, {
+    String folder = 'products',
+  }) {
+    final bool isPng = bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47;
+    final bool isJpeg = bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF;
+    final bool isWebp = bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50;
+    final bool isGif = bytes.length >= 6 &&
+        bytes[0] == 0x47 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46;
+
+    String subtype = 'jpeg';
+    String ext = '.jpg';
+    if (isPng) {
+      subtype = 'png';
+      ext = '.png';
+    } else if (isWebp) {
+      subtype = 'webp';
+      ext = '.webp';
+    } else if (isGif) {
+      subtype = 'gif';
+      ext = '.gif';
+    } else if (!isJpeg) {
+      final lower = rawFileName.toLowerCase();
+      if (lower.endsWith('.png')) {
+        subtype = 'png';
+        ext = '.png';
+      } else if (lower.endsWith('.webp')) {
+        subtype = 'webp';
+        ext = '.webp';
+      } else if (lower.endsWith('.gif')) {
+        subtype = 'gif';
+        ext = '.gif';
+      }
+    }
+
+    if (folder == 'campaigns') {
+      return (
+        fileName: isPng ? 'campaign.png' : 'campaign.jpg',
+        contentType: DioMediaType('image', isPng ? 'png' : 'jpeg'),
+      );
+    }
+
+    final baseName = rawFileName.trim().isEmpty
+        ? 'image'
+        : rawFileName.trim().replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '');
+    return (
+      fileName: '${baseName.isEmpty ? 'image' : baseName}$ext',
+      contentType: DioMediaType('image', subtype),
+    );
+  }
+
   /// Upload an image file to Cloudflare R2 / Server Storage
   /// [file]: Local File object
-  /// [folder]: Target folder ('products', 'profiles', 'outlets', 'receipts')
-  /// Automatically compresses image before uploading for maximum speed and minimum payload.
+  /// [folder]: Target folder ('products', 'categories', 'profiles', 'outlets', 'receipts')
+  /// Automatically compresses image in a background isolate before uploading.
   /// Returns the remote public image URL (or null on failure)
-  Future<String?> uploadImage(File file, {String folder = 'products'}) async {
+  Future<String?> uploadImage(
+    File file, {
+    String folder = 'products',
+    void Function(String error)? onError,
+  }) async {
     try {
       final fileName = file.path.split(RegExp(r'[\\/]')).last;
       final compressedBytes = await ImageCompressHelper.compressImageFile(file);
-      final cleanFileName = fileName.endsWith('.jpg') || fileName.endsWith('.jpeg')
-          ? fileName
-          : '${fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '')}.jpg';
-
       return await uploadImageBytes(
         compressedBytes,
-        fileName: cleanFileName,
+        fileName: fileName,
         folder: folder,
-        skipCompression: true, // Already compressed
+        skipCompression: true, // Already compressed in background isolate
+        onError: onError,
       );
     } catch (e) {
       debugPrint('[UploadService] Upload failed: $e');
+      onError?.call(e.toString());
       return null;
     }
   }
 
-  /// Upload image bytes directly to Cloudflare R2 / Server Storage
-  /// Automatically compresses image bytes before uploading for 10x-30x faster uploads.
+  /// Upload image bytes directly to Cloudflare R2 / Server Storage.
   Future<String?> uploadImageBytes(
     Uint8List bytes, {
     String fileName = 'image.jpg',
     String folder = 'products',
     bool skipCompression = false,
+    void Function(String error)? onError,
   }) async {
     try {
       final finalBytes = skipCompression
           ? bytes
           : await ImageCompressHelper.compressImageBytes(bytes);
 
-      final png = finalBytes.length >= 8 && finalBytes[0] == 0x89 && finalBytes[1] == 0x50 && finalBytes[2] == 0x4e;
-      final jpeg = finalBytes.length >= 3 && finalBytes[0] == 0xff && finalBytes[1] == 0xd8 && finalBytes[2] == 0xff;
-      if (folder == 'campaigns' && !png && !jpeg) return null;
-      final cleanFileName = folder == 'campaigns' ? (png ? 'campaign.png' : 'campaign.jpg')
-          : fileName.endsWith('.jpg') || fileName.endsWith('.jpeg')
-          ? fileName
-          : '${fileName.replaceAll(RegExp(r'\.[a-zA-Z0-9]+$'), '')}.jpg';
+      if (folder == 'campaigns') {
+        final png = finalBytes.length >= 8 && finalBytes[0] == 0x89 && finalBytes[1] == 0x50 && finalBytes[2] == 0x4E;
+        final jpeg = finalBytes.length >= 3 && finalBytes[0] == 0xFF && finalBytes[1] == 0xD8 && finalBytes[2] == 0xFF;
+        if (!png && !jpeg) {
+          onError?.call('Campaign images must be valid PNG or JPEG bytes.');
+          return null;
+        }
+      }
+
+      final resolvedFormat = resolveImageFormat(finalBytes, fileName, folder: folder);
 
       final formData = FormData.fromMap({
         'image': MultipartFile.fromBytes(
           finalBytes,
-          filename: cleanFileName,
-          contentType: folder == 'campaigns' ? DioMediaType('image', png ? 'png' : 'jpeg') : null,
+          filename: resolvedFormat.fileName,
+          contentType: resolvedFormat.contentType,
         ),
       });
 
@@ -75,13 +150,17 @@ class UploadService {
       if (response != null && response is Map<String, dynamic>) {
         if (response['success'] == true && response['data'] != null) {
           final imageUrl = response['data']['imageUrl']?.toString();
-          debugPrint('[UploadService] Image uploaded successfully: $imageUrl');
-          return imageUrl;
+          if (imageUrl != null && imageUrl.isNotEmpty) {
+            debugPrint('[UploadService] Image uploaded successfully: $imageUrl');
+            return imageUrl;
+          }
         }
       }
+      onError?.call('Server returned an invalid image upload response.');
       return null;
     } catch (e) {
       debugPrint('[UploadService] Upload bytes failed: $e');
+      onError?.call(e.toString());
       return null;
     }
   }

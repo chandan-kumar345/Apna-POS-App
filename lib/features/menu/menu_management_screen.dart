@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../core/widgets/food_type_icon.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/menu_item_model.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/services/upload_service.dart';
+import '../../core/utils/csv_download_helper.dart';
+import '../../core/utils/menu_csv_codec.dart';
 import 'add_product_screen.dart';
 
 /// Redesigned Responsive Menu Management Screen
@@ -4457,110 +4457,6 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
     );
   }
 
-  List<List<String>> _parseCsvContent(String rawText) {
-    final List<List<String>> result = [];
-    final lines = const LineSplitter().convert(rawText.replaceAll('\r\n', '\n'));
-
-    for (final line in lines) {
-      if (line.trim().isEmpty) continue;
-      final List<String> row = [];
-      final StringBuffer current = StringBuffer();
-      bool inQuotes = false;
-
-      for (int i = 0; i < line.length; i++) {
-        final char = line[i];
-        if (char == '"') {
-          inQuotes = !inQuotes;
-        } else if (char == ',' && !inQuotes) {
-          row.add(current.toString().trim());
-          current.clear();
-        } else {
-          current.write(char);
-        }
-      }
-      row.add(current.toString().trim());
-      result.add(row);
-    }
-    return result;
-  }
-
-  List<ProductVariant> _parseVariantsFromCsv(String rawText) {
-    if (rawText.trim().isEmpty) return const [];
-    final List<ProductVariant> variants = [];
-
-    // Delimiters supported: '|', ';', or '\n' or ','
-    final String cleanText = rawText.trim();
-    List<String> chunks = [];
-    if (cleanText.contains('|')) {
-      chunks = cleanText.split('|');
-    } else if (cleanText.contains(';')) {
-      chunks = cleanText.split(';');
-    } else if (cleanText.contains('\n')) {
-      chunks = cleanText.split('\n');
-    } else if (cleanText.contains(',')) {
-      chunks = cleanText.split(',');
-    } else {
-      chunks = [cleanText];
-    }
-
-    for (final chunk in chunks) {
-      final clean = chunk.trim();
-      if (clean.isEmpty) continue;
-
-      String vName = '';
-      double vPrice = 0.0;
-      int vStock = -1;
-
-      if (clean.contains(':')) {
-        final parts = clean.split(':');
-        vName = parts[0].trim();
-        if (parts.length > 1) {
-          final priceStr = parts[1].replaceAll(RegExp(r'[^0-9.]'), '');
-          vPrice = double.tryParse(priceStr) ?? 0.0;
-        }
-        if (parts.length > 2) {
-          final stockStr = parts[2].replaceAll(RegExp(r'[^0-9]'), '');
-          vStock = int.tryParse(stockStr) ?? -1;
-        }
-      } else if (clean.contains('=')) {
-        final parts = clean.split('=');
-        vName = parts[0].trim();
-        if (parts.length > 1) {
-          final priceStr = parts[1].replaceAll(RegExp(r'[^0-9.]'), '');
-          vPrice = double.tryParse(priceStr) ?? 0.0;
-        }
-      } else if (clean.contains('-')) {
-        final parts = clean.split('-');
-        vName = parts[0].trim();
-        if (parts.length > 1) {
-          final priceStr = parts[1].replaceAll(RegExp(r'[^0-9.]'), '');
-          vPrice = double.tryParse(priceStr) ?? 0.0;
-        }
-      } else {
-        vName = clean;
-      }
-
-      if (vName.isNotEmpty) {
-        variants.add(ProductVariant(
-          name: vName,
-          price: vPrice,
-          stock: vStock,
-        ));
-      }
-    }
-
-    return variants;
-  }
-
-  double? _parseGstFromCsv(String rawText) {
-    if (rawText.trim().isEmpty) return null;
-    final clean = rawText.replaceAll('%', '').trim().toLowerCase();
-    if (clean == 'exempt' || clean == 'nil' || clean == 'none' || clean == 'zero' || clean == '0') {
-      return 0.0;
-    }
-    return double.tryParse(clean);
-  }
-
   // --- Top Left CSV Squircle Icon Widget ---
   Widget _buildTopLeftCsvIcon() {
     return Container(
@@ -4963,6 +4859,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
     bool isImporting = false;
     String? modalError;
     String? selectedFileName;
+    MenuCsvParseResult? parsedResult;
     List<MenuItemModel>? parsedItems;
 
     showDialog(
@@ -5101,6 +4998,15 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
                                           color: Color(0xFF0F172A),
                                         ),
                                       ),
+                                      SizedBox(height: 2),
+                                      Text(
+                                        'Supports images, videos, addons & variant addons',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -5111,43 +5017,16 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
                             InkWell(
                               onTap: () async {
                                 try {
-                                  Directory? targetDir;
-                                  try {
-                                    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-                                      final downloadDir = Directory('/storage/emulated/0/Download');
-                                      if (await downloadDir.exists()) {
-                                        targetDir = downloadDir;
-                                      }
-                                    }
-                                  } catch (_) {}
+                                  const sampleCsv = MenuCsvCodec.sampleTemplateCsv;
 
-                                  targetDir ??= await getDownloadsDirectory();
-                                  targetDir ??= await getExternalStorageDirectory();
-                                  targetDir ??= await getApplicationDocumentsDirectory();
+                                  final saveResult = await CsvDownloadHelper.saveCsvFile(
+                                    fileName: 'Apna_POS_Menu_Template.csv',
+                                    content: sampleCsv,
+                                    dialogTitle: 'Save CSV Template',
+                                    shareText: 'Apna POS Menu Template CSV',
+                                  );
 
-                                  final filePath = '${targetDir.path}/Apna_POS_Menu_Template.csv';
-                                  const sampleCsv =
-                                      'Product Name,Category,Price,Food Type,Stock,GST (%),Custom Variants,Description,Status\n'
-                                      'Shahi Paneer,Main Course,230,Veg,50,5,Half:130 | Full:230,Rich and creamy paneer curry,Active\n'
-                                      'Dal Tadka,Main Course,199,Veg,50,5,Half:110 | Full:199,Classic yellow dal with tadka,Active\n'
-                                      'Butter Naan,Bread,45,Veg,100,5,,Crispy clay oven bread,Active\n'
-                                      'Chicken Biryani,Rice & Biryani,280,Non-Veg,30,5,Half:160 | Full:280,Aromatic spiced rice with tender chicken,Active\n'
-                                      'Cold Coffee,Beverages,120,Beverage,40,18,Small:80 | Regular:120 | Large:160,Chilled creamy coffee shake,Active\n'
-                                      'Margherita Pizza,Pizza,249,Veg,25,12,Regular:199 | Medium:299 | Large:399,Fresh mozzarella and basil pizza,Active\n';
-
-                                  final file = File(filePath);
-                                  await file.writeAsString(sampleCsv);
-
-                                  if (!kIsWeb && defaultTargetPlatform != TargetPlatform.windows) {
-                                    try {
-                                      await SharePlus.instance.share(
-                                        ShareParams(
-                                          files: [XFile(file.path)],
-                                          text: 'Apna POS Menu Template CSV',
-                                        ),
-                                      );
-                                    } catch (_) {}
-                                  }
+                                  if (!saveResult.saved) return;
 
                                   setModalState(() {
                                     modalError = null;
@@ -5155,11 +5034,24 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
 
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('✓ CSV template downloaded successfully!'),
-                                        backgroundColor: Color(0xFF00C774),
+                                      SnackBar(
+                                        content: const Text('✓ CSV template downloaded successfully!'),
+                                        backgroundColor: const Color(0xFF00C774),
                                         behavior: SnackBarBehavior.floating,
-                                        duration: Duration(seconds: 3),
+                                        duration: const Duration(seconds: 4),
+                                        action: saveResult.usedShareFallback
+                                            ? null
+                                            : SnackBarAction(
+                                                label: 'SHARE',
+                                                textColor: Colors.white,
+                                                onPressed: () {
+                                                  CsvDownloadHelper.shareCsvContent(
+                                                    fileName: 'Apna_POS_Menu_Template.csv',
+                                                    content: sampleCsv,
+                                                    shareText: 'Apna POS Menu Template CSV',
+                                                  );
+                                                },
+                                              ),
                                       ),
                                     );
                                   }
@@ -5281,6 +5173,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
                                         final result = await FilePicker.platform.pickFiles(
                                           type: FileType.custom,
                                           allowedExtensions: ['csv'],
+                                          withData: true,
                                         );
 
                                         if (result == null || result.files.isEmpty) {
@@ -5290,15 +5183,16 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
 
                                         final file = result.files.single;
                                         String csvContent = '';
-                                        if (file.path != null) {
+                                        if (file.bytes != null) {
+                                          csvContent = utf8.decode(file.bytes!, allowMalformed: true);
+                                        } else if (!kIsWeb && file.path != null) {
                                           csvContent = await File(file.path!).readAsString();
-                                        } else if (file.bytes != null) {
-                                          csvContent = utf8.decode(file.bytes!);
                                         }
 
                                         if (csvContent.trim().isEmpty) {
                                           setModalState(() {
                                             isProcessing = false;
+                                            parsedResult = null;
                                             parsedItems = null;
                                             selectedFileName = null;
                                             modalError = 'The selected CSV file is completely empty.';
@@ -5306,110 +5200,25 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
                                           return;
                                         }
 
-                                        // Parse CSV
-                                        final rows = _parseCsvContent(csvContent);
-
-                                        if (rows.length < 2) {
-                                          setModalState(() {
-                                            isProcessing = false;
-                                            parsedItems = null;
-                                            selectedFileName = null;
-                                            modalError = 'CSV file has no data rows. Please use the template format.';
-                                          });
-                                          return;
-                                        }
-
-                                        // Validate Headers
-                                        final headers = rows[0].map((e) => e.toString().trim().toLowerCase()).toList();
-                                        final nameIdx = headers.indexWhere((h) => h.contains('product') || h.contains('name') || h == 'item');
-                                        final priceIdx = headers.indexWhere((h) => h.contains('price') || h.contains('rate') || h.contains('mrp') || h == 'amount');
-                                        final catIdx = headers.indexWhere((h) => h.contains('category') || h.contains('cat'));
-                                        final typeIdx = headers.indexWhere((h) => h.contains('food') || h.contains('type'));
-                                        final descIdx = headers.indexWhere((h) => h.contains('desc'));
-                                        final stockIdx = headers.indexWhere((h) => h.contains('stock') || h.contains('quantity') || h.contains('qty'));
-                                        final gstIdx = headers.indexWhere((h) => h.contains('gst') || h.contains('tax'));
-                                        final variantIdx = headers.indexWhere((h) => h.contains('variant') || h.contains('varient') || h.contains('portion') || h.contains('size'));
-                                        final statusIdx = headers.indexWhere((h) => h.contains('status') || h.contains('avail'));
-
-                                        // If header format is incorrect
-                                        if (nameIdx == -1 || priceIdx == -1) {
-                                          setModalState(() {
-                                            isProcessing = false;
-                                            parsedItems = null;
-                                            selectedFileName = null;
-                                            modalError = 'Incorrect template format! Required columns "Product Name" and "Price" were not found in the header. Please download the sample template above.';
-                                          });
-                                          return;
-                                        }
-
-                                        // Parse Rows into MenuItemModel
-                                        final List<MenuItemModel> items = [];
-                                        for (int i = 1; i < rows.length; i++) {
-                                          final row = rows[i];
-                                          if (row.isEmpty) continue;
-                                          final pName = (nameIdx < row.length) ? row[nameIdx].toString().trim() : '';
-                                          if (pName.isEmpty) continue;
-
-                                          final rawPriceStr = (priceIdx < row.length) ? row[priceIdx].toString().replaceAll(RegExp(r'[^0-9.]'), '') : '0';
-                                          final pPrice = double.tryParse(rawPriceStr) ?? 0.0;
-                                          final pCat = (catIdx != -1 && catIdx < row.length) ? row[catIdx].toString().trim() : 'General';
-                                          final pTypeRaw = (typeIdx != -1 && typeIdx < row.length) ? row[typeIdx].toString().trim().toLowerCase() : 'veg';
-                                          final pDesc = (descIdx != -1 && descIdx < row.length) ? row[descIdx].toString().trim() : '';
-                                          final pStockRaw = (stockIdx != -1 && stockIdx < row.length) ? row[stockIdx].toString().replaceAll(RegExp(r'[^0-9]'), '') : '50';
-                                          final pStock = int.tryParse(pStockRaw) ?? 50;
-
-                                          final pGstRaw = (gstIdx != -1 && gstIdx < row.length) ? row[gstIdx].toString().trim() : '';
-                                          final pGst = _parseGstFromCsv(pGstRaw);
-
-                                          final pVariantsRaw = (variantIdx != -1 && variantIdx < row.length) ? row[variantIdx].toString().trim() : '';
-                                          final pVariants = _parseVariantsFromCsv(pVariantsRaw);
-
-                                          final pStatusRaw = (statusIdx != -1 && statusIdx < row.length) ? row[statusIdx].toString().trim().toLowerCase() : 'active';
-                                          final pIsAvailable = !pStatusRaw.contains('inactive') && !pStatusRaw.contains('disable') && !pStatusRaw.contains('no');
-
-                                          final foodType = pTypeRaw.contains('non')
-                                              ? 'Non-Veg'
-                                              : (pTypeRaw.contains('egg') ? 'Egg' : (pTypeRaw.contains('bev') ? 'Beverage' : 'Veg'));
-
-                                          final finalBasePrice = (pPrice == 0.0 && pVariants.isNotEmpty) ? pVariants.first.price : pPrice;
-
-                                          items.add(MenuItemModel(
-                                            id: 'PRD-${DateTime.now().millisecondsSinceEpoch}-$i',
-                                            name: pName,
-                                            description: pDesc,
-                                            category: pCat.isNotEmpty ? pCat : 'General',
-                                            price: finalBasePrice,
-                                            itemType: foodType,
-                                            stockQuantity: pStock,
-                                            gstPercent: pGst,
-                                            variants: pVariants,
-                                            isAvailable: pIsAvailable,
-                                          ));
-                                        }
-
-                                        if (items.isEmpty) {
-                                          setModalState(() {
-                                            isProcessing = false;
-                                            parsedItems = null;
-                                            selectedFileName = null;
-                                            modalError = 'No valid products found in CSV. Ensure rows contain product names and prices.';
-                                          });
-                                          return;
-                                        }
+                                        final parsed = MenuCsvCodec.parseMenuCsv(csvContent);
 
                                         // Success: Template is valid!
                                         setModalState(() {
                                           isProcessing = false;
                                           modalError = null;
                                           selectedFileName = file.name;
-                                          parsedItems = items;
+                                          parsedResult = parsed;
+                                          parsedItems = parsed.items;
                                         });
                                       } catch (e) {
                                         setModalState(() {
                                           isProcessing = false;
+                                          parsedResult = null;
                                           parsedItems = null;
                                           selectedFileName = null;
-                                          modalError = 'Error reading CSV file: $e';
+                                          modalError = e is FormatException
+                                              ? e.message
+                                              : 'Error reading CSV file: $e';
                                         });
                                       }
                                     },
@@ -5479,7 +5288,8 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        '✓ ${parsedItems!.length} products verified from "$selectedFileName"',
+                                        '✓ ${parsedItems!.length} products verified from "$selectedFileName"'
+                                        '${parsedResult != null ? ' • ${parsedResult!.imageItemCount} images • ${parsedResult!.videoItemCount} videos • ${parsedResult!.addonItemCount} addons • ${parsedResult!.variantAddonItemCount} variant-addon sets' : ''}',
                                         style: const TextStyle(
                                           color: Color(0xFF14532D),
                                           fontSize: 11,
@@ -5584,45 +5394,44 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
 
   void _exportCsv() async {
     try {
-      final buffer = StringBuffer();
-      buffer.writeln('Product Name,Category,Price,Food Type,Stock,GST (%),Custom Variants,Status,Description');
-      for (final item in _db.menuItems) {
-        final variantsStr = item.variants.isNotEmpty
-            ? item.variants.map((v) => '${v.name}:${v.price > 0 ? v.price.toStringAsFixed(0) : "0"}').join(' | ')
-            : '';
-        final gstStr = item.gstPercent != null ? item.gstPercent!.toStringAsFixed(0) : '';
-        buffer.writeln('"${item.name}","${item.category}",${item.price},"${item.itemType}",${item.stockQuantity},"$gstStr","$variantsStr",${item.isAvailable ? "Active" : "Inactive"},"${item.description.replaceAll('"', '""')}"');
-      }
+      final fileName = 'Apna_POS_Menu_Export_${DateTime.now().millisecondsSinceEpoch}.csv';
+      final csvContent = MenuCsvCodec.exportMenuToCsv(_db.menuItems);
+      final saveResult = await CsvDownloadHelper.saveCsvFile(
+        fileName: fileName,
+        content: csvContent,
+        dialogTitle: 'Export Menu CSV',
+        shareText: 'Apna POS Menu Export',
+      );
+      if (!saveResult.saved) return;
 
-      Directory? dir;
-      try {
-        dir = await getDownloadsDirectory();
-      } catch (_) {}
-      dir ??= await getApplicationDocumentsDirectory();
-
-      final file = File('${dir.path}/Apna_POS_Menu_Export_${DateTime.now().millisecondsSinceEpoch}.csv');
-      await file.writeAsString(buffer.toString());
-
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows && saveResult.savedPath != null) {
         try {
-          await Process.run('cmd', ['/c', 'start', '', file.path]);
-        } catch (_) {}
-      } else {
-        try {
-          await SharePlus.instance.share(
-            ShareParams(
-              files: [XFile(file.path)],
-              text: 'Apna POS Menu Export',
-            ),
-          );
+          await Process.run('cmd', ['/c', 'start', '', saveResult.savedPath!]);
         } catch (_) {}
       }
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Exported successfully to: ${file.path}'),
+          content: Text(
+            saveResult.savedPath != null
+                ? 'Exported successfully to: ${saveResult.savedPath}'
+                : 'Menu CSV exported successfully!',
+          ),
           backgroundColor: const Color(0xFF15803D),
+          action: saveResult.usedShareFallback
+              ? null
+              : SnackBarAction(
+                  label: 'SHARE',
+                  textColor: Colors.white,
+                  onPressed: () {
+                    CsvDownloadHelper.shareCsvContent(
+                      fileName: fileName,
+                      content: csvContent,
+                      shareText: 'Apna POS Menu Export',
+                    );
+                  },
+                ),
         ),
       );
     } catch (e) {

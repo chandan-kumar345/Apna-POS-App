@@ -37,9 +37,12 @@ class OnboardingController {
 
       await business.save();
 
-      // Update user onboardingStep and sync phone
+      // Update user onboardingStep, business link and sync phone
       const user = await User.findById(userId);
       if (user) {
+        if (!user.businessId || String(user.businessId) !== String(business._id)) {
+          user.businessId = business._id;
+        }
         if (cleanPhone) {
           user.phone = cleanPhone;
         }

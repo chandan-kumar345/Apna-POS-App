@@ -12,7 +12,9 @@ const upload = multer({
     fileSize: 5 * 1024 * 1024, // 5MB maximum image size
   },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
+    const isImageMime = typeof file.mimetype === 'string' && file.mimetype.startsWith('image/');
+    const isImageExt = /\.(jpg|jpeg|png|webp|gif|bmp|jfif|heic|heif|avif)$/i.test(file.originalname || '');
+    if (isImageMime || isImageExt) {
       cb(null, true);
     } else {
       cb(new ApiError(400, 'Only image files (JPEG, PNG, WEBP, etc.) are allowed!'), false);
@@ -60,6 +62,10 @@ router.use(optionalAuth);
 
 router.post('/image', upload.single('image'), (req, res, next) =>
   uploadController.uploadImage(req, res, next)
+);
+
+router.post('/images', upload.array('images', 10), (req, res, next) =>
+  uploadController.uploadImages(req, res, next)
 );
 
 router.post('/video', uploadVideoMulter.single('video'), (req, res, next) =>

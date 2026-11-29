@@ -1,13 +1,10 @@
-import 'dart:io';
 import 'dart:math';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../core/database/database_service.dart';
 import '../../core/services/subscription_service.dart';
 import '../../core/models/menu_item_model.dart';
+import '../../core/utils/csv_download_helper.dart';
 import '../subscription/screens/subscription_screen.dart';
 import 'models/raw_material_model.dart';
 import 'models/recipe_model.dart';
@@ -3638,37 +3635,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
 
     try {
-      Directory? targetDir;
-      try {
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-          final docsDir = Directory('/storage/emulated/0/Documents');
-          if (!docsDir.existsSync()) {
-            try {
-              await docsDir.create(recursive: true);
-            } catch (_) {}
-          }
-          if (await docsDir.exists()) {
-            targetDir = docsDir;
-          } else {
-            final downloadDir = Directory('/storage/emulated/0/Download');
-            if (await downloadDir.exists()) {
-              targetDir = downloadDir;
-            }
-          }
-        }
-      } catch (_) {}
-
-      try {
-        targetDir ??= await getDownloadsDirectory();
-      } catch (_) {}
-      try {
-        targetDir ??= await getApplicationDocumentsDirectory();
-      } catch (_) {}
-      targetDir ??= Directory.systemTemp;
-
-      final filePath = '${targetDir.path}/$filename';
-      final file = File(filePath);
-      await file.writeAsString(csvBuffer.toString());
+      final csvContent = csvBuffer.toString();
+      final saveResult = await CsvDownloadHelper.saveCsvFile(
+        fileName: filename,
+        content: csvContent,
+        dialogTitle: 'Save Inventory Report',
+        shareText: 'Apna POS $reportTitle',
+      );
+      if (!saveResult.saved) return;
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3694,18 +3668,19 @@ class _InventoryScreenState extends State<InventoryScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             margin: const EdgeInsets.all(14),
             duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: 'SHARE / OPEN',
-              textColor: Colors.white,
-              onPressed: () {
-                SharePlus.instance.share(
-                  ShareParams(
-                    files: [XFile(filePath, mimeType: 'text/csv')],
-                    text: 'Apna POS $reportTitle',
+            action: saveResult.usedShareFallback
+                ? null
+                : SnackBarAction(
+                    label: 'SHARE / OPEN',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      CsvDownloadHelper.shareCsvContent(
+                        fileName: filename,
+                        content: csvContent,
+                        shareText: 'Apna POS $reportTitle',
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         );
       }

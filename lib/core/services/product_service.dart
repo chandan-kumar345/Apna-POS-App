@@ -134,12 +134,16 @@ class ProductService {
     }
   }
 
-  /// Update an existing product
+  /// Update an existing product (prefer Mongo ObjectId [item.id] when valid so edits always hit the exact document).
   Future<MenuItemModel> updateProduct(MenuItemModel item) async {
     try {
       clearPosCache();
       final payload = item.toJson();
-      final targetId = item.productId.isNotEmpty ? item.productId : item.id;
+      final cleanId = item.id.trim();
+      final isMongoObjectId = RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(cleanId);
+      final targetId = isMongoObjectId
+          ? cleanId
+          : (item.productId.trim().isNotEmpty ? item.productId.trim() : cleanId);
 
       final response = await _apiClient.put(
         '${ApiEndpoints.products}/$targetId',

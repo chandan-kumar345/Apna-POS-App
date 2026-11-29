@@ -354,10 +354,76 @@ describe('Authentication APIs (/api/v1/auth)', () => {
       expect(tpl.html).toContain('cid:apna_pos_logo');
       expect(tpl.attachments.length).toBe(1);
       expect(tpl.attachments[0].cid).toBe('apna_pos_logo');
+      expect(tpl.attachments[0].path).toMatch(/public[\\/]apna_pos_logo\.png$/);
       expect(tpl.html).toContain('>4<');
       expect(tpl.html).toContain('>8<');
       expect(tpl.html).toContain('>2<');
       expect(tpl.html).toContain('>9<');
+    });
+  });
+
+  describe('Registration -> onboarding profile tenant linkage', () => {
+    it('should return linked businessId on register, accept matching X-Business-ID on PATCH /onboarding/profile, and reject mismatched X-Business-ID with 403', async () => {
+      const registerA = await request(app)
+        .post('/api/v1/auth/register')
+        .send({
+          name: 'Owner A',
+          email: 'owner_a_onboarding@test.com',
+          password: 'Password@123',
+        });
+
+      expect(registerA.status).toBe(201);
+      const tokenA = registerA.body.data.accessToken;
+      const bizIdA = registerA.body.data.businessId;
+      expect(bizIdA).toBeTruthy();
+      expect(registerA.body.data.user.businessId).toBe(bizIdA);
+      expect(registerA.body.data.business._id).toBe(bizIdA);
+
+      const registerB = await request(app)
+        .post('/api/v1/auth/register')
+        .send({
+          name: 'Owner B',
+          email: 'owner_b_onboarding@test.com',
+          password: 'Password@123',
+        });
+
+      expect(registerB.status).toBe(201);
+      const tokenB = registerB.body.data.accessToken;
+      const bizIdB = registerB.body.data.businessId;
+      expect(bizIdB).toBeTruthy();
+      expect(bizIdB).not.toBe(bizIdA);
+
+      // Mismatched stale X-Business-ID (e.g. previous account's businessId) must still return 403
+      const mismatchRes = await request(app)
+        .patch('/api/v1/onboarding/profile')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .set('X-Business-ID', bizIdA)
+        .send({
+          name: 'Owner B',
+          phone: '9016646418',
+          companyName: 'Punjab Grill',
+        });
+
+      expect(mismatchRes.status).toBe(403);
+      expect(mismatchRes.body.error.code).toBe('TENANT_MISMATCH_FORBIDDEN');
+      expect(mismatchRes.body.error.message).toBe(
+        'Access denied: You do not have permission to access resources belonging to this business',
+      );
+
+      // Matching businessId succeeds
+      const matchingRes = await request(app)
+        .patch('/api/v1/onboarding/profile')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .set('X-Business-ID', bizIdB)
+        .send({
+          name: 'Owner B',
+          phone: '9016646418',
+          companyName: 'Punjab Grill',
+        });
+
+      expect(matchingRes.status).toBe(200);
+      expect(matchingRes.body.success).toBe(true);
+      expect(matchingRes.body.data.business.id).toBe(bizIdB);
     });
   });
 });

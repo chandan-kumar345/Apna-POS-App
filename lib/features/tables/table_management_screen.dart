@@ -51,6 +51,8 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
     return list;
   }
 
+  static final RegExp _nonDigitRegex = RegExp(r'[^0-9]');
+
   List<TableModel> get filteredTables {
     List<TableModel> list = _selectedFloor == 'All Floors'
         ? List.from(db.tables)
@@ -60,10 +62,10 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
     list.sort((a, b) {
       final numA = a.tableNumber > 0
           ? a.tableNumber
-          : (int.tryParse(a.name.replaceAll(RegExp(r'[^0-9]'), '')) ?? 9999);
+          : (int.tryParse(a.name.replaceAll(_nonDigitRegex, '')) ?? 9999);
       final numB = b.tableNumber > 0
           ? b.tableNumber
-          : (int.tryParse(b.name.replaceAll(RegExp(r'[^0-9]'), '')) ?? 9999);
+          : (int.tryParse(b.name.replaceAll(_nonDigitRegex, '')) ?? 9999);
       if (numA != numB) {
         return numA.compareTo(numB);
       }
@@ -2788,24 +2790,36 @@ class LiveTableDurationBadge extends StatefulWidget {
 
 class _LiveTableDurationBadgeState extends State<LiveTableDurationBadge> {
   bool _isSubscribed = false;
+  bool _isVisible = true;
 
   @override
   void initState() {
     super.initState();
-    _checkSubscription();
+    _syncSubscription();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_isVisible != visible) {
+      _isVisible = visible;
+      _syncSubscription();
+    }
   }
 
   @override
   void didUpdateWidget(covariant LiveTableDurationBadge oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _checkSubscription();
+    _syncSubscription();
   }
 
-  void _checkSubscription() {
-    if (widget.table.status != TableStatus.free && !_isSubscribed) {
+  void _syncSubscription() {
+    final shouldSubscribe = _isVisible && widget.table.status != TableStatus.free;
+    if (shouldSubscribe && !_isSubscribed) {
       TableClockTicker.instance.subscribe();
       _isSubscribed = true;
-    } else if (widget.table.status == TableStatus.free && _isSubscribed) {
+    } else if (!shouldSubscribe && _isSubscribed) {
       TableClockTicker.instance.unsubscribe();
       _isSubscribed = false;
     }

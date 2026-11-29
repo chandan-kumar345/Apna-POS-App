@@ -140,6 +140,21 @@ class WhatsAppService {
     }
 
     if (
+      data?.error?.code === 131042 ||
+      metaMsg.toLowerCase().includes('eligibility payment') ||
+      metaMsg.toLowerCase().includes('payment issue')
+    ) {
+      return (
+        "Meta Payment / Funds Issue (Code 131042): WhatsApp paid template delivery is blocked due to missing funds or a billing issue. " +
+        "Add funds or verify your payment method in Meta Business Suite > Billing & Payments."
+      );
+    }
+
+    if (data?.error?.code === 131026) {
+      return "Recipient number is not on WhatsApp or could not receive messages (WhatsApp code 131026).";
+    }
+
+    if (
       data?.error?.code === 131056 ||
       data?.error?.code === 131048 ||
       metaMsg.includes('too many messages') ||
@@ -850,6 +865,206 @@ class WhatsAppService {
    * Uses approved AUTHENTICATION template ('apna_pos_auth_otp') or UTILITY template ('loyalty_redemption_otp')
    * with fallback to direct text message if 24-hr customer window is open
    */
+  /**
+   * Resolve and sanitize WhatsApp dispatch credentials while guarding partial store overrides.
+   */
+  _resolveDispatchCredentials({ phoneNumberId = null, accessToken = null, appSecret = null } = {}) {
+    const cleanOverridePhoneId = phoneNumberId ? String(phoneNumberId).trim() : '';
+    const cleanOverrideToken = accessToken ? String(accessToken).trim().replace(/^Bearer\s+/i, '') : '';
+    const cleanOverrideSecret = appSecret ? String(appSecret).trim() : '';
+
+    const hasPartialOverride =
+      (Boolean(cleanOverridePhoneId) && !cleanOverrideToken) ||
+      (!cleanOverridePhoneId && Boolean(cleanOverrideToken));
+
+    const activePhoneNumberId = cleanOverridePhoneId || this.phoneNumberId;
+    const activeAccessToken = (cleanOverrideToken || this.accessToken || '').trim().replace(/^Bearer\s+/i, '');
+    const activeAppSecret = cleanOverrideSecret || this.appSecret;
+
+    return {
+      cleanOverridePhoneId,
+      cleanOverrideToken,
+      hasPartialOverride,
+      activePhoneNumberId,
+      activeAccessToken,
+      activeAppSecret,
+    };
+  }
+
+  /**
+   * Execute template dispatch candidates in order, stopping early on fatal Meta errors
+   * and falling back to direct text only when inside the 24-hour customer window.
+   */
+  async _dispatchMetaTemplatesAndText({
+    url,
+    activePhoneNumberId,
+    activeAccessToken,
+    normalizedPhone,
+    templateCandidates,
+    buildTemplatePayload,
+    textBody,
+    logLabel = 'Message',
+    preferTextWindowOnMissingTemplate = false,
+  }) {
+    const attemptErrors = [];
+    const fatalMetaCodes = new Set([10, 190, 200, 131042, 131048, 131056, 130429, 131026]);
+    let stopRetriesEarly = false;
+
+    for (const t of templateCandidates) {
+      try {
+        const templatePayload = buildTemplatePayload(t);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${activeAccessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(templatePayload),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.messages?.[0]?.id) {
+          console.log(`[WhatsAppService] ✅ ${logLabel} sent via template '${t.name}' (${t.lang}) to ${normalizedPhone}`);
+          return {
+            success: true,
+            messageId: data.messages[0].id,
+            recipient: normalizedPhone,
+            viaTemplate: true,
+            viaText: false,
+            via: 'template',
+            templateName: `${t.name}:${t.lang}`,
+            whatsappPhoneNumberId: activePhoneNumberId,
+            attempts: attemptErrors,
+          };
+        }
+
+        const metaErr = data?.error || {};
+        const numericCode = Number(metaErr.code);
+        const errorCode = metaErr.code != null ? String(metaErr.code) : (res.status ? `HTTP_${res.status}` : 'TEMPLATE_SEND_FAILED');
+        const rawDetail = metaErr?.error_data?.details || metaErr?.error_user_msg || metaErr?.message || `HTTP ${res.status}`;
+        const formattedErr = data?.error ? this.formatMetaErrorMessage(data, rawDetail) : rawDetail;
+
+        attemptErrors.push({
+          channel: 'template',
+          template: `${t.name}:${t.lang}`,
+          httpStatus: res.status || null,
+          code: errorCode,
+          subcode: metaErr.error_subcode != null ? String(metaErr.error_subcode) : '',
+          message: formattedErr,
+          rawMessage: metaErr?.message || rawDetail,
+        });
+
+        console.warn(`[WhatsAppService] Template '${t.name}' (${t.lang}) failed (code ${errorCode}):`, rawDetail);
+
+        const isAppSecretErr = numericCode === 100 && String(metaErr?.message || '').toLowerCase().includes('appsecret_proof');
+        if (fatalMetaCodes.has(numericCode) || isAppSecretErr) {
+          stopRetriesEarly = true;
+          break;
+        }
+      } catch (err) {
+        attemptErrors.push({
+          channel: 'template',
+          template: `${t.name}:${t.lang}`,
+          code: err.code || 'NETWORK_ERROR',
+          message: err.message || 'Network request failed',
+        });
+        console.warn(`[WhatsAppService] ${logLabel} template dispatch notice (${t.name}):`, err.message);
+      }
+    }
+
+    if (!stopRetriesEarly && textBody) {
+      const textPayload = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: normalizedPhone,
+        type: 'text',
+        text: { preview_url: false, body: textBody },
+      };
+
+      try {
+        const textRes = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${activeAccessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(textPayload),
+        });
+
+        const textData = await textRes.json().catch(() => ({}));
+        if (textRes.ok && textData?.messages?.[0]?.id) {
+          console.log(`[WhatsAppService] ✅ ${logLabel} sent via direct text to ${normalizedPhone}`);
+          return {
+            success: true,
+            messageId: textData.messages[0].id,
+            recipient: normalizedPhone,
+            viaTemplate: false,
+            viaText: true,
+            via: 'text',
+            templateName: '',
+            whatsappPhoneNumberId: activePhoneNumberId,
+            attempts: attemptErrors,
+          };
+        }
+
+        const textErr = textData?.error || {};
+        const textCode = textErr.code != null ? String(textErr.code) : (textRes.status ? `HTTP_${textRes.status}` : 'TEXT_SEND_FAILED');
+        const textRawDetail = textErr?.error_data?.details || textErr?.error_user_msg || textErr?.message || `HTTP ${textRes.status}`;
+        let textFormatted = textData?.error ? this.formatMetaErrorMessage(textData, textRawDetail) : textRawDetail;
+        if (preferTextWindowOnMissingTemplate && Number(textErr.code) === 131047) {
+          textFormatted = `Meta WhatsApp 24-Hour Policy: To receive an OTP, please first send 'Hi' to +91 73036 32949 on WhatsApp, or wait for Meta to approve the authentication template.`;
+        }
+
+        attemptErrors.push({
+          channel: 'text',
+          template: '',
+          httpStatus: textRes.status || null,
+          code: textCode,
+          subcode: textErr.error_subcode != null ? String(textErr.error_subcode) : '',
+          message: textFormatted,
+          rawMessage: textErr?.message || textRawDetail,
+        });
+      } catch (e) {
+        attemptErrors.push({
+          channel: 'text',
+          template: '',
+          code: e.code || 'NETWORK_ERROR',
+          message: e.message || 'Direct text request failed',
+        });
+        console.warn(`[WhatsAppService] Direct text message failed: ${e.message}`);
+      }
+    }
+
+    // Never let a 24-hour text fallback error (131047) mask a concrete Meta template failure (130429, 131042, 132000, 190, etc.)
+    const concreteTemplateError = attemptErrors.find(
+      (a) => a.channel === 'template' && a.code && a.code !== '132001'
+    );
+    const textWindowError = preferTextWindowOnMissingTemplate
+      ? attemptErrors.find((a) => a.channel === 'text' && a.code === '131047')
+      : null;
+    const firstTemplateError = attemptErrors.find((a) => a.channel === 'template');
+    const primaryFailure = concreteTemplateError || textWindowError || firstTemplateError || attemptErrors[0] || {
+      code: 'WHATSAPP_DELIVERY_FAILED',
+      message: 'WhatsApp message delivery failed',
+    };
+
+    const errorSummary =
+      primaryFailure.code &&
+      primaryFailure.code !== '131047' &&
+      !String(primaryFailure.message).includes(String(primaryFailure.code))
+        ? `${primaryFailure.message} (Meta code ${primaryFailure.code})`
+        : primaryFailure.message;
+
+    return {
+      success: false,
+      recipient: normalizedPhone,
+      error: errorSummary || 'WhatsApp message delivery failed',
+      errorCode: String(primaryFailure.code || 'WHATSAPP_DELIVERY_FAILED'),
+      whatsappPhoneNumberId: activePhoneNumberId,
+      attempts: attemptErrors,
+    };
+  }
+
   async sendOtpMessage({
     to,
     otpCode,
@@ -862,7 +1077,11 @@ class WhatsAppService {
     accessToken = null,
     appSecret = null,
   }) {
-    const code = otpCode || otp;
+    const code = (otpCode || otp || '').toString().trim();
+    if (!code) {
+      throw ApiError.badRequest('OTP code is required', null, 'INVALID_OTP');
+    }
+
     const finalAmount = amount != null ? amount : discountAmount;
     const normalizedPhone = this.normalizePhoneNumber(to);
     if (!this.isValidPhoneNumber(normalizedPhone)) {
@@ -873,9 +1092,13 @@ class WhatsAppService {
       );
     }
 
-    const activePhoneNumberId = phoneNumberId || this.phoneNumberId;
-    const activeAccessToken = accessToken || this.accessToken;
-    const activeAppSecret = appSecret || this.appSecret;
+    const {
+      cleanOverridePhoneId,
+      hasPartialOverride,
+      activePhoneNumberId,
+      activeAccessToken,
+      activeAppSecret,
+    } = this._resolveDispatchCredentials({ phoneNumberId, accessToken, appSecret });
 
     // Check if the recipient is the same as the Apna POS sender phone number (e.g. 917303632949)
     if (normalizedPhone === '917303632949') {
@@ -898,7 +1121,25 @@ class WhatsAppService {
         messageId: `wamid.HBg${Date.now()}${Math.floor(Math.random() * 1000000)}==`,
         recipient: normalizedPhone,
         isSimulated: true,
+        via: 'simulated',
+        whatsappPhoneNumberId: activePhoneNumberId || '',
       };
+    }
+
+    if (hasPartialOverride) {
+      throw ApiError.badRequest(
+        'Store WhatsApp credentials are incomplete: both Phone Number ID and Access Token are required.',
+        null,
+        'INCOMPLETE_WHATSAPP_CREDENTIALS'
+      );
+    }
+
+    if (!activePhoneNumberId) {
+      throw ApiError.badRequest(
+        'WhatsApp Phone Number ID is not configured.',
+        null,
+        'MISSING_PHONE_NUMBER_ID'
+      );
     }
 
     const url = this.buildGraphUrl(`${activePhoneNumberId}/messages`, {
@@ -906,23 +1147,39 @@ class WhatsAppService {
       appSecret: activeAppSecret,
     });
 
-    // 1. First attempt: Official Meta Templates
+    const cleanBusinessName = this._sanitizeTemplateParam(businessName, 'Apna POS');
+    const cleanAmount = this._sanitizeTemplateParam(finalAmount || 'cashback', 'cashback');
+
+    // Try the approved AUTHENTICATION template ('apna_pos_auth_otp', language 'en') first so we do not burn
+    // Meta API quota on non-existent templates, while keeping fallbacks for stores with custom templates.
     const templateCandidates = purpose === 'loyalty_redemption'
       ? [
-          { name: 'loyalty_redemption_otp', lang: 'en_US' },
-          { name: 'loyalty_redemption_otp', lang: 'en' },
-          { name: 'apna_pos_auth_otp', lang: 'en_US' },
           { name: 'apna_pos_auth_otp', lang: 'en' },
+          { name: 'loyalty_redemption_otp', lang: 'en' },
+          { name: 'loyalty_redemption_otp', lang: 'en_US' },
+          { name: 'apna_pos_auth_otp', lang: 'en_US' },
         ]
       : [
-          { name: 'apna_pos_auth_otp', lang: 'en_US' },
           { name: 'apna_pos_auth_otp', lang: 'en' },
+          { name: 'apna_pos_auth_otp', lang: 'en_US' },
         ];
 
-    for (const t of templateCandidates) {
-      try {
+    const textBody = purpose === 'loyalty_redemption'
+      ? `*${cleanBusinessName} - Loyalty Cashback Redemption*\n\nYour OTP to redeem *₹${cleanAmount}* cashback on your order is: *${code}*\n\nThis OTP is valid for 10 minutes. Please share this code with the cashier to apply your cashback discount.`
+      : `*Apna POS Verification Code*\n\nYour login verification OTP is: *${code}*\n\nThis OTP is valid for 5 minutes. Do not share this code with anyone.`;
+
+    const result = await this._dispatchMetaTemplatesAndText({
+      url,
+      activePhoneNumberId: cleanOverridePhoneId || activePhoneNumberId,
+      activeAccessToken,
+      normalizedPhone,
+      templateCandidates,
+      logLabel: 'OTP',
+      preferTextWindowOnMissingTemplate: true,
+      textBody,
+      buildTemplatePayload: (t) => {
         const isAuthTemplate = t.name === 'apna_pos_auth_otp';
-        const templatePayload = {
+        return {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
           to: normalizedPhone,
@@ -934,92 +1191,39 @@ class WhatsAppService {
               ? [
                   {
                     type: 'body',
-                    parameters: [{ type: 'text', text: String(code) }],
+                    parameters: [{ type: 'text', text: code }],
                   },
                   {
                     type: 'button',
                     sub_type: 'url',
                     index: '0',
-                    parameters: [{ type: 'text', text: String(code) }],
+                    parameters: [{ type: 'text', text: code }],
                   },
                 ]
               : [
                   {
                     type: 'body',
                     parameters: [
-                      { type: 'text', text: String(finalAmount || 'points') },
-                      { type: 'text', text: businessName || 'Apna POS' },
-                      { type: 'text', text: String(code) },
+                      { type: 'text', text: cleanAmount },
+                      { type: 'text', text: cleanBusinessName },
+                      { type: 'text', text: code },
                     ],
                   },
                 ],
           },
         };
-
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${activeAccessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(templatePayload),
-        });
-
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data?.messages?.[0]?.id) {
-          console.log(`[WhatsAppService] ✅ OTP sent via template '${t.name}' (${t.lang}) to ${normalizedPhone}`);
-          return {
-            success: true,
-            messageId: data.messages[0].id,
-            recipient: normalizedPhone,
-            viaTemplate: true,
-          };
-        } else {
-          console.warn(`[WhatsAppService] Template '${t.name}' (${t.lang}) dispatch notice:`, data?.error?.message || data?.error);
-        }
-      } catch (err) {
-        console.warn(`[WhatsAppService] Template dispatch error (${t.name}):`, err.message);
-      }
-    }
-
-    // 2. Second attempt: Fall back to direct text message (works if customer sent a message in last 24h)
-    const textBody = purpose === 'loyalty_redemption'
-      ? `*${businessName} - Loyalty Cashback Redemption*\n\nYour OTP to redeem *₹${finalAmount || 'points'}* cashback on your order is: *${code}*\n\nThis OTP is valid for 10 minutes. Please share this code with the cashier to apply your cashback discount.`
-      : `*Apna POS Verification Code*\n\nYour login verification OTP is: *${code}*\n\nThis OTP is valid for 5 minutes. Do not share this code with anyone.`;
-    const textPayload = {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to: normalizedPhone,
-      type: 'text',
-      text: { preview_url: false, body: textBody },
-    };
-
-    const textRes = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${activeAccessToken}`,
-        'Content-Type': 'application/json',
       },
-      body: JSON.stringify(textPayload),
     });
 
-    const textData = await textRes.json().catch(() => ({}));
-    if (textRes.ok && textData?.messages?.[0]?.id) {
-      console.log(`[WhatsAppService] ✅ OTP sent via direct text message to ${normalizedPhone}`);
-      return {
-        success: true,
-        messageId: textData.messages[0].id,
-        recipient: normalizedPhone,
-        viaText: true,
-      };
+    if (result.success) {
+      return result;
     }
 
-    const errCode = textData?.error?.code;
-    let errMsg = textData?.error?.message || 'Failed to dispatch WhatsApp OTP';
-    if (errCode === 131047) {
-      errMsg = `Meta WhatsApp 24-Hour Policy: To receive an OTP, please first send 'Hi' to +91 73036 32949 on WhatsApp, or wait for Meta to approve the authentication template.`;
-    }
-    throw ApiError.badRequest(errMsg, null, errCode || 'OTP_DISPATCH_FAILED');
+    throw ApiError.badRequest(
+      result.error || 'Failed to dispatch WhatsApp OTP',
+      null,
+      result.errorCode || 'OTP_DISPATCH_FAILED'
+    );
   }
 
   _sanitizeTemplateParam(value, fallback = 'N/A') {
@@ -1056,18 +1260,13 @@ class WhatsAppService {
       throw ApiError.badRequest(`Invalid customer WhatsApp phone number: ${to}`, null, 'INVALID_PHONE_NUMBER');
     }
 
-    const cleanOverridePhoneId = phoneNumberId ? String(phoneNumberId).trim() : '';
-    const cleanOverrideToken = accessToken ? String(accessToken).trim().replace(/^Bearer\s+/i, '') : '';
-    const cleanOverrideSecret = appSecret ? String(appSecret).trim() : '';
-
-    // Prevent mixing a store phoneNumberId with the global fallback token (or vice versa)
-    const hasPartialOverride =
-      (cleanOverridePhoneId && !cleanOverrideToken) ||
-      (!cleanOverridePhoneId && cleanOverrideToken);
-
-    const activePhoneNumberId = cleanOverridePhoneId || this.phoneNumberId;
-    const activeAccessToken = (cleanOverrideToken || this.accessToken || '').trim().replace(/^Bearer\s+/i, '');
-    const activeAppSecret = cleanOverrideSecret || this.appSecret;
+    const {
+      cleanOverridePhoneId,
+      hasPartialOverride,
+      activePhoneNumberId,
+      activeAccessToken,
+      activeAppSecret,
+    } = this._resolveDispatchCredentials({ phoneNumberId, accessToken, appSecret });
 
     if (
       process.env.NODE_ENV === 'test' ||
@@ -1119,7 +1318,6 @@ class WhatsAppService {
     const balanceText = this._formatCashbackAmountText(availableBalance);
     const cleanOrderNumber = this._sanitizeTemplateParam(orderNumber, '');
 
-    // 1. First attempt: Approved Meta utility templates
     const templateCandidates = [
       {
         name: 'loyalty_cashback_earned',
@@ -1163,169 +1361,34 @@ class WhatsAppService {
       },
     ];
 
-    const attemptErrors = [];
-    const fatalMetaCodes = new Set([10, 190, 200, 131042, 131048, 131056, 130429]);
-    let stopRetriesEarly = false;
+    const textBody = `*🎉 Congratulations from ${cleanBusinessName}! 🎉*\n\nYou have earned *₹${earnedText} cashback* on your order${cleanOrderNumber ? ` (#${cleanOrderNumber})` : ''}!\n\n💰 *Total Available Cashback Balance:* *₹${balanceText}*\n\nYou can redeem your available cashback directly on your next order at ${cleanBusinessName}.\n\nThank you for choosing us!`;
 
-    for (const t of templateCandidates) {
-      try {
-        const templatePayload = {
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: normalizedPhone,
-          type: 'template',
-          template: {
-            name: t.name,
-            language: { code: t.lang },
-            components: [
-              {
-                type: 'body',
-                parameters: t.parameters,
-              },
-            ],
-          },
-        };
-
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${activeAccessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(templatePayload),
-        });
-
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data?.messages?.[0]?.id) {
-          console.log(`[WhatsAppService] ✅ Loyalty cashback notification sent via template '${t.name}' (${t.lang}) to ${normalizedPhone}`);
-          return {
-            success: true,
-            messageId: data.messages[0].id,
-            recipient: normalizedPhone,
-            viaTemplate: true,
-            via: 'template',
-            templateName: `${t.name}:${t.lang}`,
-            whatsappPhoneNumberId: activePhoneNumberId,
-            attempts: attemptErrors,
-          };
-        }
-
-        const metaErr = data?.error || {};
-        const numericCode = Number(metaErr.code);
-        const errorCode = metaErr.code != null ? String(metaErr.code) : (res.status ? `HTTP_${res.status}` : 'TEMPLATE_SEND_FAILED');
-        const rawDetail = metaErr?.error_data?.details || metaErr?.error_user_msg || metaErr?.message || `HTTP ${res.status}`;
-        const formattedErr = data?.error ? this.formatMetaErrorMessage(data, rawDetail) : rawDetail;
-
-        attemptErrors.push({
-          channel: 'template',
-          template: `${t.name}:${t.lang}`,
-          httpStatus: res.status || null,
-          code: errorCode,
-          subcode: metaErr.error_subcode != null ? String(metaErr.error_subcode) : '',
-          message: formattedErr,
-          rawMessage: metaErr?.message || rawDetail,
-        });
-
-        console.warn(`[WhatsAppService] Template '${t.name}' (${t.lang}) failed (code ${errorCode}):`, rawDetail);
-
-        // Stop trying additional templates on account/auth/rate-limit/appsecret_proof errors
-        const isAppSecretErr = numericCode === 100 && String(metaErr?.message || '').toLowerCase().includes('appsecret_proof');
-        if (fatalMetaCodes.has(numericCode) || isAppSecretErr) {
-          stopRetriesEarly = true;
-          break;
-        }
-      } catch (err) {
-        attemptErrors.push({
-          channel: 'template',
-          template: `${t.name}:${t.lang}`,
-          code: err.code || 'NETWORK_ERROR',
-          message: err.message || 'Network request failed',
-        });
-        console.warn(`[WhatsAppService] Loyalty template dispatch notice (${t.name}):`, err.message);
-      }
-    }
-
-    // 2. Second attempt: Direct formatted WhatsApp message (only works inside 24-hour customer window)
-    if (!stopRetriesEarly) {
-      const textBody = `*🎉 Congratulations from ${cleanBusinessName}! 🎉*\n\nYou have earned *₹${earnedText} cashback* on your order${cleanOrderNumber ? ` (#${cleanOrderNumber})` : ''}!\n\n💰 *Total Available Cashback Balance:* *₹${balanceText}*\n\nYou can redeem your available cashback directly on your next order at ${cleanBusinessName}.\n\nThank you for choosing us!`;
-      const textPayload = {
+    return this._dispatchMetaTemplatesAndText({
+      url,
+      activePhoneNumberId,
+      activeAccessToken,
+      normalizedPhone,
+      templateCandidates,
+      logLabel: 'Loyalty cashback notification',
+      preferTextWindowOnMissingTemplate: false,
+      textBody,
+      buildTemplatePayload: (t) => ({
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
         to: normalizedPhone,
-        type: 'text',
-        text: { preview_url: false, body: textBody },
-      };
-
-      try {
-        const textRes = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${activeAccessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(textPayload),
-        });
-
-        const textData = await textRes.json().catch(() => ({}));
-        if (textRes.ok && textData?.messages?.[0]?.id) {
-          console.log(`[WhatsAppService] ✅ Loyalty cashback notification sent via direct text to ${normalizedPhone}`);
-          return {
-            success: true,
-            messageId: textData.messages[0].id,
-            recipient: normalizedPhone,
-            viaText: true,
-            via: 'text',
-            templateName: '',
-            whatsappPhoneNumberId: activePhoneNumberId,
-            attempts: attemptErrors,
-          };
-        }
-
-        const textErr = textData?.error || {};
-        const textCode = textErr.code != null ? String(textErr.code) : (textRes.status ? `HTTP_${textRes.status}` : 'TEXT_SEND_FAILED');
-        const textRawDetail = textErr?.error_data?.details || textErr?.error_user_msg || textErr?.message || `HTTP ${textRes.status}`;
-        const textFormatted = textData?.error ? this.formatMetaErrorMessage(textData, textRawDetail) : textRawDetail;
-
-        attemptErrors.push({
-          channel: 'text',
-          template: '',
-          httpStatus: textRes.status || null,
-          code: textCode,
-          subcode: textErr.error_subcode != null ? String(textErr.error_subcode) : '',
-          message: textFormatted,
-          rawMessage: textErr?.message || textRawDetail,
-        });
-      } catch (e) {
-        attemptErrors.push({
-          channel: 'text',
-          template: '',
-          code: e.code || 'NETWORK_ERROR',
-          message: e.message || 'Direct text request failed',
-        });
-        console.warn(`[WhatsAppService] Direct text message failed: ${e.message}`);
-      }
-    }
-
-    // Prefer a template failure reason over a generic 24h window rejection on text fallback
-    const templateError = attemptErrors.find((a) => a.channel === 'template' && a.code && a.code !== '132001');
-    const firstTemplateError = attemptErrors.find((a) => a.channel === 'template');
-    const primaryFailure = templateError || firstTemplateError || attemptErrors[0] || {
-      code: 'WHATSAPP_DELIVERY_FAILED',
-      message: 'WhatsApp message delivery failed',
-    };
-
-    const errorSummary = primaryFailure.code && !String(primaryFailure.message).includes(String(primaryFailure.code))
-      ? `${primaryFailure.message} (Meta code ${primaryFailure.code})`
-      : primaryFailure.message;
-
-    return {
-      success: false,
-      recipient: normalizedPhone,
-      error: errorSummary || 'WhatsApp message delivery failed',
-      errorCode: String(primaryFailure.code || 'WHATSAPP_DELIVERY_FAILED'),
-      whatsappPhoneNumberId: activePhoneNumberId,
-      attempts: attemptErrors,
-    };
+        type: 'template',
+        template: {
+          name: t.name,
+          language: { code: t.lang },
+          components: [
+            {
+              type: 'body',
+              parameters: t.parameters,
+            },
+          ],
+        },
+      }),
+    });
   }
 
   /**

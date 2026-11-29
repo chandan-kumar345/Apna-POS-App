@@ -16,6 +16,10 @@ services:
         value: 5000
       - key: META_APP_SECRET
         sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: META_PUBLIC_BASE_URL
+        value: https://apna-pos-app.onrender.com
       - key: MONGODB_URI
         sync: false
       - key: JWT_ACCESS_SECRET

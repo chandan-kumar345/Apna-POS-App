@@ -113,6 +113,9 @@ class ChotuAssistantApp extends StatelessWidget {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Cap decoded image cache to prevent memory creep over long multi-hour POS shifts.
+  PaintingBinding.instance.imageCache.maximumSize = 180;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 64 << 20;
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
     try {
       WindowsVideoPlayer.registerWith();

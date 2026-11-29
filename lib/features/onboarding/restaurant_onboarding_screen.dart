@@ -307,60 +307,63 @@ class _RestaurantOnboardingScreenState extends State<RestaurantOnboardingScreen>
                 ),
                 child: Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0F172A),
                     borderRadius: BorderRadius.circular(12),
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF0B192C), Color(0xFF1E3E62)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFFFFFFF), Color(0xFFEAF2FF)],
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                    ),
+                    border: Border.all(
+                      color: const Color(0xFFBFDBFE),
+                      width: 1,
                     ),
                   ),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Actual Apna POS Logo from assets
-                          Image.asset(
-                            'assets/images/logo.png',
-                            height: 40,
-                            fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: const [
-                                Icon(Icons.cloud_rounded, color: Color(0xFF38BDF8), size: 18),
-                                SizedBox(height: 2),
-                                Text(
-                                  'Apna POS',
-                                  style: TextStyle(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    child: Column(
+                      children: [
+                        // New Apna POS Logo inside POS terminal display
+                        Expanded(
+                          child: Center(
+                            child: Image.asset(
+                              'assets/images/apna_pos_new_logo.png',
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) => Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: const [
+                                  Icon(Icons.cloud_rounded, color: Color(0xFF0052E0), size: 18),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Apna POS',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF081C4A),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF38BDF8).withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: const Text(
-                              'BUSINESS PRO',
-                              style: TextStyle(
-                                fontSize: 7,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF38BDF8),
-                                letterSpacing: 0.8,
+                                ],
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 3),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF061B49),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: const Text(
+                            'BUSINESS PRO',
+                            style: TextStyle(
+                              fontSize: 6.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF38BDF8),
+                              letterSpacing: 0.7,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -405,13 +408,15 @@ class _RestaurantOnboardingScreenState extends State<RestaurantOnboardingScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'What is Apna POS Business?',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
-                  letterSpacing: -0.2,
+              const Flexible(
+                child: Text(
+                  'What is Apna POS Business?',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                    letterSpacing: -0.2,
+                  ),
                 ),
               ),
               Container(
@@ -475,12 +480,14 @@ class _RestaurantOnboardingScreenState extends State<RestaurantOnboardingScreen>
                   size: 16,
                 ),
                 SizedBox(width: 6),
-                Text(
-                  'Founder & Owner: Chandan Yaduvanshi',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF0F172A),
+                Flexible(
+                  child: Text(
+                    'Founder & Owner: Chandan Yaduvanshi',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
                   ),
                 ),
               ],
@@ -629,7 +636,7 @@ class _RestaurantOnboardingScreenState extends State<RestaurantOnboardingScreen>
       },
       {
         'title': 'CRM & Loyalty Program',
-        'desc': 'Build customer profiles, loyalty points, cashback and rewards.',
+        'desc': 'Build customer profiles, cashback and rewards.',
         'icon': Icons.people_alt_rounded,
         'iconColor': const Color(0xFFDB2777),
         'iconBg': const Color(0xFFFCE7F3),

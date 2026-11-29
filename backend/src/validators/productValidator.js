@@ -1,5 +1,16 @@
 const Joi = require('joi');
 
+const addonSchema = Joi.object({
+  name: Joi.string().trim().min(1).max(120),
+  title: Joi.string().trim().min(1).max(120),
+  price: Joi.number().min(0).default(0),
+  rate: Joi.number().min(0),
+  amount: Joi.number().min(0),
+  imageUrl: Joi.string().trim().allow('', null).default(''),
+  image: Joi.string().trim().allow('', null),
+  isAvailable: Joi.boolean().default(true),
+}).or('name', 'title');
+
 const variantSchema = Joi.object({
   name: Joi.string().trim().required(),
   price: Joi.number().min(0).required(),
@@ -7,6 +18,7 @@ const variantSchema = Joi.object({
   discountPercent: Joi.number().min(0).max(100).default(0),
   salePrice: Joi.number().min(0).default(0),
   stock: Joi.number().default(-1),
+  addons: Joi.array().items(addonSchema).default([]),
 });
 
 const createProductSchema = Joi.object({
@@ -36,6 +48,7 @@ const createProductSchema = Joi.object({
   foodtype: Joi.string().valid('veg', 'non_veg', 'non-veg', 'egg', 'beverage', 'Veg', 'Non-Veg', 'Egg', 'Beverage'),
   itemType: Joi.string().allow('', null),
   variants: Joi.array().items(variantSchema).default([]),
+  addons: Joi.array().items(addonSchema).default([]),
   isAvailable: Joi.boolean().default(true),
   stock: Joi.number().allow(null).default(50),
   stockQuantity: Joi.number().allow(null),
@@ -70,6 +83,7 @@ const updateProductSchema = Joi.object({
   foodtype: Joi.string().valid('veg', 'non_veg', 'non-veg', 'egg', 'beverage', 'Veg', 'Non-Veg', 'Egg', 'Beverage'),
   itemType: Joi.string().allow('', null),
   variants: Joi.array().items(variantSchema),
+  addons: Joi.array().items(addonSchema),
   isAvailable: Joi.boolean(),
   stock: Joi.number().allow(null),
   stockQuantity: Joi.number().allow(null),

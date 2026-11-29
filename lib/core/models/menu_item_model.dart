@@ -1,5 +1,54 @@
 import 'dart:convert';
 
+class ProductAddon {
+  final String name;
+  final double price;
+  final String imageUrl;
+  final bool isAvailable;
+
+  const ProductAddon({
+    required this.name,
+    this.price = 0.0,
+    this.imageUrl = '',
+    this.isAvailable = true,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'price': price,
+        'imageUrl': imageUrl,
+        'isAvailable': isAvailable,
+      };
+
+  factory ProductAddon.fromJson(Map<dynamic, dynamic> json) {
+    final rawName = (json['name'] ?? json['title'] ?? '').toString().trim();
+    final rawPrice = (json['price'] as num?)?.toDouble() ??
+        (json['rate'] as num?)?.toDouble() ??
+        (json['amount'] as num?)?.toDouble() ??
+        0.0;
+    final rawImage = (json['imageUrl'] ?? json['image'] ?? '').toString().trim();
+    return ProductAddon(
+      name: rawName,
+      price: rawPrice < 0 ? 0.0 : rawPrice,
+      imageUrl: rawImage,
+      isAvailable: json['isAvailable'] == null ? true : json['isAvailable'] == true,
+    );
+  }
+
+  ProductAddon copyWith({
+    String? name,
+    double? price,
+    String? imageUrl,
+    bool? isAvailable,
+  }) =>
+      ProductAddon(
+        name: name ?? this.name,
+        price: price ?? this.price,
+        imageUrl: imageUrl ?? this.imageUrl,
+        isAvailable: isAvailable ?? this.isAvailable,
+      );
+}
+
 class ProductVariant {
   final String name;
   final double price;
@@ -7,6 +56,7 @@ class ProductVariant {
   final double discountPercent;
   final double? salePrice;
   final int stock;
+  final List<ProductAddon> addons;
 
   const ProductVariant({
     required this.name,
@@ -15,6 +65,7 @@ class ProductVariant {
     this.discountPercent = 0.0,
     this.salePrice,
     this.stock = -1,
+    this.addons = const [],
   });
 
   double get effectivePrice {
@@ -32,7 +83,27 @@ class ProductVariant {
         'discountPercent': discountPercent,
         'salePrice': salePrice ?? (hasDiscount && discountPercent > 0 ? price * (1 - discountPercent / 100) : price),
         'stock': stock,
+        'addons': addons.map((a) => a.toJson()).toList(),
       };
+
+  ProductVariant copyWith({
+    String? name,
+    double? price,
+    bool? hasDiscount,
+    double? discountPercent,
+    double? salePrice,
+    int? stock,
+    List<ProductAddon>? addons,
+  }) =>
+      ProductVariant(
+        name: name ?? this.name,
+        price: price ?? this.price,
+        hasDiscount: hasDiscount ?? this.hasDiscount,
+        discountPercent: discountPercent ?? this.discountPercent,
+        salePrice: salePrice ?? this.salePrice,
+        stock: stock ?? this.stock,
+        addons: addons ?? this.addons,
+      );
 
   factory ProductVariant.fromJson(Map<dynamic, dynamic> json) {
     final double rawPrice = (json['price'] as num?)?.toDouble() ??
@@ -48,6 +119,15 @@ class ProductVariant {
         : (hasDisc && rawDisc > 0 && rawPrice > 0 ? (rawPrice * (1 - rawDisc / 100)) : null);
 
     final rawName = (json['name'] ?? json['title'] ?? json['variantName'] ?? json['size'] ?? json['portion'] ?? '').toString();
+    final List<ProductAddon> parsedAddons = [];
+    if (json['addons'] is List) {
+      for (final a in (json['addons'] as List)) {
+        if (a is Map) {
+          final parsed = ProductAddon.fromJson(a);
+          if (parsed.name.isNotEmpty) parsedAddons.add(parsed);
+        }
+      }
+    }
 
     return ProductVariant(
       name: rawName,
@@ -56,6 +136,7 @@ class ProductVariant {
       discountPercent: rawDisc > 0 ? rawDisc : (rawSale > 0 && rawPrice > 0 ? ((rawPrice - rawSale) / rawPrice * 100) : 0.0),
       salePrice: computedSalePrice,
       stock: (json['stock'] as num?)?.toInt() ?? -1,
+      addons: parsedAddons,
     );
   }
 }
@@ -83,6 +164,7 @@ class MenuItemModel {
   final double discountPercent;
   final double? gstPercent; // Optional GST
   final List<ProductVariant> variants;
+  final List<ProductAddon> addons;
   final bool trackInventory;
   final List<String> aliases;
   final double rating;
@@ -119,6 +201,7 @@ class MenuItemModel {
     this.discountPercent = 0.0,
     this.gstPercent,
     this.variants = const [],
+    this.addons = const [],
     this.trackInventory = true,
     this.aliases = const [],
     this.rating = 4.8,
@@ -135,6 +218,19 @@ class MenuItemModel {
       return price * (1 - discountPercent / 100);
     }
     return price;
+  }
+
+  /// Returns variant-specific addons when [variantName] defines any, otherwise falls back to item-level [addons].
+  List<ProductAddon> addonsForVariant(String? variantName) {
+    if (variantName != null && variantName.trim().isNotEmpty && variants.isNotEmpty) {
+      final needle = variantName.trim().toLowerCase();
+      for (final v in variants) {
+        if (v.name.trim().toLowerCase() == needle && v.addons.isNotEmpty) {
+          return v.addons;
+        }
+      }
+    }
+    return addons;
   }
 
   Map<String, dynamic> toJson() => {
@@ -167,6 +263,7 @@ class MenuItemModel {
         'gstPercent': gstPercent,
         'taxPercentage': gstPercent,
         'variants': variants.map((v) => v.toJson()).toList(),
+        'addons': addons.map((a) => a.toJson()).toList(),
         'trackInventory': trackInventory,
         'aliases': aliases,
         'rating': rating,
@@ -234,6 +331,17 @@ class MenuItemModel {
       }
     }
 
+    final rawAddons = json['addons'] as List<dynamic>?;
+    final List<ProductAddon> parsedAddons = [];
+    if (rawAddons != null) {
+      for (final a in rawAddons) {
+        if (a is Map) {
+          final parsed = ProductAddon.fromJson(a);
+          if (parsed.name.isNotEmpty) parsedAddons.add(parsed);
+        }
+      }
+    }
+
     final rawAliases = json['aliases'];
     final List<String> parsedAliases = [];
     if (rawAliases is List) {
@@ -276,6 +384,7 @@ class MenuItemModel {
       discountPercent: rawDiscount > 0 ? rawDiscount : (rawSalePrice > 0 && rawPrice > 0 ? ((rawPrice - rawSalePrice) / rawPrice * 100) : 0.0),
       gstPercent: (json['gstPercent'] as num?)?.toDouble() ?? (json['taxPercentage'] as num?)?.toDouble() ?? (json['gst'] as num?)?.toDouble(),
       variants: parsedVariants,
+      addons: parsedAddons,
       trackInventory: json['trackInventory'] ?? true,
       aliases: parsedAliases,
       rating: (json['rating'] as num?)?.toDouble() ?? 4.8,
@@ -306,6 +415,7 @@ class MenuItemModel {
     double? discountPercent,
     double? gstPercent,
     List<ProductVariant>? variants,
+    List<ProductAddon>? addons,
     bool? trackInventory,
     List<String>? aliases,
     double? rating,
@@ -334,6 +444,7 @@ class MenuItemModel {
       discountPercent: discountPercent ?? this.discountPercent,
       gstPercent: gstPercent ?? this.gstPercent,
       variants: variants ?? this.variants,
+      addons: addons ?? this.addons,
       trackInventory: trackInventory ?? this.trackInventory,
       aliases: aliases ?? this.aliases,
       rating: rating ?? this.rating,

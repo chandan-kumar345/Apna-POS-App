@@ -31,7 +31,7 @@ class _CreateLoyaltyProgramScreenState
   bool _isSaving = false;
 
   // Step 1: Reward state
-  String _selectedProgramType = 'cashback'; // cashback, points, discount, rewards
+  String _selectedProgramType = 'cashback'; // cashback, discount, rewards
   late TextEditingController _nameController;
   late TextEditingController _descController;
   String _cashbackType = 'percentage'; // 'percentage' or 'fixed'
@@ -57,9 +57,7 @@ class _CreateLoyaltyProgramScreenState
   void initState() {
     super.initState();
     final edit = widget.programToEdit;
-    _selectedProgramType = edit != null
-        ? (edit.type == LoyaltyType.visitMade ? 'points' : 'cashback')
-        : 'cashback';
+    _selectedProgramType = 'cashback';
 
     _nameController = TextEditingController(
       text: edit?.title.isNotEmpty == true
@@ -471,11 +469,10 @@ class _CreateLoyaltyProgramScreenState
     );
   }
 
-  // 4 Option cards in row: Cashback, Points, Discount, Rewards
+  // Program types supported in Cashback loyalty wizard (loyalty points removed)
   Widget _buildProgramTypeRow() {
     final types = [
       ('cashback', 'Cashback', Icons.currency_exchange_rounded, const Color(0xFF059669)),
-      ('points', 'Points', Icons.card_giftcard_rounded, const Color(0xFF8B5CF6)),
       ('discount', 'Discount', Icons.local_offer_outlined, const Color(0xFFEC4899)),
       ('rewards', 'Rewards', Icons.military_tech_outlined, const Color(0xFFF59E0B)),
     ];

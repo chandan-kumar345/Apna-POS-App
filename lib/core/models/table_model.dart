@@ -215,24 +215,34 @@ String formatRunningDuration(Duration duration) {
   }
 }
 
+final RegExp _tableEdgeTrimRegex = RegExp(r'^[^a-z0-9]+|[^a-z0-9]+$');
+final RegExp _tablePrefixNumberRegex = RegExp(r'^(table|tab|tbl|t)[\s\-_]*(\d+)$');
+final RegExp _tableMultiSpaceRegex = RegExp(r'\s+');
+final Map<String, String> _tableIdentifierCache = <String, String>{};
+
 /// Robustly normalizes table identifiers (e.g. 'Table 1', 'T-1', 'T1', '1', 'Table 01' -> 'table_1')
 String normalizeTableIdentifier(String input) {
-  var s = input.trim().toLowerCase();
-  s = s.replaceAll(RegExp(r'^[^a-z0-9]+|[^a-z0-9]+$'), '');
+  final cached = _tableIdentifierCache[input];
+  if (cached != null) return cached;
 
-  final tablePrefixRegex = RegExp(r'^(table|tab|tbl|t)[\s\-_]*(\d+)$');
-  final match = tablePrefixRegex.firstMatch(s);
+  var s = input.trim().toLowerCase();
+  s = s.replaceAll(_tableEdgeTrimRegex, '');
+
+  final match = _tablePrefixNumberRegex.firstMatch(s);
+  final String normalized;
   if (match != null) {
     final num = int.tryParse(match.group(2)!);
-    if (num != null) return 'table_$num';
+    normalized = num != null ? 'table_$num' : s;
+  } else {
+    final pureNum = int.tryParse(s);
+    normalized = pureNum != null ? 'table_$pureNum' : s.replaceAll(_tableMultiSpaceRegex, ' ');
   }
 
-  final pureNum = int.tryParse(s);
-  if (pureNum != null) {
-    return 'table_$pureNum';
+  if (_tableIdentifierCache.length >= 256) {
+    _tableIdentifierCache.clear();
   }
-
-  return s.replaceAll(RegExp(r'\s+'), ' ');
+  _tableIdentifierCache[input] = normalized;
+  return normalized;
 }
 
 /// Helper function to match table names across formats (e.g. 'T-1', 'T1', '1', 'Table 1')

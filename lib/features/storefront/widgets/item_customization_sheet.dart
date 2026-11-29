@@ -73,36 +73,70 @@ class _ItemCustomizationSheetState extends State<ItemCustomizationSheet> {
   }
 
   void _initAddons() {
+    _syncAddonsForSelectedSize(preserveSelection: false);
+  }
+
+  void _syncAddonsForSelectedSize({bool preserveSelection = true}) {
+    final selectedNames = preserveSelection
+        ? _addons.where((a) => a.isSelected).map((a) => a.name.toLowerCase()).toSet()
+        : <String>{};
+
+    final String? variantName = _selectedSize?.id ?? _selectedSize?.name;
+    final List<ProductAddon> configured = widget.item
+        .addonsForVariant(variantName)
+        .where((a) => a.isAvailable && a.name.trim().isNotEmpty)
+        .toList();
+
+    if (configured.isNotEmpty) {
+      _addons = configured
+          .map(
+            (a) => StorefrontAddonItem(
+              id: 'addon_${a.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}',
+              name: a.name,
+              price: a.price,
+              imageUrl: a.imageUrl,
+              isSelected: selectedNames.contains(a.name.toLowerCase()),
+            ),
+          )
+          .toList();
+      return;
+    }
+
     _addons = [
       StorefrontAddonItem(
         id: 'add_cheese',
         name: 'Extra Cheese',
         price: 40.0,
         imageUrl: 'https://images.unsplash.com/photo-1552767059-ce182ead8c1b?auto=format&fit=crop&w=200&q=80',
+        isSelected: selectedNames.contains('extra cheese'),
       ),
       StorefrontAddonItem(
         id: 'add_paneer',
         name: 'Extra Paneer',
         price: 50.0,
         imageUrl: 'https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=200&q=80',
+        isSelected: selectedNames.contains('extra paneer'),
       ),
       StorefrontAddonItem(
         id: 'add_jalapeno',
         name: 'Jalapeños',
         price: 30.0,
         imageUrl: 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=200&q=80',
+        isSelected: selectedNames.contains('jalapeños'),
       ),
       StorefrontAddonItem(
         id: 'add_olives',
         name: 'Black Olives',
         price: 35.0,
         imageUrl: 'https://images.unsplash.com/photo-1563861826100-9cb868fdbe1c?auto=format&fit=crop&w=200&q=80',
+        isSelected: selectedNames.contains('black olives'),
       ),
       StorefrontAddonItem(
         id: 'add_mushroom',
         name: 'Fresh Mushrooms',
         price: 45.0,
         imageUrl: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=200&q=80',
+        isSelected: selectedNames.contains('fresh mushrooms'),
       ),
     ];
   }
@@ -350,6 +384,7 @@ class _ItemCustomizationSheetState extends State<ItemCustomizationSheet> {
                               onTap: () {
                                 setState(() {
                                   _selectedSize = sizeOpt;
+                                  _syncAddonsForSelectedSize();
                                 });
                               },
                               child: AnimatedContainer(
@@ -453,13 +488,17 @@ class _ItemCustomizationSheetState extends State<ItemCustomizationSheet> {
                                     width: 36,
                                     height: 36,
                                     color: const Color(0xFFE2E8F0),
-                                    child: Image.network(
-                                      addon.imageUrl,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (context, error, stackTrace) => const Center(
-                                        child: Text('🧀', style: TextStyle(fontSize: 16)),
-                                      ),
-                                    ),
+                                    child: addon.imageUrl.trim().isNotEmpty
+                                        ? Image.network(
+                                            addon.imageUrl,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (context, error, stackTrace) => const Center(
+                                              child: Text('➕', style: TextStyle(fontSize: 14)),
+                                            ),
+                                          )
+                                        : const Center(
+                                            child: Text('➕', style: TextStyle(fontSize: 14)),
+                                          ),
                                   ),
                                 ),
                                 const SizedBox(width: 6),

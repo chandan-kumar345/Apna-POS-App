@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/security/secure_storage_service.dart';
 import '../../../core/services/sound_service.dart';
+import '../../../core/services/socket_service.dart';
 import '../../../core/services/local_notification_service.dart';
 import '../models/notification_model.dart';
 
@@ -34,6 +35,8 @@ class NotificationService extends ChangeNotifier {
   String _activeFilter = 'All';
 
   Timer? _pollingTimer;
+  bool _isFetchingUnread = false;
+  int _pollTickCount = 0;
   final Set<String> _alertedNotificationIds = {};
 
   List<NotificationItem> get notifications => List.unmodifiable(_notifications);
@@ -81,10 +84,14 @@ class NotificationService extends ChangeNotifier {
 
   void _startPolling() {
     _pollingTimer?.cancel();
-    // Poll unread count and new notifications every 25 seconds
-    _pollingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+    // Poll unread count every 45s (real-time notifications arrive via Socket.IO);
+    // refresh the list silently only when socket isn't connected or every 3rd tick.
+    _pollingTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      _pollTickCount++;
       fetchUnreadCount();
-      fetchNotifications(refresh: false, silent: true);
+      if (!SocketService().isConnected || _pollTickCount % 3 == 0) {
+        fetchNotifications(refresh: false, silent: true);
+      }
     });
   }
 
@@ -151,6 +158,9 @@ class NotificationService extends ChangeNotifier {
         final existingIds = _notifications.map((n) => n.id).toSet();
         for (final newItem in items) {
           if (!existingIds.contains(newItem.id) && !_alertedNotificationIds.contains(newItem.id) && !newItem.isRead) {
+            if (_alertedNotificationIds.length >= 200) {
+              _alertedNotificationIds.clear();
+            }
             _alertedNotificationIds.add(newItem.id);
             // NEVER trigger daily sales summary on login or polling
             if (newItem.type == NotificationType.dailySalesSummary) {
@@ -273,6 +283,8 @@ class NotificationService extends ChangeNotifier {
 
   /// Fetch live unread count from API
   Future<void> fetchUnreadCount() async {
+    if (_isFetchingUnread) return;
+    _isFetchingUnread = true;
     try {
       final token = await _storage.getAccessToken();
       if (token == null || token.isEmpty) return;
@@ -285,7 +297,10 @@ class NotificationService extends ChangeNotifier {
         notifyListeners();
         _persistNotificationsToCache();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isFetchingUnread = false;
+    }
   }
 
   /// Mark single notification as read (Optimistic UI + API Sync)

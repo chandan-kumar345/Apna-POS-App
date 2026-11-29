@@ -72,6 +72,8 @@ class EmailService {
   _resolveLogoAttachment() {
     const candidatePaths = [
       path.resolve(__dirname, '../../public/apna_pos_logo.png'),
+      path.resolve(__dirname, '../../../assets/images/apna_pos_new_logo.png'),
+      path.resolve(__dirname, '../../../assets/images/apna_pos_brand_logo.png'),
       path.resolve(__dirname, '../../../assets/images/logo.png'),
       path.resolve(__dirname, '../../../assets/images/logoq.png'),
     ];
@@ -211,8 +213,8 @@ class EmailService {
             <td bgcolor="#091D42" style="background: linear-gradient(135deg, #06132E 0%, #0D2D6B 55%, #1D4ED8 100%); padding: 28px 24px 24px 24px; text-align: center;">
               <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0" style="margin: 0 auto 14px auto;">
                 <tr>
-                  <td align="center" bgcolor="#FFFFFF" style="background-color: #FFFFFF; border-radius: 16px; padding: 10px 18px; border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.20);">
-                    <img src="${logoSrc}" alt="Apna POS" width="150" style="display: block; width: 150px; max-width: 100%; height: auto; border: 0;" />
+                  <td align="center" bgcolor="#FFFFFF" style="background-color: #FFFFFF; border-radius: 18px; padding: 12px 20px; border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.20);">
+                    <img src="${logoSrc}" alt="Apna POS" width="124" style="display: block; width: 124px; max-width: 100%; height: auto; border: 0;" />
                   </td>
                 </tr>
               </table>
@@ -428,6 +430,10 @@ class EmailService {
     });
 
     const subject = `🚀 [Apna POS Lead] ${lead.restaurantName} is interested in ${lead.selectedPlan}`;
+    const logoAttachment = this._resolveLogoAttachment();
+    const logoSrc = logoAttachment
+      ? 'cid:apna_pos_logo'
+      : 'https://img.icons8.com/fluency/96/point-of-sale.png';
 
     const htmlContent = `
 <!DOCTYPE html>
@@ -438,6 +444,7 @@ class EmailService {
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #F1F5F9; margin: 0; padding: 24px; color: #1E293B; }
     .card { max-width: 620px; margin: 0 auto; background: #FFFFFF; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); border: 1px solid #E2E8F0; }
     .header { background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 50%, #0369A1 100%); padding: 32px 28px; text-align: center; color: #FFFFFF; }
+    .header-logo { display: inline-block; background: #FFFFFF; border-radius: 16px; padding: 10px 18px; margin-bottom: 14px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2); }
     .header h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.5px; }
     .header p { margin: 8px 0 0; font-size: 14px; opacity: 0.9; }
     .badge { display: inline-block; background: #22C55E; color: #FFFFFF; padding: 4px 12px; border-radius: 9999px; font-size: 12px; font-weight: 700; text-transform: uppercase; margin-top: 12px; }
@@ -457,6 +464,9 @@ class EmailService {
 <body>
   <div class="card">
     <div class="header">
+      <div class="header-logo">
+        <img src="${logoSrc}" alt="Apna POS" width="112" style="display: block; width: 112px; max-width: 100%; height: auto; border: 0;" />
+      </div>
       <h1>🚀 New Subscription Inquiry!</h1>
       <p>A restaurant owner just clicked <strong>"I'm Interested"</strong> on Apna POS</p>
       <div class="badge">Hot Lead • Respond Quickly</div>
@@ -535,6 +545,7 @@ class EmailService {
       to: recipientEmail,
       subject,
       html: htmlContent,
+      attachments: logoAttachment ? [logoAttachment] : [],
     });
 
     if (result.sent) {

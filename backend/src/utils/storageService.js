@@ -16,6 +16,7 @@ class StorageService {
       this.client = new S3Client({
         region: 'auto',
         endpoint: `https://${this.accountId}.r2.cloudflarestorage.com`,
+        maxAttempts: 2,
         credentials: {
           accessKeyId: this.accessKeyId,
           secretAccessKey: this.secretAccessKey,
@@ -51,15 +52,21 @@ class StorageService {
 
     if (this.isConfigured) {
       const extLower = ext.toLowerCase();
+      const mimeByExt = {
+        '.png': 'image/png',
+        '.webp': 'image/webp',
+        '.gif': 'image/gif',
+        '.bmp': 'image/bmp',
+        '.avif': 'image/avif',
+        '.heic': 'image/heic',
+        '.heif': 'image/heif',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+        '.mov': 'video/quicktime',
+      };
       let resolvedMime = mimeType;
-      if (!resolvedMime) {
-        if (extLower === '.png') resolvedMime = 'image/png';
-        else if (extLower === '.webp') resolvedMime = 'image/webp';
-        else if (extLower === '.gif') resolvedMime = 'image/gif';
-        else if (extLower === '.mp4') resolvedMime = 'video/mp4';
-        else if (extLower === '.webm') resolvedMime = 'video/webm';
-        else if (extLower === '.mov') resolvedMime = 'video/quicktime';
-        else resolvedMime = 'image/jpeg';
+      if (!resolvedMime || resolvedMime === 'application/octet-stream') {
+        resolvedMime = mimeByExt[extLower] || 'image/jpeg';
       }
       const command = new PutObjectCommand({
         Bucket: this.bucketName,

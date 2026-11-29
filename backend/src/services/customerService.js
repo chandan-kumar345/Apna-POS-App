@@ -90,59 +90,9 @@ class CustomerService {
     }
 
     // Check if customer has provided all 5 details: name, phone, gender, birthday, anniversary
-    const hasAllBonusDetails = Boolean(
-      customer.name &&
-      customer.phone &&
-      customer.gender &&
-      customer.birthday &&
-      customer.anniversary
-    );
-
-    let bonusAwarded = false;
-    let awardedAmount = 0;
-
-    if (hasAllBonusDetails && !customer.bonusPointsAwarded) {
-      try {
-        const loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
-        const isBonusEnabled = loyaltyDoc?.visitConfig?.bonusPointsEnabled !== false;
-        const bonusAmount = loyaltyDoc?.visitConfig?.bonusPointsAmount || 100;
-
-        if (isBonusEnabled && bonusAmount > 0) {
-          await CustomerLoyalty.findOneAndUpdate(
-            { businessId, customerPhone: phone },
-            {
-              $inc: { pointsBalance: bonusAmount, totalPointsEarned: bonusAmount },
-              $set: {
-                customerName: customer.name,
-                customerId: customer._id,
-                bonusPointsAwarded: true,
-                bonusAwardedAt: new Date(),
-              },
-              $setOnInsert: { businessId, customerPhone: phone },
-            },
-            { upsert: true, new: true }
-          );
-
-          customer.bonusPointsAwarded = true;
-          bonusAwarded = true;
-          awardedAmount = bonusAmount;
-        }
-      } catch (err) {
-        console.error('[CustomerService] Error awarding profile bonus points:', err);
-      }
-    }
-
     await customer.save();
 
-    const result = customer.toJSON();
-    if (bonusAwarded) {
-      result.bonusAwarded = {
-        amount: awardedAmount,
-        message: `🎉 ${awardedAmount} bonus points awarded for complete profile!`,
-      };
-    }
-
-    return result;
+    return customer.toJSON();
   }
 
   async getCustomerByPhone(businessId, phone) {

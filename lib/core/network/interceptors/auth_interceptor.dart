@@ -56,11 +56,12 @@ class AuthInterceptor extends Interceptor {
     }
 
     final businessId = await _storageService.getBusinessId();
-    if (businessId != null &&
-        businessId.trim().isNotEmpty &&
-        businessId.trim() != 'rest_001' &&
-        !businessId.trim().startsWith('rest_')) {
-      options.headers['X-Business-ID'] = businessId.trim();
+    final cleanBusinessId = businessId?.trim() ?? '';
+    if (cleanBusinessId.isNotEmpty &&
+        cleanBusinessId != 'rest_001' &&
+        !cleanBusinessId.startsWith('rest_') &&
+        !cleanBusinessId.startsWith('BUS-')) {
+      options.headers['X-Business-ID'] = cleanBusinessId;
     }
 
     options.headers['X-Request-Timestamp'] = DateTime.now()
@@ -102,6 +103,9 @@ class AuthInterceptor extends Interceptor {
     if (accessToken == null || accessToken.isEmpty) return handler.next(err);
     err.requestOptions.extra[_retriedKey] = true;
     err.requestOptions.headers['Authorization'] = 'Bearer $accessToken';
+    if (err.requestOptions.data is FormData) {
+      err.requestOptions.data = (err.requestOptions.data as FormData).clone();
+    }
     try {
       return handler.resolve(await _dio.fetch(err.requestOptions));
     } on DioException catch (retryError) {

@@ -26,7 +26,7 @@ class MetaPartnerService {
     if (!token) throw new ApiError(409, 'Connect this business to WhatsApp first.');
     try {
       const url = new URL(`https://graph.facebook.com/${graphVersion()}/${path}`);
-      const secret = process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET;
+      const secret = signupConfig.appSecret;
       if (secret) url.searchParams.set('appsecret_proof', crypto.createHmac('sha256', secret).update(token).digest('hex'));
       const response = await fetch(url.toString(), {
         method, signal: AbortSignal.timeout(10000),
@@ -95,6 +95,9 @@ class MetaPartnerService {
     const primary = this._channels(business).find(c => c.phoneNumberId === wa.phoneNumberId);
     const configured = !!(wa.accessToken && wa.phoneNumberId && wabaId);
     const ready = !!(configured && primary?.pinRegistered && primary?.webhookSubscribed && primary?.isActive && wa.enabled);
+    const missingSignupConfig = [];
+    if (!signupConfig.appSecret) missingSignupConfig.push('META_APP_SECRET');
+    if (!signupConfig.publicBaseUrl) missingSignupConfig.push('META_PUBLIC_BASE_URL');
     const result = {
       isPartnerManaged: !!settings.isPartnerManaged, partnerAdminEmail: '',
       partnerStatus: ready ? 'ACTIVE' : configured ? 'SETUP_REQUIRED' : 'NOT_CONFIGURED',
@@ -106,7 +109,8 @@ class MetaPartnerService {
       email: settings.email || '', website: settings.website || '', connectedAt: settings.connectedAt || null,
       metaPartnerVerified: false, canSend: false, pinRegistered: !!primary?.pinRegistered,
       webhookSubscribed: !!primary?.webhookSubscribed,
-      signupAvailable: !!(process.env.META_APP_SECRET && signupConfig.publicBaseUrl),
+      signupAvailable: missingSignupConfig.length === 0,
+      missingSignupConfig,
     };
     if (configured) {
       try {
@@ -321,7 +325,9 @@ class MetaPartnerService {
   }
   async startEmbeddedSignup(businessId, { userId }) {
     await this._business(businessId);
-    if (!process.env.META_APP_SECRET || !signupConfig.publicBaseUrl) throw new ApiError(503, 'Facebook login is not configured. Set META_APP_SECRET and the public HTTPS backend URL on the server.');
+    if (!signupConfig.appSecret || !signupConfig.publicBaseUrl) {
+      throw new ApiError(503, 'Facebook login is not configured. Set META_APP_SECRET and the public HTTPS backend URL on the server.');
+    }
     const base = new URL(signupConfig.publicBaseUrl);
     if (base.protocol !== 'https:' && process.env.NODE_ENV !== 'test') throw new ApiError(503, 'Meta signup requires a public HTTPS backend URL.');
     const sessionToken = crypto.randomBytes(32).toString('hex');
@@ -348,7 +354,7 @@ class MetaPartnerService {
 
   async exchangeEmbeddedSignupOAuth(businessId, { code, wabaId, phoneNumberId }) {
     if (!code || !wabaId || !phoneNumberId) throw new ApiError(400, 'Meta code and selected account IDs are required.');
-    const appId = signupConfig.appId, secret = process.env.META_APP_SECRET;
+    const appId = signupConfig.appId, secret = signupConfig.appSecret;
     if (!appId || !secret) throw new ApiError(503, 'Meta app credentials are not configured on the server.');
     const params = new URLSearchParams({ client_id: appId, client_secret: secret, code });
     let data;

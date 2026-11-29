@@ -117,7 +117,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
       return [
         {
           'title': 'Automated Rewards',
-          'subtitle': 'Cashback, Points & Visit Rewards',
+          'subtitle': 'Cashback & Instant Rewards',
           'icon': Icons.card_giftcard_rounded,
           'bgColor': const Color(0xFFDCFCE7),
           'iconColor': const Color(0xFF16A34A),
@@ -213,7 +213,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
     return [
       {
         'title': 'Automated Rewards',
-        'subtitle': 'Cashback, Points & Visit Rewards',
+        'subtitle': 'Cashback & Instant Rewards',
         'icon': Icons.card_giftcard_rounded,
         'bgColor': const Color(0xFFDCFCE7),
         'iconColor': const Color(0xFF16A34A),

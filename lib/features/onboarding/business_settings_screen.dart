@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../core/database/database_service.dart';
 import '../dashboard/main_layout.dart';
 import '../../core/services/onboarding_service.dart';
+import 'widgets/business_setup_completed_dialog.dart';
 
 class BusinessSettingsScreen extends StatefulWidget {
   final bool isFromOnboarding;
@@ -313,7 +313,10 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
         if (!mounted) return;
         setState(() => _isLoading = false);
 
-        await _showOnboardingSuccessDialog(activeBizId);
+        await _showOnboardingSuccessDialog(
+          activeBizId,
+          completeData: completeData,
+        );
       } else {
         if (!mounted) return;
         setState(() => _isLoading = false);
@@ -351,398 +354,87 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
     }
   }
 
-  Future<void> _showOnboardingSuccessDialog(String businessId) async {
+  String _resolveCompletedBusinessName(Map<String, dynamic>? completeData) {
+    final business = completeData?['business'];
+    if (business is Map) {
+      final profile = business['profile'];
+      if (profile is Map) {
+        final companyName = profile['companyName']?.toString().trim() ?? '';
+        if (companyName.isNotEmpty) return companyName;
+        final profileName = profile['name']?.toString().trim() ?? '';
+        if (profileName.isNotEmpty) return profileName;
+      }
+      final topName = business['name']?.toString().trim() ?? '';
+      if (topName.isNotEmpty) return topName;
+    }
+
+    final user = completeData?['user'];
+    if (user is Map) {
+      final userCompany = user['companyName']?.toString().trim() ?? '';
+      if (userCompany.isNotEmpty) return userCompany;
+    }
+
+    final restaurantName = db.restaurant?.name.trim() ?? '';
+    if (restaurantName.isNotEmpty) return restaurantName;
+
+    final currentUserCompany = db.currentUser?.companyName?.trim() ?? '';
+    if (currentUserCompany.isNotEmpty) return currentUserCompany;
+
+    return 'Your Business';
+  }
+
+  bool _resolveOnboardingActiveStatus(
+    Map<String, dynamic>? completeData,
+    String businessId,
+  ) {
+    if (completeData != null && completeData.containsKey('onboardingCompleted')) {
+      return completeData['onboardingCompleted'] == true;
+    }
+    return (db.restaurant?.isOnboarded ?? false) || businessId.trim().isNotEmpty;
+  }
+
+  Future<void> _showOnboardingSuccessDialog(
+    String businessId, {
+    Map<String, dynamic>? completeData,
+  }) async {
+    final businessName = _resolveCompletedBusinessName(completeData);
+    final isActive = _resolveOnboardingActiveStatus(completeData, businessId);
+    final gstText = _gstPercentage % 1 == 0
+        ? _gstPercentage.toInt().toString()
+        : _gstPercentage.toString();
+    final billingSummary = _billingType == 'GST' ? 'GST $gstText%' : 'Non-GST';
+    final upiText = _upiIdController.text.trim();
+
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
+      barrierColor: const Color(0xFF04132C).withValues(alpha: 0.72),
       builder: (BuildContext dialogContext) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 500),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(28),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x3D021B54),
-                  blurRadius: 36,
-                  offset: Offset(0, 16),
-                ),
-              ],
+        void launchMainLayout({int? tabIndex}) {
+          Navigator.of(dialogContext).pop();
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(
+              builder: (_) => MainLayout(initialTabIndex: tabIndex),
             ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(26),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Celebration Badge Icon
-                  Container(
-                    width: 68,
-                    height: 68,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF10B981), Color(0xFF059669)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.35),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.check_circle_rounded,
-                      color: Colors.white,
-                      size: 38,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
+            (route) => false,
+          );
+        }
 
-                  // Header Title
-                  const Text(
-                    '🎉 Business Setup Complete!',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF0F172A),
-                      letterSpacing: -0.4,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    'Your restaurant terminal is configured and production-ready.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey.shade600,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 20),
-
-                  // BUSINESS ID KEY HERO CARD
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF021B54), Color(0xFF0B2B6B)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: const Color(0xFF38BDF8).withValues(alpha: 0.3),
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF021B54).withValues(alpha: 0.2),
-                          blurRadius: 16,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF38BDF8).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(
-                                Icons.key_rounded,
-                                color: Color(0xFF38BDF8),
-                                size: 15,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            const Expanded(
-                              child: Text(
-                                'YOUR BUSINESS ID KEY',
-                                style: TextStyle(
-                                  color: Color(0xFF94A3B8),
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.0,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4)),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  CircleAvatar(
-                                    radius: 3,
-                                    backgroundColor: Color(0xFF10B981),
-                                  ),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'ACTIVE',
-                                    style: TextStyle(
-                                      color: Color(0xFF10B981),
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: 0.6,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        // The Key Value Row + Copy Button
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF010E2E),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: const Color(0xFF38BDF8).withValues(alpha: 0.25),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: SelectableText(
-                                  businessId,
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    color: Color(0xFF38BDF8),
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.8,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              InkWell(
-                                onTap: () {
-                                  Clipboard.setData(ClipboardData(text: businessId));
-                                  HapticFeedback.lightImpact();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      backgroundColor: const Color(0xFF0F172A),
-                                      behavior: SnackBarBehavior.floating,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                      content: Row(
-                                        children: [
-                                          const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF10B981), size: 18),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Text(
-                                              'Business ID copied: $businessId',
-                                              style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      duration: const Duration(seconds: 2),
-                                    ),
-                                  );
-                                },
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF38BDF8).withValues(alpha: 0.18),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: const Color(0xFF38BDF8).withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.copy_rounded, color: Color(0xFF38BDF8), size: 13),
-                                      SizedBox(width: 4),
-                                      Text(
-                                        'Copy',
-                                        style: TextStyle(
-                                          color: Color(0xFF38BDF8),
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.info_outline_rounded, color: Colors.white.withValues(alpha: 0.5), size: 12),
-                            const SizedBox(width: 5),
-                            Expanded(
-                              child: Text(
-                                'Use this key to connect Waiter tablets, Kitchen Display (KDS), and additional billing terminals.',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.7),
-                                  fontSize: 10.5,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Outlet Configuration Summary
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'OUTLET SUMMARY',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.grey.shade600,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        _buildSummaryRow(
-                          icon: Icons.storefront_rounded,
-                          label: 'Outlet Name',
-                          value: db.restaurant?.name.isNotEmpty == true ? db.restaurant!.name : 'Apna POS Outlet',
-                        ),
-                        const SizedBox(height: 5),
-                        _buildSummaryRow(
-                          icon: Icons.table_restaurant_rounded,
-                          label: 'Dining Tables',
-                          value: _selectedServices.contains('Dine In') ? '$_tableCount Tables configured' : 'Dine-In Disabled',
-                        ),
-                        const SizedBox(height: 5),
-                        _buildSummaryRow(
-                          icon: Icons.receipt_long_rounded,
-                          label: 'Tax / GST',
-                          value: _billingType == 'GST' ? 'GST $_gstPercentage%' : 'Non-GST Mode',
-                        ),
-                        if (_upiIdController.text.trim().isNotEmpty) ...[
-                          const SizedBox(height: 5),
-                          _buildSummaryRow(
-                            icon: Icons.qr_code_2_rounded,
-                            label: 'UPI Merchant ID',
-                            value: _upiIdController.text.trim(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Launch Apna POS Terminal Action Button
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(dialogContext).pop();
-                        Navigator.pushAndRemoveUntil(
-                          context,
-                          MaterialPageRoute(builder: (_) => const MainLayout()),
-                          (route) => false,
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF021B54),
-                        foregroundColor: Colors.white,
-                        elevation: 3,
-                        shadowColor: const Color(0xFF021B54).withValues(alpha: 0.4),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Launch Apna POS Terminal',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          SizedBox(width: 8),
-                          Icon(Icons.arrow_forward_rounded, size: 18),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        return BusinessSetupCompletedDialog(
+          businessId: businessId,
+          businessName: businessName,
+          isActive: isActive,
+          companyLogoPath: db.companyLogoPath,
+          services: _selectedServices.toList(),
+          tableCount: _tableCount,
+          billingSummary: billingSummary,
+          upiId: upiText.isNotEmpty ? upiText : null,
+          menuItemCount: db.menuItems.length,
+          onNavigateToTab: (tabIndex) => launchMainLayout(tabIndex: tabIndex),
+          onLaunchPos: () => launchMainLayout(),
         );
       },
-    );
-  }
-
-  Widget _buildSummaryRow({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Row(
-      children: [
-        Icon(icon, size: 13, color: const Color(0xFF021B54)),
-        const SizedBox(width: 6),
-        Text(
-          '$label: ',
-          style: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF64748B),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF0F172A),
-            ),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
     );
   }
 

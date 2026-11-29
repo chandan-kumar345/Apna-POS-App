@@ -67,7 +67,9 @@ class NavItemDef {
 }
 
 class MainLayout extends StatefulWidget {
-  const MainLayout({super.key});
+  final int? initialTabIndex;
+
+  const MainLayout({super.key, this.initialTabIndex});
 
   static void openSidebar(BuildContext context) {
     final state = context.findAncestorStateOfType<_MainLayoutState>();
@@ -298,6 +300,11 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
   }
 
   void _initInitialAccessibleTab() {
+    if (widget.initialTabIndex != null && _canAccessTab(widget.initialTabIndex!)) {
+      _selectedIndex = widget.initialTabIndex!;
+      return;
+    }
+
     final user = db.currentUser;
     final visibleNavItems = _getAvailableNavItems();
 
@@ -2907,6 +2914,9 @@ class SmoothBrandLogoWidget extends StatelessWidget {
           if (bytes == null) {
             final clean = path.contains(',') ? path.split(',').last : path;
             bytes = base64Decode(clean.replaceAll('\n', '').replaceAll('\r', '').trim());
+            if (_base64Cache.length >= 20) {
+              _base64Cache.remove(_base64Cache.keys.first);
+            }
             _base64Cache[path] = bytes;
           }
           return Image.memory(

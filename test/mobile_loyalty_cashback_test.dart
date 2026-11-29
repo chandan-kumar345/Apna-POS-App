@@ -199,10 +199,10 @@ void main() {
       expect(find.text('3 Message'), findsOneWidget);
       expect(find.text('4 Review'), findsOneWidget);
 
-      // Program types
+      // Program types (Points option removed; only Cashback/Discount/Rewards)
       expect(find.text('Program type'), findsOneWidget);
       expect(find.text('Cashback'), findsOneWidget);
-      expect(find.text('Points'), findsOneWidget);
+      expect(find.text('Points'), findsNothing);
       expect(find.text('Discount'), findsOneWidget);
       expect(find.text('Rewards'), findsOneWidget);
 

@@ -69,6 +69,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
   bool _isSendingOtp = false;
   bool _isVerifyingOtp = false;
   String? _otpError;
+  String? _otpDispatchError;
   int _resendCountdown = 60;
   Timer? _countdownTimer;
 
@@ -307,9 +308,20 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
     );
   }
 
+  String _extractReadableError(Object error) {
+    final cleaned = error
+        .toString()
+        .replaceFirst(RegExp(r'^(ApiException|Exception):\s*'), '')
+        .trim();
+    return cleaned.isNotEmpty
+        ? cleaned
+        : 'Failed to deliver OTP to customer WhatsApp number.';
+  }
+
   Future<void> _handleApplyCashback() async {
     final available = _customerLoyalty?.cashbackBalance ?? 0.0;
     if (_redeemAmount <= 0) {
+      setState(() => _otpDispatchError = 'Please select an amount greater than ₹0 to redeem.');
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please select an amount greater than ₹0 to redeem'),
@@ -320,9 +332,11 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
       return;
     }
     if (_redeemAmount > available) {
+      final msg = 'Amount exceeds available cashback (₹${available.toInt()}).';
+      setState(() => _otpDispatchError = msg);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Amount exceeds available cashback (₹${available.toInt()})'),
+          content: Text(msg),
           backgroundColor: const Color(0xFFEF4444),
           behavior: SnackBarBehavior.floating,
         ),
@@ -334,6 +348,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
       _isSendingOtp = true;
       _customRedeemAmount = _redeemAmount;
       _otpError = null;
+      _otpDispatchError = null;
     });
 
     try {
@@ -344,6 +359,19 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
         amountToRedeem: _redeemAmount,
       );
 
+      if (res['whatsappDispatched'] == false || res['success'] == false) {
+        final dispatchErr = (res['whatsappError'] ??
+                res['message'] ??
+                'WhatsApp OTP delivery failed for ${widget.customerPhone}.')
+            .toString()
+            .trim();
+        throw Exception(
+          dispatchErr.isNotEmpty
+              ? dispatchErr
+              : 'WhatsApp OTP delivery failed for ${widget.customerPhone}.',
+        );
+      }
+
       final rawMsg = res['message']?.toString().trim() ?? '';
       final safeMsg = (rawMsg.isEmpty || rawMsg.contains('OTP generated:'))
           ? 'OTP sent to customer mobile/WhatsApp'
@@ -353,6 +381,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
         setState(() {
           _isSendingOtp = false;
           _isOtpStep = true;
+          _otpDispatchError = null;
         });
         _startCountdown();
 
@@ -369,14 +398,23 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
         );
       }
     } catch (e) {
+      final displayErr = _extractReadableError(e);
       if (mounted) {
         setState(() {
           _isSendingOtp = false;
+          _otpDispatchError = displayErr;
+          if (_isOtpStep) {
+            _otpError = displayErr;
+          }
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed to send OTP: $e', style: const TextStyle(color: Colors.white, fontSize: 12)),
-            backgroundColor: const Color(0xFFEF4444),
+            content: Text(
+              'OTP not delivered: $displayErr',
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: const Color(0xFFDC2626),
+            duration: const Duration(seconds: 6),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -535,12 +573,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
               const SizedBox(height: 12),
 
               if (_isLoading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 60),
-                  child: Center(
-                    child: CircularProgressIndicator(color: _primaryGreen, strokeWidth: 2.5),
-                  ),
-                )
+                _buildLoadingSkeleton()
               else if (_errorMessage != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 36),
@@ -577,6 +610,84 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildLoadingSkeleton() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Loyalty Redeem',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECFDF5),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _primaryGreen,
+                    ),
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    'Loading balance...',
+                    style: TextStyle(
+                      color: _primaryGreen,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Container(
+          height: 88,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFFD1FAE5).withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          height: 64,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          height: 150,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+        ),
+      ],
     );
   }
 
@@ -618,23 +729,43 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Text(
-                          'Loyalty Redeem',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF0F172A),
-                          ),
+                      children: [
+                        Row(
+                          children: [
+                            const Flexible(
+                              child: Text(
+                                'Loyalty Redeem',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF0F172A),
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (_isRefreshing) ...[
+                              const SizedBox(width: 6),
+                              const SizedBox(
+                                width: 11,
+                                height: 11,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                  color: _primaryGreen,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                        SizedBox(height: 1),
-                        Text(
+                        const SizedBox(height: 1),
+                        const Text(
                           'Get instant cashback on this bill',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                             color: Color(0xFF64748B),
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
@@ -1009,6 +1140,37 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
             ],
           ),
         ),
+
+        if (_otpDispatchError != null && _otpDispatchError!.trim().isNotEmpty) ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFCA5A5)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.error_outline_rounded, color: Color(0xFFDC2626), size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _otpDispatchError!,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFF991B1B),
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
 
         // 6. Bottom Action Button
         SizedBox(

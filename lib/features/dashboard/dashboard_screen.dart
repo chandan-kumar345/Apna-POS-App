@@ -1,6 +1,7 @@
+import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'dart:math' as math;
 import '../../core/database/database_service.dart';
 import '../../core/services/dashboard_service.dart';
 import '../../core/services/report_service.dart';
@@ -61,6 +62,9 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
   }
 
   bool _needsRefreshOnActive = false;
+  Timer? _dbRefreshDebounce;
+  bool _isLoadingOverview = false;
+  DateTime? _lastOverviewFetchAt;
 
   @override
   void didUpdateWidget(covariant GlassDashboardScreen oldWidget) {
@@ -72,11 +76,12 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
   }
 
   void refreshDashboard() {
-    _loadDashboardData(isManual: false);
+    _loadDashboardData(isManual: true);
   }
 
   @override
   void dispose() {
+    _dbRefreshDebounce?.cancel();
     _db.removeListener(_onDbChange);
     super.dispose();
   }
@@ -84,7 +89,12 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
   void _onDbChange() {
     if (!mounted) return;
     if (widget.isActive) {
-      _loadDashboardData(isManual: false);
+      _dbRefreshDebounce?.cancel();
+      _dbRefreshDebounce = Timer(const Duration(milliseconds: 600), () {
+        if (mounted && widget.isActive) {
+          _loadDashboardData(isManual: false);
+        }
+      });
     } else {
       // Do not waste main-thread cycles calculating heavy metrics while offstage
       _needsRefreshOnActive = true;
@@ -141,6 +151,14 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
 
   Future<void> _loadDashboardData({bool isManual = false}) async {
     if (!mounted) return;
+    if (_isLoadingOverview && !isManual) return;
+    if (!isManual &&
+        _lastOverviewFetchAt != null &&
+        DateTime.now().difference(_lastOverviewFetchAt!) < const Duration(seconds: 15)) {
+      return;
+    }
+
+    _isLoadingOverview = true;
     if (isManual) {
       setState(() {
         _isManualRefreshing = true;
@@ -178,6 +196,7 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
         startDate: sDate,
         endDate: eDate,
       );
+      _lastOverviewFetchAt = DateTime.now();
 
       if (mounted) {
         setState(() {
@@ -210,6 +229,8 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
           _errorMessage = null;
         });
       }
+    } finally {
+      _isLoadingOverview = false;
     }
   }
 
@@ -2924,55 +2945,68 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
         totalTax += o.taxAmount;
       }
 
-      bool isSameCust(OrderModel o1, String targetPhone, String targetName) {
-        final p1 = (o1.customerPhone ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-        final p2 = targetPhone.replaceAll(RegExp(r'[^0-9]'), '');
-        if (p1.isNotEmpty && p2.isNotEmpty) {
-          final sub1 = p1.length >= 10 ? p1.substring(p1.length - 10) : p1;
-          final sub2 = p2.length >= 10 ? p2.substring(p2.length - 10) : p2;
-          return sub1 == sub2;
+      // Pre-index order visits and customer baselines in O(O + C) to avoid quadratic scans
+      final digitsOnly = RegExp(r'[^0-9]');
+      String normalizePhone10(String? raw) {
+        if (raw == null || raw.isEmpty) return '';
+        final clean = raw.replaceAll(digitsOnly, '');
+        return clean.length >= 10 ? clean.substring(clean.length - 10) : clean;
+      }
+
+      final Map<String, int> visitsByPhone = {};
+      final Map<String, int> visitsByName = {};
+      for (final ao in allOrders) {
+        if (ao.status == OrderStatus.cancelled) continue;
+        final p10 = normalizePhone10(ao.customerPhone);
+        if (p10.isNotEmpty) {
+          visitsByPhone[p10] = (visitsByPhone[p10] ?? 0) + 1;
         }
-        if (targetName.isNotEmpty && targetName != 'Customer' && targetName != 'Guest Customer') {
-          return (o1.customerName ?? '').trim().toLowerCase() == targetName.trim().toLowerCase();
+        final cName = (ao.customerName ?? '').trim().toLowerCase();
+        if (cName.isNotEmpty && cName != 'customer' && cName != 'guest customer') {
+          visitsByName[cName] = (visitsByName[cName] ?? 0) + 1;
         }
-        return false;
+      }
+
+      final dbCusts = DatabaseService().customers;
+      final Map<String, int> baselineByPhone = {};
+      final Map<String, int> baselineByName = {};
+      for (final c in dbCusts) {
+        final c10 = normalizePhone10(c.phone);
+        if (c10.isNotEmpty) {
+          baselineByPhone[c10] = math.max(baselineByPhone[c10] ?? 0, c.totalOrders);
+        }
+        final cName = c.name.trim().toLowerCase();
+        if (cName.isNotEmpty && cName != 'customer' && cName != 'guest customer') {
+          baselineByName[cName] = math.max(baselineByName[cName] ?? 0, c.totalOrders);
+        }
       }
 
       final Map<String, CustomerInsightItem> custMap = {};
-      final dbCusts = DatabaseService().customers;
 
       for (var o in settledOrders) {
         if (o.status == OrderStatus.cancelled) continue;
         final name = (o.customerName ?? '').trim();
         final phone = (o.customerPhone ?? '').trim();
-        final cleanPhone = phone.replaceAll(RegExp(r'[^0-9]'), '');
-        final p10 = cleanPhone.length >= 10 ? cleanPhone.substring(cleanPhone.length - 10) : cleanPhone;
-        final key = p10.isNotEmpty ? p10 : (name.isNotEmpty && name != 'Customer' ? name.toLowerCase() : '');
-        if (key.isEmpty) continue;
+        final p10 = normalizePhone10(phone);
+        final lowerName = name.toLowerCase();
+        final validName = lowerName.isNotEmpty && lowerName != 'customer' && lowerName != 'guest customer';
+        final key = p10.isNotEmpty ? p10 : (validName ? lowerName : '');
+        if (key.isEmpty || custMap.containsKey(key)) continue;
 
-        if (!custMap.containsKey(key)) {
-          final totalVisits = allOrders.where((ao) {
-            if (ao.status == OrderStatus.cancelled) return false;
-            return isSameCust(ao, phone, name);
-          }).length;
+        final int totalVisits = p10.isNotEmpty
+            ? (visitsByPhone[p10] ?? 0)
+            : (validName ? (visitsByName[lowerName] ?? 0) : 0);
+        final int baselineOrders = math.max(
+          p10.isNotEmpty ? (baselineByPhone[p10] ?? 0) : 0,
+          validName ? (baselineByName[lowerName] ?? 0) : 0,
+        );
+        final effVisits = math.max(totalVisits, baselineOrders);
 
-          int baselineOrders = 0;
-          for (final c in dbCusts) {
-            final cClean = c.phone.replaceAll(RegExp(r'[^0-9]'), '');
-            final c10 = cClean.length >= 10 ? cClean.substring(cClean.length - 10) : cClean;
-            if ((p10.isNotEmpty && c10 == p10) || (name.isNotEmpty && name != 'Customer' && c.name.trim().toLowerCase() == name.toLowerCase())) {
-              baselineOrders = math.max(baselineOrders, c.totalOrders);
-            }
-          }
-
-          final effVisits = math.max(totalVisits, baselineOrders);
-
-          custMap[key] = CustomerInsightItem(
-            name: name.isNotEmpty ? name : 'Customer',
-            phone: phone,
-            visitCount: effVisits > 0 ? effVisits : 1,
-          );
-        }
+        custMap[key] = CustomerInsightItem(
+          name: name.isNotEmpty ? name : 'Customer',
+          phone: phone,
+          visitCount: effVisits > 0 ? effVisits : 1,
+        );
       }
 
       final List<CustomerInsightItem> localNewCust = [];

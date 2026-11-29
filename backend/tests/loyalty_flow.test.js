@@ -1,19 +1,15 @@
 const request = require('supertest');
 const mongoose = require('mongoose');
 const app = require('../src/app');
-const User = require('../src/models/User');
-const Business = require('../src/models/Business');
-const LoyaltyProgram = require('../src/models/LoyaltyProgram');
 const CustomerLoyalty = require('../src/models/CustomerLoyalty');
 const LoyaltyTransaction = require('../src/models/LoyaltyTransaction');
-const Order = require('../src/models/Order');
 const loyaltyService = require('../src/services/loyaltyService');
+const grantBusinessAccess = require('./helpers/grantBusinessAccess');
 require('./setup');
 
-describe('End-to-End Loyalty Program & OTP Redemption Flow', () => {
+describe('End-to-End Cashback Loyalty Program & OTP Redemption Flow', () => {
   let authToken;
   let businessId;
-  let userId;
   const testPhone = '9876543210';
   const testCustomerName = 'Rahul Sharma';
 
@@ -27,7 +23,7 @@ describe('End-to-End Loyalty Program & OTP Redemption Flow', () => {
     });
 
     authToken = regRes.body.data.accessToken;
-    userId = regRes.body.data.user.id;
+    await grantBusinessAccess(authToken);
 
     const meRes = await request(app)
       .get('/api/v1/auth/me')
@@ -35,78 +31,64 @@ describe('End-to-End Loyalty Program & OTP Redemption Flow', () => {
     businessId = meRes.body.data.business._id || meRes.body.data.business.id;
   });
 
-  test('1. Save & Fetch Visit Made Loyalty Configuration via REST API', async () => {
-    const configPayload = {
-      programName: 'THE ROYAL GARDENIA',
-      slogan: 'Get rewarded on every purchase',
-      orderType: 'Delivery, Take-Away, Dine-In',
-      bannerImageUrl: 'https://images.unsplash.com/photo-test',
-      logoUrl: 'https://images.unsplash.com/logo-test',
-      bgGradientStart: '#4A082F',
-      bgGradientEnd: '#8E1449',
-      rewardColorStart: '#4A082F',
-      rewardColorEnd: '#8E1449',
-      pointsName: 'Cookie',
-      pointsPerVisit: 10,
-      minimumPurchase: 100,
-      rewardStages: [
-        {
-          id: 'stage_1',
-          visitCount: 300,
-          rewardType: '₹ Discount',
-          rewardValue: 100,
-          minimumPurchase: 100,
-          freeItemName: 'Cheers ! Rs 100 off on your purchase.',
-        },
-        {
-          id: 'stage_2',
-          visitCount: 500,
-          rewardType: '₹ Discount',
-          rewardValue: 200,
-          minimumPurchase: 100,
-          freeItemName: 'Cheers ! Rs 200 off on your purchase.',
-        },
-        {
-          id: 'stage_3',
-          visitCount: 800,
-          rewardType: '₹ Discount',
-          rewardValue: 300,
-          minimumPurchase: 100,
-          freeItemName: 'Cheers ! Rs 300 off on your purchase.',
-        },
-      ],
-    };
-
-    const saveRes = await request(app)
-      .post('/api/v1/loyalty/config')
+  test('1. Create Cashback Program & Reject Points Program Creation via REST API', async () => {
+    const rejectPointsRes = await request(app)
+      .post('/api/v1/loyalty/programs')
       .set('Authorization', `Bearer ${authToken}`)
-      .send(configPayload);
+      .send({
+        id: 'prog_visit_made',
+        type: 'visit_made',
+        title: 'Visit Made',
+        isActive: true,
+      });
+    expect(rejectPointsRes.status).toBe(400);
 
-    expect(saveRes.status).toBe(200);
-    expect(saveRes.body.success).toBe(true);
-    expect(saveRes.body.data.programName).toBe('THE ROYAL GARDENIA');
-    expect(saveRes.body.data.rewardStages).toHaveLength(3);
+    const createRes = await request(app)
+      .post('/api/v1/loyalty/programs')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_royal',
+        type: 'cashback',
+        title: 'Royal Cashback',
+        description: 'Earn 10% cashback on every order',
+        cashbackType: 'percentage',
+        cashbackPercentage: 10,
+        minimumOrder: 100,
+        maximumCashback: 150,
+        isActive: true,
+        status: 'active',
+      });
 
-    // Fetch config
-    const getRes = await request(app)
-      .get('/api/v1/loyalty/config')
+    expect(createRes.status).toBe(200);
+    expect(createRes.body.success).toBe(true);
+
+    const listRes = await request(app)
+      .get('/api/v1/loyalty/programs')
       .set('Authorization', `Bearer ${authToken}`);
-
-    expect(getRes.status).toBe(200);
-    expect(getRes.body.data.programName).toBe('THE ROYAL GARDENIA');
-    expect(getRes.body.data.pointsName).toBe('Cookie');
-    expect(getRes.body.data.pointsPerVisit).toBe(10);
+    expect(listRes.status).toBe(200);
+    const prog = listRes.body.data.programs.find((p) => p.id === 'prog_cashback_royal');
+    expect(prog).toBeDefined();
+    expect(prog.type).toBe('cashback');
   });
 
-  test('2. Award Points on Completed Order with APNA POS Message', async () => {
-    // Activate visit made program
-    await loyaltyService.saveVisitConfig(businessId, {
-      programName: 'THE ROYAL GARDENIA',
-      status: 'active',
-      isActive: true,
-    });
+  test('2. Award Cashback Only on Completed Order (No Visit Points)', async () => {
+    await request(app)
+      .post('/api/v1/loyalty/programs')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_earn',
+        type: 'cashback',
+        title: '10% Cashback',
+        cashbackType: 'percentage',
+        cashbackPercentage: 10,
+        minimumOrder: 100,
+        maximumCashback: 100,
+        isActive: true,
+        status: 'active',
+      })
+      .expect(200);
 
-    const mockOrder = {
+    const earnResult = await loyaltyService.awardPointsForCompletedOrder(businessId, {
       _id: new mongoose.Types.ObjectId(),
       orderNumber: 'ORD-TEST-001',
       orderType: 'dineIn',
@@ -115,32 +97,30 @@ describe('End-to-End Loyalty Program & OTP Redemption Flow', () => {
       customerName: testCustomerName,
       customerPhone: testPhone,
       status: 'completed',
-    };
-
-    const earnResult = await loyaltyService.awardPointsForCompletedOrder(businessId, mockOrder);
+    });
 
     expect(earnResult.earned).toBe(true);
-    expect(earnResult.pointsAwarded).toBe(10);
-    expect(earnResult.newBalance).toBe(10);
+    expect(earnResult.pointsAwarded).toBe(0);
+    expect(earnResult.cashbackAwarded).toBe(45);
+    expect(earnResult.newCashbackBalance).toBe(45);
     expect(earnResult.totalVisits).toBe(1);
-    expect(earnResult.message).toContain('[APNA POS]');
+    expect(earnResult.message).toContain('cashback');
 
-    // Verify transaction recorded in ledger
     const tx = await LoyaltyTransaction.findOne({ businessId, customerPhone: testPhone, type: 'earn' });
     expect(tx).not.toBeNull();
-    expect(tx.messageHeader).toBe('APNA POS');
-    expect(tx.points).toBe(10);
+    expect(tx.discountAmount).toBe(45);
+    expect(tx.programId).toBe('prog_cashback_earn');
   });
 
-  test('3. Query Customer Loyalty Profile via REST API', async () => {
-    // Initialize profile and top up to 350 to unlock Stage 1 (300 Cookie)
+  test('3. Query Customer Cashback Profile via REST API', async () => {
     await CustomerLoyalty.create({
       businessId,
       customerPhone: testPhone,
       customerName: testCustomerName,
       pointsBalance: 350,
-      totalPointsEarned: 350,
-      totalVisits: 35,
+      cashbackBalance: 120,
+      totalCashbackEarned: 120,
+      totalVisits: 5,
     });
 
     const res = await request(app)
@@ -149,20 +129,19 @@ describe('End-to-End Loyalty Program & OTP Redemption Flow', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.pointsBalance).toBe(350);
-    expect(res.body.data.unlockedStages).toContain('stage_1');
-    expect(res.body.data.availableStages[0].isUnlocked).toBe(true);
-    expect(res.body.data.availableStages[1].isUnlocked).toBe(false); // 500 Cookie stage still locked
+    expect(res.body.data.cashbackBalance).toBe(120);
+    expect(res.body.data.pointsBalance).toBe(0);
+    expect(res.body.data.availableStages).toEqual([]);
   });
 
-  test('4. Generate & Send OTP for Unlocked Stage Redemption', async () => {
+  test('4. Generate & Verify OTP for Cashback Redemption', async () => {
     await CustomerLoyalty.create({
       businessId,
       customerPhone: testPhone,
       customerName: testCustomerName,
-      pointsBalance: 350,
-      totalPointsEarned: 350,
-      totalVisits: 35,
+      cashbackBalance: 200,
+      totalCashbackEarned: 200,
+      totalVisits: 4,
     });
 
     const otpRes = await request(app)
@@ -170,54 +149,43 @@ describe('End-to-End Loyalty Program & OTP Redemption Flow', () => {
       .set('Authorization', `Bearer ${authToken}`)
       .send({
         phone: testPhone,
-        stageId: 'stage_1',
+        stageId: 'cashback_custom',
+        amountToRedeem: 100,
       });
 
     expect(otpRes.status).toBe(200);
     expect(otpRes.body.success).toBe(true);
-    expect(otpRes.body.data.stageId).toBe('stage_1');
+    expect(otpRes.body.data.stageId).toBe('cashback_custom');
     expect(otpRes.body.data.discountValue).toBe(100);
-    expect(otpRes.body.data.pointsToRedeem).toBe(300);
+    expect(otpRes.body.data.redemptionType).toBe('cashback');
 
     const otpDebug = otpRes.body.data.otpDebug;
     expect(otpDebug).toBeDefined();
     expect(otpDebug).toHaveLength(4);
 
-    // Test Invalid OTP rejection
     const invalidVerifyRes = await request(app)
       .post('/api/v1/loyalty/verify-otp')
       .set('Authorization', `Bearer ${authToken}`)
-      .send({
-        phone: testPhone,
-        otp: '0000',
-      });
-
+      .send({ phone: testPhone, otp: '0000' });
     expect(invalidVerifyRes.status).toBe(400);
 
-    // Test Valid OTP verification
     const validVerifyRes = await request(app)
       .post('/api/v1/loyalty/verify-otp')
       .set('Authorization', `Bearer ${authToken}`)
-      .send({
-        phone: testPhone,
-        otp: otpDebug,
-      });
-
+      .send({ phone: testPhone, otp: otpDebug });
     expect(validVerifyRes.status).toBe(200);
-    expect(validVerifyRes.body.success).toBe(true);
     expect(validVerifyRes.body.data.verified).toBe(true);
     expect(validVerifyRes.body.data.discountAmount).toBe(100);
-    expect(validVerifyRes.body.data.pointsToRedeem).toBe(300);
   });
 
-  test('5. Settle Loyalty Redemption & Deduct Points', async () => {
+  test('5. Settle Cashback Redemption & Deduct Cashback Balance', async () => {
     await CustomerLoyalty.create({
       businessId,
       customerPhone: testPhone,
       customerName: testCustomerName,
-      pointsBalance: 350,
-      totalPointsEarned: 350,
-      totalVisits: 35,
+      cashbackBalance: 250,
+      totalCashbackEarned: 250,
+      totalVisits: 5,
     });
 
     const redeemRes = await request(app)
@@ -225,145 +193,104 @@ describe('End-to-End Loyalty Program & OTP Redemption Flow', () => {
       .set('Authorization', `Bearer ${authToken}`)
       .send({
         phone: testPhone,
-        stageId: 'stage_1',
+        stageId: 'cashback_custom',
         discountAmount: 100,
-        pointsToRedeem: 300,
         orderNumber: 'ORD-TEST-002',
       });
 
     expect(redeemRes.status).toBe(200);
     expect(redeemRes.body.success).toBe(true);
-    expect(redeemRes.body.data.pointsRedeemed).toBe(300);
-    expect(redeemRes.body.data.remainingBalance).toBe(50); // 350 - 300 = 50
+    expect(redeemRes.body.data.isCashback).toBe(true);
+    expect(redeemRes.body.data.remainingCashbackBalance).toBe(150);
 
-    // Verify CustomerLoyalty state in DB
     const custLoyalty = await CustomerLoyalty.findOne({ businessId, customerPhone: testPhone });
-    expect(custLoyalty.pointsBalance).toBe(50);
-    expect(custLoyalty.totalPointsRedeemed).toBe(300);
+    expect(custLoyalty.cashbackBalance).toBe(150);
+    expect(custLoyalty.totalCashbackRedeemed).toBe(100);
     expect(custLoyalty.activeOtp).toBeNull();
 
-    // Verify Loyalty Ledger Transaction
     const redeemTx = await LoyaltyTransaction.findOne({
       businessId,
       customerPhone: testPhone,
       type: 'redeem',
     });
     expect(redeemTx).not.toBeNull();
-    expect(redeemTx.points).toBe(-300);
-    expect(redeemTx.balanceAfter).toBe(50);
-    expect(redeemTx.messageHeader).toBe('APNA POS');
-    expect(redeemTx.message).toContain('₹100 discount applied');
+    expect(redeemTx.discountAmount).toBe(100);
+    expect(redeemTx.balanceAfter).toBe(150);
+    expect(redeemTx.message).toContain('₹100 cashback discount applied');
   });
 
-  test('6. Minimum Spend Condition, Point Earning Gap, and Max Cashback Limit Enforcement', async () => {
-    // Configure Points Conditions
+  test('6. Minimum Order & Max Cashback Cap Enforcement', async () => {
     await request(app)
-      .post('/api/v1/loyalty/config')
+      .post('/api/v1/loyalty/programs')
       .set('Authorization', `Bearer ${authToken}`)
       .send({
-        programName: 'THE ROYAL GARDENIA',
-        minSpendConditionEnabled: true,
-        minSpendCondition: 500,
-        pointEarningGapEnabled: true,
-        pointEarningGap: 24,
-        maxCashbackLimitEnabled: true,
-        maxCashbackLimit: 50,
-        pointsPerVisit: 100,
-      });
+        id: 'prog_cashback_caps',
+        type: 'cashback',
+        title: 'Capped 20% Cashback',
+        cashbackType: 'percentage',
+        cashbackPercentage: 20,
+        minimumOrder: 500,
+        maximumCashback: 50,
+        isActive: true,
+        status: 'active',
+      })
+      .expect(200);
 
-    // Case 1: Order total ₹300 is below min spend condition of ₹500
-    const failOrder = {
+    const failRes = await loyaltyService.awardPointsForCompletedOrder(businessId, {
       id: new mongoose.Types.ObjectId().toString(),
       orderNumber: 'ORD-LOW-01',
       customerPhone: '9123456780',
       totalAmount: 300,
       orderType: 'Dine-In',
-    };
-    const res1 = await loyaltyService.awardPointsForCompletedOrder(businessId, failOrder);
-    expect(res1.earned).toBe(false);
-    expect(res1.reason).toContain('below minimum spend condition');
+    });
+    expect(failRes.earned).toBe(false);
 
-    // Case 2: Order total ₹600 qualifies, points capped at max limit of 50 (instead of 100)
-    const successOrder = {
+    const capRes = await loyaltyService.awardPointsForCompletedOrder(businessId, {
       id: new mongoose.Types.ObjectId().toString(),
       orderNumber: 'ORD-HIGH-01',
       customerPhone: '9123456780',
       totalAmount: 600,
       orderType: 'Dine-In',
-    };
-    const res2 = await loyaltyService.awardPointsForCompletedOrder(businessId, successOrder);
-    expect(res2.earned).toBe(true);
-    expect(res2.pointsAwarded).toBe(50); // Capped at 50
-
-    // Case 3: Immediate next order triggers 24h point earning gap cooldown
-    const secondOrder = {
-      id: new mongoose.Types.ObjectId().toString(),
-      orderNumber: 'ORD-HIGH-02',
-      customerPhone: '9123456780',
-      totalAmount: 700,
-      orderType: 'Dine-In',
-    };
-    const res3 = await loyaltyService.awardPointsForCompletedOrder(businessId, secondOrder);
-    expect(res3.earned).toBe(false);
-    expect(res3.reason).toContain('Point earning gap active');
+    });
+    expect(capRes.earned).toBe(true);
+    expect(capRes.cashbackAwarded).toBe(50);
+    expect(capRes.pointsAwarded).toBe(0);
   });
 
-  test('7. Dynamic Loyalty Performance API & Single Active Program Enforcement', async () => {
-    // 1. Activate program and award points to generate dynamic transaction data
-    await loyaltyService.saveVisitConfig(businessId, {
-      programName: 'THE ROYAL GARDENIA',
-      status: 'active',
-      isActive: true,
-    });
+  test('7. Dynamic Loyalty Performance API reflects Cashback transactions', async () => {
+    await request(app)
+      .post('/api/v1/loyalty/programs')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_perf',
+        type: 'cashback',
+        title: 'Perf Cashback',
+        cashbackType: 'fixed',
+        cashbackAmount: 30,
+        minimumOrder: 100,
+        isActive: true,
+        status: 'active',
+      })
+      .expect(200);
 
-    const orderData = {
+    await loyaltyService.awardPointsForCompletedOrder(businessId, {
       id: new mongoose.Types.ObjectId().toString(),
       orderNumber: 'ORD-PERF-01',
       customerPhone: testPhone,
       totalAmount: 1200,
       orderType: 'Dine-In',
-    };
-    await loyaltyService.awardPointsForCompletedOrder(businessId, orderData);
+    });
 
-    // 2. Fetch Performance
     const perfRes = await request(app)
       .get('/api/v1/loyalty/performance')
       .set('Authorization', `Bearer ${authToken}`);
 
     expect(perfRes.status).toBe(200);
-    expect(perfRes.body.success).toBe(true);
     const data = perfRes.body.data;
-
-    // Check status section
-    expect(data.statusSection).toBeDefined();
     expect(data.statusSection.activeCount).toBeGreaterThanOrEqual(1);
-
-    // Check KPI metrics
-    expect(data.kpiMetricsSection).toBeDefined();
-    expect(data.kpiMetricsSection.pointsIssued).toBeGreaterThanOrEqual(10);
-    expect(typeof data.kpiMetricsSection.redemptionRate).toBe('string');
-
-    // Check Recent Activity has unmasked phone number
+    expect(data.cashbackMetrics.cashbackGiven).toBeGreaterThanOrEqual(30);
     if (data.recentActivitySection.activities.length > 0) {
-      const recentAct = data.recentActivitySection.activities[0];
-      expect(recentAct.customerPhone).toBe(testPhone);
-      expect(recentAct.customerPhone).not.toContain('XXXX');
-    }
-
-    // 3. Enforce Single Active Program Rule
-    // Activate a new program (e.g. cashback)
-    const updateRes = await loyaltyService.updateLoyaltyProgram(businessId, {
-      id: 'prog_cashback',
-      type: 'cashback',
-      title: '10% Cashback Program',
-      isActive: true,
-      status: 'active',
-    });
-
-    // The visit_made program should now be inactive
-    const updatedVisitMade = updateRes.programs.find((p) => p.id === 'prog_visit_made' || p.type === 'visit_made');
-    if (updatedVisitMade) {
-      expect(updatedVisitMade.isActive).toBe(false);
+      expect(data.recentActivitySection.activities[0].customerPhone).toBe(testPhone);
     }
   });
 });

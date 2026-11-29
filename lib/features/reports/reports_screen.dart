@@ -1,13 +1,11 @@
 import 'dart:async';
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/order_model.dart';
 import '../../core/services/report_service.dart';
+import '../../core/utils/csv_download_helper.dart';
 import '../pos/receipt_dialog.dart';
 import 'widgets/calendar_popup_card.dart';
 import 'widgets/metric_sparkline.dart';
@@ -757,77 +755,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
 
     try {
-      if (kIsWeb) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Row(
-                children: [
-                  Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Sales report CSV generated successfully.',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              backgroundColor: const Color(0xFF107C41),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              margin: const EdgeInsets.all(16),
-              duration: const Duration(seconds: 4),
-            ),
-          );
-        }
-        return;
-      }
-
-      Directory? targetDir;
-      try {
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-          final docsDir = Directory('/storage/emulated/0/Documents');
-          if (!docsDir.existsSync()) {
-            try {
-              await docsDir.create(recursive: true);
-            } catch (_) {}
-          }
-          if (await docsDir.exists()) {
-            targetDir = docsDir;
-          } else {
-            final downloadDir = Directory('/storage/emulated/0/Download');
-            if (await downloadDir.exists()) {
-              targetDir = downloadDir;
-            }
-          }
-        }
-      } catch (_) {}
-
-      try {
-        targetDir ??= await getDownloadsDirectory();
-      } catch (_) {}
-      try {
-        targetDir ??= await getApplicationDocumentsDirectory();
-      } catch (_) {}
-      try {
-        targetDir ??= await getExternalStorageDirectory();
-      } catch (_) {}
-      try {
-        targetDir ??= await getTemporaryDirectory();
-      } catch (_) {}
-      targetDir ??= Directory.systemTemp;
-
       final now = DateTime.now();
       final dateTag = DateFormat('yyyyMMdd_HHmmss').format(now);
       final filename = 'Sales_Report_$dateTag.csv';
-      final filePath = '${targetDir.path}/$filename';
-      final file = File(filePath);
-      await file.writeAsString(csvBuffer.toString());
+      final csvContent = csvBuffer.toString();
+      final saveResult = await CsvDownloadHelper.saveCsvFile(
+        fileName: filename,
+        content: csvContent,
+        dialogTitle: 'Save Sales Report',
+        shareText: 'Apna POS Sales Report ($dateTag)',
+      );
+      if (!saveResult.saved) return;
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -853,18 +791,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             margin: const EdgeInsets.all(16),
             duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: 'SHARE / OPEN',
-              textColor: Colors.white,
-              onPressed: () {
-                SharePlus.instance.share(
-                  ShareParams(
-                    files: [XFile(filePath, mimeType: 'text/csv')],
-                    text: 'Apna POS Sales Report ($dateTag)',
+            action: saveResult.usedShareFallback
+                ? null
+                : SnackBarAction(
+                    label: 'SHARE / OPEN',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      CsvDownloadHelper.shareCsvContent(
+                        fileName: filename,
+                        content: csvContent,
+                        shareText: 'Apna POS Sales Report ($dateTag)',
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         );
       }

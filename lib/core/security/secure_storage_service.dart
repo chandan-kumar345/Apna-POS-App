@@ -71,10 +71,13 @@ class SecureStorageService implements ISecureStorageService {
       _cachedRefreshToken ??= prefs.getString(_refreshTokenKey);
       _cachedUserId ??= prefs.getString(_userIdKey);
       _cachedDeviceId ??= prefs.getString(_deviceIdKey);
-      _cachedBusinessId ??=
-          prefs.getString(_businessIdKey) ??
-          prefs.getString('business_id') ??
-          prefs.getString('apna_pos_business_id');
+      _cachedBusinessId ??= () {
+        final raw =
+            prefs.getString(_businessIdKey) ??
+            prefs.getString('business_id') ??
+            prefs.getString('apna_pos_business_id');
+        return isValidRemoteBusinessId(raw) ? raw!.trim() : null;
+      }();
     } catch (_) {}
 
     try {
@@ -96,7 +99,7 @@ class SecureStorageService implements ISecureStorageService {
       }
       if (_cachedBusinessId == null || _cachedBusinessId!.isEmpty) {
         final bId = await _storage.read(key: _businessIdKey);
-        if (bId != null && bId.isNotEmpty) _cachedBusinessId = bId;
+        if (isValidRemoteBusinessId(bId)) _cachedBusinessId = bId!.trim();
       }
     } catch (e) {
       debugPrint('SecureStorage initial read info: $e');
@@ -186,16 +189,43 @@ class SecureStorageService implements ISecureStorageService {
     return _cachedUserId;
   }
 
+  static bool isValidRemoteBusinessId(String? value) {
+    final clean = value?.trim() ?? '';
+    return clean.isNotEmpty &&
+        clean != 'rest_001' &&
+        !clean.startsWith('rest_') &&
+        !clean.startsWith('BUS-');
+  }
+
   @override
   Future<void> saveBusinessId(String businessId) async {
     await _ensureLoaded();
-    _cachedBusinessId = businessId;
+    final clean = businessId.trim();
+    if (!isValidRemoteBusinessId(clean)) {
+      await clearBusinessId();
+      return;
+    }
+    _cachedBusinessId = clean;
     try {
-      await _storage.write(key: _businessIdKey, value: businessId);
+      await _storage.write(key: _businessIdKey, value: clean);
     } catch (_) {}
     try {
       final prefs = await _preferences();
-      await prefs.setString(_businessIdKey, businessId);
+      await prefs.setString(_businessIdKey, clean);
+    } catch (_) {}
+  }
+
+  Future<void> clearBusinessId() async {
+    await _ensureLoaded();
+    _cachedBusinessId = null;
+    try {
+      await _storage.delete(key: _businessIdKey);
+    } catch (_) {}
+    try {
+      final prefs = await _preferences();
+      await prefs.remove(_businessIdKey);
+      await prefs.remove('business_id');
+      await prefs.remove('apna_pos_business_id');
     } catch (_) {}
   }
 
@@ -240,6 +270,8 @@ class SecureStorageService implements ISecureStorageService {
       await prefs.remove(_refreshTokenKey);
       await prefs.remove(_userIdKey);
       await prefs.remove(_businessIdKey);
+      await prefs.remove('business_id');
+      await prefs.remove('apna_pos_business_id');
     } catch (_) {}
   }
 }

@@ -24,6 +24,7 @@ class MetaPartnerStatus {
   final bool metaPartnerVerified;
   final bool canSend, signupAvailable, pinRegistered, webhookSubscribed;
   final String healthMessage;
+  final List<String> missingSignupConfig;
 
   const MetaPartnerStatus({
     this.isPartnerManaged = false,
@@ -50,6 +51,7 @@ class MetaPartnerStatus {
     this.pinRegistered = false,
     this.webhookSubscribed = false,
     this.healthMessage = '',
+    this.missingSignupConfig = const [],
   });
 
   factory MetaPartnerStatus.fromJson(Map<String, dynamic> json) {
@@ -86,6 +88,10 @@ class MetaPartnerStatus {
       pinRegistered: json['pinRegistered'] == true,
       webhookSubscribed: json['webhookSubscribed'] == true,
       healthMessage: json['healthMessage']?.toString() ?? '',
+      missingSignupConfig: (json['missingSignupConfig'] as List?)
+              ?.map((e) => e.toString())
+              .toList(growable: false) ??
+          const [],
     );
   }
 }

@@ -60,11 +60,6 @@ class LoyaltyService {
     if (key.isEmpty) return;
 
     final existing = _customerLoyaltyCache[key];
-    final pointsBalance = (data['pointsBalance'] as num?)?.toInt() ??
-        (data['newBalance'] as num?)?.toInt() ??
-        (data['remainingBalance'] as num?)?.toInt() ??
-        existing?.pointsBalance ??
-        0;
     final cashbackBalance = (data['cashbackBalance'] as num?)?.toDouble() ??
         (data['newCashbackBalance'] as num?)?.toDouble() ??
         (data['remainingCashbackBalance'] as num?)?.toDouble() ??
@@ -76,23 +71,19 @@ class LoyaltyService {
       customerName: (data['customerName']?.toString().trim().isNotEmpty ?? false)
           ? data['customerName'].toString().trim()
           : (existing?.customerName ?? ''),
-      pointsBalance: pointsBalance < 0 ? 0 : pointsBalance,
+      pointsBalance: 0,
       cashbackBalance: cashbackBalance < 0 ? 0.0 : cashbackBalance,
       totalCashbackEarned:
           (data['totalCashbackEarned'] as num?)?.toDouble() ?? existing?.totalCashbackEarned ?? 0.0,
       totalCashbackRedeemed:
           (data['totalCashbackRedeemed'] as num?)?.toDouble() ?? existing?.totalCashbackRedeemed ?? 0.0,
       totalVisits: (data['totalVisits'] as num?)?.toInt() ?? existing?.totalVisits ?? 0,
-      totalPointsEarned:
-          (data['totalPointsEarned'] as num?)?.toInt() ?? existing?.totalPointsEarned ?? 0,
-      totalPointsRedeemed:
-          (data['totalPointsRedeemed'] as num?)?.toInt() ?? existing?.totalPointsRedeemed ?? 0,
-      pointsName: (data['pointsName']?.toString().trim().isNotEmpty ?? false)
-          ? data['pointsName'].toString().trim()
-          : (existing?.pointsName ?? 'Cookie'),
+      totalPointsEarned: 0,
+      totalPointsRedeemed: 0,
+      pointsName: 'Cashback',
       programName: (data['programName']?.toString().trim().isNotEmpty ?? false)
           ? data['programName'].toString().trim()
-          : (existing?.programName ?? 'THE ROYAL GARDENIA'),
+          : (existing?.programName ?? 'Cashback Rewards'),
       isProgramActive: data.containsKey('isProgramActive')
           ? data['isProgramActive'] != false
           : (existing?.isProgramActive ?? true),
@@ -566,9 +557,29 @@ class LoyaltyService {
           data: payload,
         );
         if (response != null) {
-          final resData = (response is Map<String, dynamic> && response.containsKey('data'))
-              ? (response['data'] as Map<String, dynamic>)
-              : (response as Map<String, dynamic>);
+          final resMap = response is Map
+              ? Map<String, dynamic>.from(response)
+              : <String, dynamic>{};
+          final resData = (resMap.containsKey('data') && resMap['data'] is Map)
+              ? Map<String, dynamic>.from(resMap['data'] as Map)
+              : resMap;
+
+          if (resMap['success'] == false ||
+              resData['success'] == false ||
+              resData['whatsappDispatched'] == false) {
+            final errMsg = (resData['whatsappError'] ??
+                    resData['message'] ??
+                    resMap['message'] ??
+                    'Failed to deliver WhatsApp OTP to customer number.')
+                .toString()
+                .trim();
+            debugPrint('[LoyaltyService.sendRedemptionOtp] Dispatch failed: $errMsg (phone=${phone.trim()}, stageId=$stageId)');
+            throw Exception(
+              errMsg.isNotEmpty
+                  ? errMsg
+                  : 'Failed to deliver WhatsApp OTP to customer number.',
+            );
+          }
 
           final rawMsg = resData['message']?.toString().trim() ?? '';
           final safeMsg = (rawMsg.isEmpty || rawMsg.contains('OTP generated:'))
@@ -648,10 +659,10 @@ class LoyaltyService {
               : (response as Map<String, dynamic>);
           applyRealtimeCustomerLoyaltyUpdate({
             'customerPhone': phone.trim(),
-            if (resData.containsKey('remainingBalance'))
-              'pointsBalance': resData['remainingBalance'],
             if (resData.containsKey('remainingCashbackBalance'))
-              'cashbackBalance': resData['remainingCashbackBalance'],
+              'cashbackBalance': resData['remainingCashbackBalance']
+            else if (resData.containsKey('remainingBalance'))
+              'cashbackBalance': resData['remainingBalance'],
           });
           return resData;
         }

@@ -3,35 +3,75 @@ const ApiResponse = require('../utils/ApiResponse');
 const ApiError = require('../utils/ApiError');
 
 class UploadController {
+  _resolveImageFolder(folder, businessId) {
+    const requested = folder || 'products';
+    const allowedFolders = ['products', 'categories', 'profiles', 'outlets', 'receipts', 'whatsapp', 'chat'];
+    if (requested === 'campaigns' && !businessId) throw ApiError.unauthorized();
+    return requested === 'campaigns'
+      ? `campaigns/${businessId}`
+      : (allowedFolders.includes(requested) ? requested : 'products');
+  }
+
+  _normalizeMediaUrl(req, mediaUrl) {
+    if (mediaUrl && mediaUrl.startsWith('/')) {
+      const host = req.get('host');
+      const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+      return `${proto}://${host}${mediaUrl}`;
+    }
+    return mediaUrl;
+  }
+
   async uploadImage(req, res, next) {
     try {
       if (!req.file) {
         throw ApiError.badRequest('Please upload an image file');
       }
 
-      const folder = req.query.folder || 'products';
-      const allowedFolders = ['products', 'profiles', 'outlets', 'receipts', 'whatsapp', 'chat'];
-      if (folder === 'campaigns' && !req.businessId) throw ApiError.unauthorized();
-      const targetFolder = folder === 'campaigns' ? `campaigns/${req.businessId}`
-        : (allowedFolders.includes(folder) ? folder : 'products');
+      const targetFolder = this._resolveImageFolder(req.query.folder, req.businessId);
 
-      let imageUrl = await storageService.uploadImage(
+      const rawUrl = await storageService.uploadImage(
         req.file.buffer,
         req.file.originalname,
         req.file.mimetype,
         targetFolder
       );
-
-      if (imageUrl && imageUrl.startsWith('/')) {
-        const host = req.get('host');
-        const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
-        imageUrl = `${proto}://${host}${imageUrl}`;
-      }
+      const imageUrl = this._normalizeMediaUrl(req, rawUrl);
 
       return ApiResponse.success(
         res,
         { imageUrl, folder: targetFolder, fileName: req.file.originalname },
         'Image uploaded successfully',
+        201
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async uploadImages(req, res, next) {
+    try {
+      const files = Array.isArray(req.files) ? req.files : [];
+      if (files.length === 0) {
+        throw ApiError.badRequest('Please upload at least one image file');
+      }
+
+      const targetFolder = this._resolveImageFolder(req.query.folder, req.businessId);
+      const uploadedUrls = await Promise.all(
+        files.map(async (file) => {
+          const rawUrl = await storageService.uploadImage(
+            file.buffer,
+            file.originalname,
+            file.mimetype,
+            targetFolder
+          );
+          return this._normalizeMediaUrl(req, rawUrl);
+        })
+      );
+
+      return ApiResponse.success(
+        res,
+        { imageUrls: uploadedUrls, urls: uploadedUrls, folder: targetFolder },
+        'Images uploaded successfully',
         201
       );
     } catch (error) {

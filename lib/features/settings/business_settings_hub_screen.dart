@@ -3211,7 +3211,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
 
                         _buildNeumorphicToggleTile(
                           title: 'Loyalty & Birthday Greetings',
-                          subtitle: 'Send points summary and birthday greetings',
+                          subtitle: 'Send cashback summary and birthday greetings',
                           value: loyaltyGreet,
                           accentColor: const Color(0xFF8B5CF6),
                           onChanged: (val) => setModalState(() => loyaltyGreet = val),

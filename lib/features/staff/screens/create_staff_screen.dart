@@ -242,10 +242,10 @@ class _CreateStaffScreenState extends State<CreateStaffScreen> {
       {'id': 'crm_tags', 'title': 'Customer Tags & Segments', 'subtitle': 'Tag VIP and regular customers for promotions'},
     ],
     'loyalty': [
-      {'id': 'loyalty_view', 'title': 'View Loyalty Members', 'subtitle': 'Check customer loyalty points and tier status'},
-      {'id': 'loyalty_reward', 'title': 'Issue Points & Stamps', 'subtitle': 'Award loyalty points on purchases and stamp cards'},
-      {'id': 'loyalty_redeem', 'title': 'Redeem Loyalty Points', 'subtitle': 'Apply loyalty points for bill discounts'},
-      {'id': 'loyalty_manage_tiers', 'title': 'Configure Loyalty Rules', 'subtitle': 'Set point conversion rates and tier thresholds'},
+      {'id': 'loyalty_view', 'title': 'View Loyalty Members', 'subtitle': 'Check customer cashback balance and tier status'},
+      {'id': 'loyalty_reward', 'title': 'Issue Cashback', 'subtitle': 'Award loyalty cashback on eligible purchases'},
+      {'id': 'loyalty_redeem', 'title': 'Redeem Cashback', 'subtitle': 'Apply customer cashback balance for bill discounts'},
+      {'id': 'loyalty_manage_tiers', 'title': 'Configure Cashback Rules', 'subtitle': 'Set cashback rates and eligibility thresholds'},
     ],
     'campaign': [
       {'id': 'campaign_view', 'title': 'View Marketing Campaigns', 'subtitle': 'Track promotional campaign performance & ROI'},

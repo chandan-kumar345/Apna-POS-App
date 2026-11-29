@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../core/security/secure_storage_service.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/theme/glass_theme.dart';
@@ -75,8 +76,20 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
   void initState() {
     super.initState();
     db.saveOnboardingProgress(route: 'create_profile', step: 0);
+    _reconcileStoredBusinessId();
     if (widget.initialName != null && widget.initialName!.isNotEmpty) {
       _nameController.text = widget.initialName!;
+    }
+  }
+
+  /// Ensures X-Business-ID matches the signed-in user or is cleared when unlinked.
+  Future<void> _reconcileStoredBusinessId() async {
+    final userBizId = db.currentUser?.restaurantId;
+    final storage = SecureStorageService();
+    if (SecureStorageService.isValidRemoteBusinessId(userBizId)) {
+      await storage.saveBusinessId(userBizId!.trim());
+    } else {
+      await storage.clearBusinessId();
     }
   }
 

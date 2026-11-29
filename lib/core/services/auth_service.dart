@@ -65,6 +65,9 @@ class AuthService {
 
   // Register
   Future<Map<String, dynamic>> register(String email, String password, {String? phone}) async {
+    // Clear any stale tenant header from a prior account before issuing a new registration request
+    await _storage.clearBusinessId();
+
     final response = await _apiClient.post(
       ApiEndpoints.register,
       data: {
@@ -77,7 +80,20 @@ class AuthService {
     final data = response['data'] as Map<String, dynamic>;
     final accessToken = data['accessToken'] as String?;
     final refreshToken = data['refreshToken'] as String?;
-    final userJson = data['user'] as Map<String, dynamic>;
+    final userJson = Map<String, dynamic>.from(data['user'] as Map<String, dynamic>);
+    final businessJson = (data['business'] ?? userJson['business']) as Map<String, dynamic>?;
+    final registeredBizId =
+        (businessJson?['_id'] ??
+                businessJson?['id'] ??
+                data['businessId'] ??
+                userJson['businessId'] ??
+                userJson['restaurantId'])
+            ?.toString();
+
+    if (registeredBizId != null && registeredBizId.isNotEmpty) {
+      userJson['businessId'] = registeredBizId;
+      userJson['restaurantId'] = registeredBizId;
+    }
 
     if (accessToken != null) {
       await _storage.saveAccessToken(accessToken);
@@ -91,6 +107,12 @@ class AuthService {
     await _sessionManager.saveSession(user.id);
     await _db.saveActiveUser(user);
     await _db.clearUserDataForNewAccount();
+    if (registeredBizId != null && registeredBizId.isNotEmpty) {
+      await _db.saveBusinessId(registeredBizId);
+      await _storage.saveBusinessId(registeredBizId);
+    } else {
+      await _storage.clearBusinessId();
+    }
     ProductService.clearPosCache();
 
     // Register device push token with backend
@@ -156,6 +178,7 @@ class AuthService {
     await _sessionManager.saveSession(user.id);
     await _db.saveActiveUser(user);
     await _db.loadUserDataForActiveUser(user.id);
+    await _syncBusinessIdForSession(data, userJson, businessJson);
 
     // If business data is attached in login response, update db cache
     if (businessJson != null) {
@@ -193,11 +216,6 @@ class AuthService {
           isOnboarded: user.onboardingCompleted,
           logoUrl: (rawBizLogo != null && rawBizLogo.trim().isNotEmpty) ? rawBizLogo.trim() : rest?.logoUrl,
         );
-        final bId = (businessJson['_id'] ?? businessJson['id'] ?? userJson['businessId'] ?? userJson['restaurantId'])?.toString();
-        if (bId != null && bId.isNotEmpty) {
-          await _db.saveBusinessId(bId);
-          await _storage.saveBusinessId(bId);
-        }
         await _db.saveRestaurantOnboarding(updated);
       } catch (e) {
         debugPrint('Error caching business from login: $e');
@@ -289,6 +307,7 @@ class AuthService {
     await _sessionManager.saveSession(user.id);
     await _db.saveActiveUser(user);
     await _db.loadUserDataForActiveUser(user.id);
+    await _syncBusinessIdForSession(data, userJson, businessJson);
 
     if (businessJson != null) {
       try {
@@ -325,11 +344,6 @@ class AuthService {
           isOnboarded: user.onboardingCompleted,
           logoUrl: (rawBizLogo != null && rawBizLogo.trim().isNotEmpty) ? rawBizLogo.trim() : rest?.logoUrl,
         );
-        final bId = (businessJson['_id'] ?? businessJson['id'] ?? userJson['businessId'] ?? userJson['restaurantId'])?.toString();
-        if (bId != null && bId.isNotEmpty) {
-          await _db.saveBusinessId(bId);
-          await _storage.saveBusinessId(bId);
-        }
         await _db.saveRestaurantOnboarding(updated);
       } catch (e) {
         debugPrint('Error caching business from staffLogin: $e');
@@ -523,6 +537,7 @@ class AuthService {
       await _sessionManager.saveSession(user.id);
       await _db.saveActiveUser(user);
       await _db.loadUserDataForActiveUser(user.id);
+      await _syncBusinessIdForSession(data, userJson, businessJson);
 
       if (businessJson != null) {
         try {
@@ -547,10 +562,6 @@ class AuthService {
             tableCount: business.orderSettings.tableCount,
             isOnboarded: user.onboardingCompleted,
           );
-          final bId = (businessJson['_id'] ?? businessJson['id'])?.toString();
-          if (bId != null && bId.isNotEmpty) {
-            await _db.saveBusinessId(bId);
-          }
           await _db.saveRestaurantOnboarding(updated);
         } catch (e) {
           debugPrint('Error caching business from phone OTP login: $e');
@@ -570,9 +581,32 @@ class AuthService {
 
       // Deliver welcome push notification upon login in background
       unawaited(Future(() => LocalNotificationService().deliverWelcomeNotificationOnLogin(userName: user.name)));
+    } else {
+      await _storage.clearBusinessId();
     }
 
     return data;
+  }
+
+  /// Syncs remote businessId to DB and secure storage, or clears stale IDs when absent.
+  Future<void> _syncBusinessIdForSession(
+    Map<String, dynamic> data,
+    Map<String, dynamic>? userJson,
+    Map<String, dynamic>? businessJson,
+  ) async {
+    final rawId = (businessJson?['_id'] ??
+            businessJson?['id'] ??
+            data['businessId'] ??
+            userJson?['businessId'] ??
+            userJson?['restaurantId'])
+        ?.toString()
+        .trim();
+    if (SecureStorageService.isValidRemoteBusinessId(rawId)) {
+      await _db.saveBusinessId(rawId!);
+      await _storage.saveBusinessId(rawId);
+    } else {
+      await _storage.clearBusinessId();
+    }
   }
 
   // Check if active access token exists
