@@ -3,8 +3,24 @@ const Wallet = require('../models/Wallet');
 const WalletTransaction = require('../models/WalletTransaction');
 const whatsappConfig = require('../config/whatsapp.config');
 const ApiError = require('../utils/ApiError');
+const socketService = require('./socketService');
 
 class WalletService {
+  _emitWalletUpdated(businessId, wallet, transaction = null) {
+    try {
+      if (!businessId || !wallet) return;
+      socketService.broadcastToBusiness(businessId, 'wallet:updated', {
+        businessId: businessId.toString(),
+        balance: Number(wallet.balance ?? 0),
+        currency: wallet.currency || 'INR',
+        isActive: wallet.isActive !== false,
+        type: transaction?.type || null,
+        category: transaction?.category || null,
+        amount: transaction?.amount !== undefined ? Number(transaction.amount) : null,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (_) {}
+  }
   /**
    * Get or automatically initialize business wallet
    */
@@ -187,6 +203,8 @@ class WalletService {
       throw txErr;
     }
 
+    this._emitWalletUpdated(bId, updatedWallet, transaction);
+
     return {
       transaction,
       wallet: updatedWallet,
@@ -233,6 +251,8 @@ class WalletService {
       description,
     });
 
+    this._emitWalletUpdated(bId, updatedWallet, transaction);
+
     return { wallet: updatedWallet, transaction };
   }
 
@@ -271,6 +291,8 @@ class WalletService {
       status: 'SUCCESS',
       description,
     });
+
+    this._emitWalletUpdated(bId, updatedWallet, transaction);
 
     return { wallet: updatedWallet, transaction };
   }

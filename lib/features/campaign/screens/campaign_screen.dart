@@ -16,18 +16,23 @@ class CampaignScreen extends StatefulWidget {
 
 class _CampaignScreenState extends State<CampaignScreen> {
   late int _activeTab;
+  late bool _customersActivated;
 
   @override
   void initState() {
     super.initState();
     _activeTab = widget.initialTabIndex;
+    _customersActivated = _activeTab == 1;
   }
 
   @override
   void didUpdateWidget(CampaignScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialTabIndex != widget.initialTabIndex) {
-      setState(() => _activeTab = widget.initialTabIndex);
+      setState(() {
+        _activeTab = widget.initialTabIndex;
+        if (_activeTab == 1) _customersActivated = true;
+      });
     }
   }
 
@@ -40,13 +45,19 @@ class _CampaignScreenState extends State<CampaignScreen> {
           children: [
             MobileCampaignDashboard(
               onBack: widget.onBack,
-              onNavigateToCustomers: () => setState(() => _activeTab = 1),
+              onNavigateToCustomers: () => setState(() {
+                _customersActivated = true;
+                _activeTab = 1;
+              }),
             ),
-            MobileCustomersScreen(
-              onBack: widget.onBack,
-              showHeader: false,
-              onNavigateToCampaigns: () => setState(() => _activeTab = 0),
-            ),
+            if (_customersActivated)
+              MobileCustomersScreen(
+                onBack: widget.onBack,
+                showHeader: false,
+                onNavigateToCampaigns: () => setState(() => _activeTab = 0),
+              )
+            else
+              const SizedBox.shrink(),
           ],
         );
 

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../../core/models/loyalty_program_model.dart';
 import '../../../core/services/loyalty_service.dart';
@@ -11,11 +12,15 @@ import 'create_loyalty_program_screen.dart';
 class LoyaltyProgramDetailsScreen extends StatefulWidget {
   final LoyaltyProgramModel program;
   final VoidCallback? onProgramChanged;
+  final LoyaltyService? loyaltyService;
+  final LoyaltyPerformanceModel? initialPerformance;
 
   const LoyaltyProgramDetailsScreen({
     super.key,
     required this.program,
     this.onProgramChanged,
+    this.loyaltyService,
+    this.initialPerformance,
   });
 
   @override
@@ -34,7 +39,7 @@ class _LoyaltyProgramDetailsScreenState
     'All Time',
   ];
 
-  final LoyaltyService _loyaltyService = LoyaltyService();
+  late final LoyaltyService _loyaltyService = widget.loyaltyService ?? LoyaltyService();
   final NumberFormat _intCurrencyFormat = NumberFormat.currency(
     locale: 'en_IN',
     symbol: '₹',
@@ -59,7 +64,14 @@ class _LoyaltyProgramDetailsScreenState
     super.initState();
     _currentProgram = widget.program;
     _isActive = widget.program.isActive;
-    _loadAnalytics();
+    _performance = widget.initialPerformance ??
+        _loyaltyService.peekProgramPerformance(
+          dateRange: _selectedDateRange,
+          programId: _currentProgram.id,
+        );
+    if (widget.initialPerformance == null) {
+      _loadAnalytics(forceRefresh: true);
+    }
   }
 
   Future<void> _loadAnalytics({bool forceRefresh = false}) async {
@@ -227,6 +239,289 @@ class _LoyaltyProgramDetailsScreenState
       widget.onProgramChanged?.call();
       await _refreshAll();
     }
+  }
+
+  void _showTotalCustomersSheet() {
+    final allCustomers = _performance?.cashbackMetrics.customers ?? const <CashbackCustomerItemModel>[];
+    String query = '';
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final q = query.trim().toLowerCase();
+          final filtered = q.isEmpty
+              ? allCustomers
+              : allCustomers
+                  .where(
+                    (c) =>
+                        c.name.toLowerCase().contains(q) ||
+                        c.phone.toLowerCase().contains(q),
+                  )
+                  .toList();
+
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+              ),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  18,
+                  14,
+                  18,
+                  MediaQuery.of(ctx).viewInsets.bottom + 18,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 42,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFCBD5E1),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDCFCE7),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.groups_rounded,
+                            color: Color(0xFF16A34A),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Program Customers (${allCustomers.length})',
+                                style: campaignText(16.5, weight: FontWeight.w800),
+                              ),
+                              Text(
+                                '$_selectedDateRange · ${_currentProgram.title}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: campaignText(11.5, color: muted, weight: FontWeight.w500),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded, color: muted),
+                        ),
+                      ],
+                    ),
+                    if (allCustomers.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: TextField(
+                          onChanged: (val) => setSheetState(() => query = val),
+                          style: campaignText(13.5, weight: FontWeight.w600),
+                          decoration: InputDecoration(
+                            hintText: 'Search by customer name or phone...',
+                            hintStyle: campaignText(13, color: muted, weight: FontWeight.w400),
+                            prefixIcon: const Icon(Icons.search_rounded, size: 19, color: muted),
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    if (_isLoadingAnalytics && _performance == null)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: CircularProgressIndicator(color: Color(0xFF10B981)),
+                        ),
+                      )
+                    else if (filtered.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          children: [
+                            const Icon(Icons.person_search_rounded, size: 34, color: Color(0xFF94A3B8)),
+                            const SizedBox(height: 8),
+                            Text(
+                              allCustomers.isEmpty
+                                  ? 'No loyalty customers found in $_selectedDateRange.'
+                                  : 'No matching customer found for "$query".',
+                              textAlign: TextAlign.center,
+                              style: campaignText(13, color: muted, weight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final cust = filtered[idx];
+                            final initial = cust.name.trim().isNotEmpty
+                                ? cust.name.trim()[0].toUpperCase()
+                                : 'C';
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: const Color(0xFFE2E8F0)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFDCFCE7),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      initial,
+                                      style: const TextStyle(
+                                        fontFamily: 'Roboto',
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF15803D),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 11),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cust.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'Roboto',
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF0F1E36),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.phone_outlined,
+                                              size: 12.5,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: Text(
+                                                cust.phone.isNotEmpty ? cust.phone : 'No number',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontFamily: 'Roboto',
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Color(0xFF475569),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        '${cust.ordersCount} ${cust.ordersCount == 1 ? 'order' : 'orders'}',
+                                        style: const TextStyle(
+                                          fontFamily: 'Roboto',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF334155),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        '${_formatCurrency(cust.cashbackEarned)} cashback',
+                                        style: const TextStyle(
+                                          fontFamily: 'Roboto',
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF059669),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (cust.phone.isNotEmpty) ...[
+                                    const SizedBox(width: 4),
+                                    IconButton(
+                                      tooltip: 'Copy phone number',
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                      icon: const Icon(Icons.copy_rounded, size: 15, color: Color(0xFF64748B)),
+                                      onPressed: () {
+                                        Clipboard.setData(ClipboardData(text: cust.phone));
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text('Copied ${cust.phone}'),
+                                            duration: const Duration(seconds: 2),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _showEligibleCustomersSheet() {
@@ -617,35 +912,28 @@ class _LoyaltyProgramDetailsScreenState
   }
 
   _CashbackDisplayStats _resolvedStats() {
-    final cb = _performance?.cashbackMetrics;
-    if (_performance != null && cb != null) {
-      final hasLiveTxData =
-          cb.totalCustomers > 0 ||
-          cb.ordersCount > 0 ||
-          cb.cashbackGiven > 0 ||
-          cb.totalRevenue > 0;
-      if (hasLiveTxData) {
-        return _CashbackDisplayStats(
-          totalCustomers: cb.totalCustomers,
-          ordersCount: cb.ordersCount,
-          cashbackGiven: cb.cashbackGiven,
-          redemptionRate: cb.redemptionRate,
-          revenue: cb.totalRevenue,
-          revenueGrowthPercent: cb.revenueGrowthPercent,
-          avgRevenuePerRedemption: cb.avgRevenuePerRedemption,
-        );
-      }
+    if (_performance != null) {
+      final cb = _performance!.cashbackMetrics;
+      return _CashbackDisplayStats(
+        totalCustomers: cb.totalCustomers,
+        ordersCount: cb.ordersCount,
+        cashbackGiven: cb.cashbackGiven,
+        redemptionRate: cb.redemptionRate,
+        revenue: cb.totalRevenue,
+        revenueGrowthPercent: cb.revenueGrowthPercent,
+        avgRevenuePerRedemption: cb.avgRevenuePerRedemption,
+      );
     }
 
-    // Offline / initial fallback to cached program stats
+    // Offline / initial fallback while live performance is loading
     return _CashbackDisplayStats(
       totalCustomers: _currentProgram.membersCount,
       ordersCount: _currentProgram.ordersCount,
       cashbackGiven: _currentProgram.cashbackGiven,
       redemptionRate: _currentProgram.redemptionRate,
-      revenue: _performance?.totalRevenue ?? 0.0,
-      revenueGrowthPercent: cb?.revenueGrowthPercent,
-      avgRevenuePerRedemption: cb?.avgRevenuePerRedemption ?? 0.0,
+      revenue: 0.0,
+      revenueGrowthPercent: null,
+      avgRevenuePerRedemption: 0.0,
     );
   }
 
@@ -1111,12 +1399,14 @@ class _LoyaltyProgramDetailsScreenState
 
     final cards = [
       _KpiCardData(
+        cardKey: const ValueKey('cashback_kpi_total_customers'),
         label: 'Total Customers',
         value: intFmt.format(stats.totalCustomers),
         icon: Icons.groups_rounded,
         iconColor: const Color(0xFF16A34A),
         gradient: const [Color(0xFFE7FBEF), Color(0xFFD3F7E2)],
         waveColor: const Color(0xFF86EFAC),
+        onTap: _showTotalCustomersSheet,
       ),
       _KpiCardData(
         label: 'Orders',
@@ -1199,7 +1489,121 @@ class _LoyaltyProgramDetailsScreenState
     final hasGrowth = growth != null && growth != 0;
     final isPositive = (growth ?? 0) >= 0;
 
+    final content = Stack(
+      children: [
+        Positioned(
+          right: -18,
+          bottom: -18,
+          child: Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: data.waveColor.withValues(alpha: 0.28),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 9, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  if (data.circledIcon)
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: data.iconColor, width: 1.7),
+                        color: Colors.white.withValues(alpha: 0.6),
+                      ),
+                      child: Icon(data.icon, color: data.iconColor, size: 14),
+                    )
+                  else
+                    Icon(data.icon, color: data.iconColor, size: 21),
+                  if (data.onTap != null)
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: data.iconColor.withValues(alpha: 0.78),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    data.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Roboto',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF334155),
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      data.value,
+                      style: const TextStyle(
+                        fontFamily: 'Roboto',
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF0F1E36),
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ),
+                  if (hasGrowth) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isPositive
+                              ? const Color(0xFFBBF7D0)
+                              : const Color(0xFFFEE2E2),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${isPositive ? '↑ +' : '↓ '}${growth.toStringAsFixed(1)}%',
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            color: isPositive
+                                ? const Color(0xFF065F46)
+                                : const Color(0xFFB91C1C),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
     return Container(
+      key: data.cardKey,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -1217,107 +1621,16 @@ class _LoyaltyProgramDetailsScreenState
           ),
         ],
       ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -18,
-            bottom: -18,
-            child: Container(
-              width: 58,
-              height: 58,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: data.waveColor.withValues(alpha: 0.28),
+      child: data.onTap != null
+          ? Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: data.onTap,
+                borderRadius: BorderRadius.circular(15),
+                child: content,
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 9, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (data.circledIcon)
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: data.iconColor, width: 1.7),
-                      color: Colors.white.withValues(alpha: 0.6),
-                    ),
-                    child: Icon(data.icon, color: data.iconColor, size: 14),
-                  )
-                else
-                  Icon(data.icon, color: data.iconColor, size: 21),
-                const SizedBox(height: 6),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      data.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'Roboto',
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF334155),
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        data.value,
-                        style: const TextStyle(
-                          fontFamily: 'Roboto',
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF0F1E36),
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ),
-                    if (hasGrowth) ...[
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isPositive
-                                ? const Color(0xFFBBF7D0)
-                                : const Color(0xFFFEE2E2),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '${isPositive ? '↑ +' : '↓ '}${growth.toStringAsFixed(1)}%',
-                            style: TextStyle(
-                              fontFamily: 'Roboto',
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w800,
-                              color: isPositive
-                                  ? const Color(0xFF065F46)
-                                  : const Color(0xFFB91C1C),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+            )
+          : content,
     );
   }
 
@@ -2194,6 +2507,7 @@ class _CashbackDisplayStats {
 }
 
 class _KpiCardData {
+  final Key? cardKey;
   final String label;
   final String value;
   final IconData icon;
@@ -2202,8 +2516,10 @@ class _KpiCardData {
   final List<Color> gradient;
   final Color waveColor;
   final double? growthPercent;
+  final VoidCallback? onTap;
 
   const _KpiCardData({
+    this.cardKey,
     required this.label,
     required this.value,
     required this.icon,
@@ -2212,6 +2528,7 @@ class _KpiCardData {
     required this.gradient,
     required this.waveColor,
     this.growthPercent,
+    this.onTap,
   });
 }
 

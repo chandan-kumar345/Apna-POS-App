@@ -9,6 +9,7 @@ import '../../../core/models/order_model.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/services/youtube_service.dart';
+import '../../../core/utils/delivery_calculator.dart';
 import '../../pos/widgets/pos_product_media_box.dart';
 import '../models/customer_order_status.dart';
 import '../models/customer_storefront_flow_models.dart';
@@ -269,14 +270,23 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
 
   double get _deliveryFee {
     if (widget.orderType != OrderType.delivery || _subtotal <= 0) return 0.0;
-    if (restaurant.freeDeliveryEnabled &&
-        restaurant.freeDeliveryMinOrder > 0 &&
-        _subtotal >= restaurant.freeDeliveryMinOrder) {
-      return 0.0;
-    }
-    return restaurant.deliveryBaseCharge > 0
-        ? restaurant.deliveryBaseCharge
-        : 0.0;
+    return DeliveryCalculator.calculateQuote(
+      restaurant,
+      subtotal: _subtotal,
+      isDeliveryOrder: true,
+      customerLat: _selectedAddressModel?.latitude,
+      customerLng: _selectedAddressModel?.longitude,
+    ).deliveryFee;
+  }
+
+  DeliveryQuoteResult get _deliveryQuote {
+    return DeliveryCalculator.calculateQuote(
+      restaurant,
+      subtotal: _subtotal,
+      isDeliveryOrder: widget.orderType == OrderType.delivery,
+      customerLat: _selectedAddressModel?.latitude,
+      customerLng: _selectedAddressModel?.longitude,
+    );
   }
 
   double get _grandTotal =>
@@ -706,6 +716,24 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         (_localDeliveryAddress.trim().isEmpty || !_hasValidPinCode())) {
       final saved = await _pickDeliveryAddress();
       if (!saved || !mounted) return;
+    }
+
+    if (widget.orderType == OrderType.delivery) {
+      final quote = _deliveryQuote;
+      if (!quote.deliverable) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                quote.reason ?? 'Delivery is currently unavailable for your selection.',
+              ),
+              backgroundColor: const Color(0xFFDC2626),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
     }
 
     CustomerProfileModel? customer = _localCustomer;
@@ -2325,6 +2353,9 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         subtitle = offerBanner.subtitle.isNotEmpty
             ? offerBanner.subtitle
             : 'Tap to view active offers';
+      } else if (restaurant.deliveryChargeMode == 'free_all') {
+        title = 'Free Delivery';
+        subtitle = 'Free delivery on all orders';
       } else if (restaurant.freeDeliveryEnabled &&
           restaurant.freeDeliveryMinOrder > 0) {
         title = 'Free Delivery';
@@ -3469,7 +3500,9 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
                                       money(_taxAmount),
                                     ),
                                   ],
-                                  if (restaurant.deliveryBaseCharge > 0 ||
+                                  if (restaurant.deliveryChargeMode == 'free_all' ||
+                                      restaurant.deliveryBaseCharge > 0 ||
+                                      restaurant.deliveryChargePerKm > 0 ||
                                       (restaurant.freeDeliveryEnabled &&
                                           restaurant.freeDeliveryMinOrder >
                                               0)) ...[

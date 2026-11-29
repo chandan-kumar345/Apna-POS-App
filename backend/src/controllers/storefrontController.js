@@ -4,6 +4,8 @@ const Category = require('../models/Category');
 const Extra = require('../models/Extra');
 const Order = require('../models/Order');
 const Table = require('../models/Table');
+const deliveryService = require('../services/deliveryService');
+const paymentSettingsService = require('../services/paymentSettingsService');
 const ApiResponse = require('../utils/ApiResponse');
 const ApiError = require('../utils/ApiError');
 const crypto = require('crypto');
@@ -29,6 +31,38 @@ function slugify(text) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'store';
+}
+
+async function resolveStorefrontBusiness(rawSlug, targetBusinessId = '') {
+  const cleanId = (targetBusinessId || '').toString().trim();
+  if (cleanId && /^[0-9a-fA-F]{24}$/.test(cleanId)) {
+    const byId = await Business.findById(cleanId).lean();
+    if (byId) return byId;
+  }
+
+  const cleanSlug = (rawSlug || '').trim().toLowerCase();
+  if (!cleanSlug) return null;
+
+  const slugRegex = new RegExp(
+    '^' + cleanSlug.replace(/-/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$',
+    'i'
+  );
+  let business = await Business.findOne({
+    $or: [
+      { 'profile.slug': cleanSlug },
+      { slug: cleanSlug },
+      { 'storefront.slug': cleanSlug },
+      { 'profile.companyName': { $regex: slugRegex } },
+      { 'profile.name': { $regex: slugRegex } },
+      { companyName: { $regex: slugRegex } },
+      { name: { $regex: slugRegex } },
+    ],
+  }).lean();
+
+  if (!business && /^[0-9a-fA-F]{24}$/.test(cleanSlug)) {
+    business = await Business.findById(cleanSlug).lean();
+  }
+  return business;
 }
 
 class StorefrontController {
@@ -72,6 +106,57 @@ class StorefrontController {
     } catch (error) { next(error); }
   }
 
+  async getDeliveryQuote(req, res, next) {
+    try {
+      const rawSlug = (req.params.slug || '').trim().toLowerCase();
+      if (!rawSlug) {
+        throw new ApiError(400, 'Storefront slug is required');
+      }
+      const source = { ...(req.query || {}), ...(req.body || {}) };
+      const business = await resolveStorefrontBusiness(
+        rawSlug,
+        source.businessId || source.restaurantId || ''
+      );
+      if (!business) throw new ApiError(404, 'Storefront business not found');
+
+      const quote = deliveryService.calculateDeliveryQuote(business, {
+        subtotal: source.subtotal,
+        orderType: source.orderType || 'delivery',
+        distanceKm: source.distanceKm,
+        latitude: source.latitude ?? source.customerLat,
+        longitude: source.longitude ?? source.customerLng,
+      });
+      return ApiResponse.success(res, quote, 'Delivery quote calculated');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getPaymentQuote(req, res, next) {
+    try {
+      const rawSlug = (req.params.slug || '').trim().toLowerCase();
+      if (!rawSlug) {
+        throw new ApiError(400, 'Storefront slug is required');
+      }
+      const source = { ...(req.query || {}), ...(req.body || {}) };
+      const business = await resolveStorefrontBusiness(
+        rawSlug,
+        source.businessId || source.restaurantId || ''
+      );
+      if (!business) throw new ApiError(404, 'Storefront business not found');
+
+      const quote = paymentSettingsService.resolveCheckoutPaymentOptions(business, {
+        channel: source.channel || (String(source.orderType || '').toLowerCase().includes('dine') ? 'table_qr' : 'profile'),
+        orderType: source.orderType || 'delivery',
+        subtotal: source.subtotal ?? 0,
+        requestedMethod: source.paymentMethod ?? null,
+      });
+      return ApiResponse.success(res, quote, 'Payment quote calculated');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getStorefront(req, res, next) {
     try {
       const rawSlug = (req.params.slug || '').trim().toLowerCase();
@@ -79,31 +164,22 @@ class StorefrontController {
         throw new ApiError(400, 'Storefront slug is required');
       }
 
-      // 1. Find business by slug or company name
-      const slugRegex = new RegExp('^' + rawSlug.replace(/-/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
-      let business = await Business.findOne({
-        $or: [
-          { 'profile.slug': rawSlug },
-          { slug: rawSlug },
-          { 'storefront.slug': rawSlug },
-          { 'profile.companyName': { $regex: slugRegex } },
-          { 'profile.name': { $regex: slugRegex } },
-          { companyName: { $regex: slugRegex } },
-          { name: { $regex: slugRegex } },
-        ],
-      }).lean();
-
-      // Fallback: try by ObjectId
-      if (!business && /^[0-9a-fA-F]{24}$/.test(rawSlug)) {
-        business = await Business.findById(rawSlug).lean();
-      }
+      const business = await resolveStorefrontBusiness(rawSlug);
 
       if (!business) throw new ApiError(404, 'Storefront business not found');
       const businessId = business._id;
 
-
       const config = business.storefront || {};
       const settings = business.orderSettings || {};
+      const deliverySettings = deliveryService.normalizeDeliverySettings(business);
+      const deliveryAvailability = deliveryService.checkDeliveryAvailability(business);
+      const paymentSettings = paymentSettingsService.normalizePaymentSettings(business);
+      const outletCoords = deliveryService.getOutletCoordinates(business);
+      const resolvedDeliveryEta =
+        (settings.deliverySettings?.configured ? deliverySettings.estimatedDeliveryTime : config.deliveryEta) ||
+        config.deliveryEta ||
+        deliverySettings.estimatedDeliveryTime ||
+        '25–35 mins';
       const services = Object.entries(settings.services || {})
         .filter(([, enabled]) => enabled === true)
         .map(([key]) => ({ dineIn: 'Dine In', takeaway: 'Takeaway', delivery: 'Delivery' }[key]))
@@ -123,19 +199,36 @@ class StorefrontController {
         services,
         taxRate: settings.tax?.type === 'no_gst' ? 0 : (settings.tax?.percentage ?? 0),
         billingType: settings.tax?.type === 'no_gst' ? 'Non-GST' : 'GST',
-        upiId: settings.upiId || '', tableCount: settings.tableCount ?? 0,
-        deliveryBaseCharge: settings.deliverySettings?.baseCharge ?? 0,
-        deliveryChargePerKm: settings.deliverySettings?.chargePerKm ?? 0,
-        freeDeliveryEnabled: settings.deliverySettings?.freeDeliveryEnabled ?? false,
-        freeDeliveryMinOrder: settings.deliverySettings?.freeDeliveryMinOrder ?? 0,
+        upiId:
+          paymentSettings.channels?.profile?.onlinePayment?.upiId ||
+          settings.upiId ||
+          '',
+        paymentSettings,
+        tableCount: settings.tableCount ?? 0,
+        deliveryBaseCharge: deliverySettings.baseCharge,
+        deliveryBaseDistanceKm: deliverySettings.baseDistanceKm,
+        deliveryChargePerKm: deliverySettings.chargePerKm,
+        deliveryChargeMode: deliverySettings.chargeMode,
+        freeDeliveryEnabled: deliverySettings.freeDeliveryEnabled,
+        freeDeliveryMinOrder: deliverySettings.freeDeliveryMinOrder,
         maxDeliveryDistanceKm: settings.deliverySettings?.maxDistanceKm ?? 0,
+        deliveryEnabled: deliverySettings.enabled,
+        deliveryPrepTimeMinutes: deliverySettings.preparationTimeMinutes,
+        deliveryAvailabilityMode: deliverySettings.availabilityMode,
+        deliveryAvailableDays: deliverySettings.availableDays,
+        deliveryStartTime: deliverySettings.startTime,
+        deliveryEndTime: deliverySettings.endTime,
+        deliverySettings,
+        deliveryAvailability,
+        outletLatitude: outletCoords?.latitude ?? null,
+        outletLongitude: outletCoords?.longitude ?? null,
         isStorefrontOnline: config.isOnline ?? true,
         storefrontThemeColor: config.themeColorHex ?? 0xFFE65100,
         storefrontThemeColorEnd: config.themeColorEndHex ?? null,
         likesCount: 0,
         rating: business.profile?.rating ?? 4.6,
         reviewCount: business.profile?.reviewCount ?? '1.2k+',
-        deliveryEta: config.deliveryEta || '25–35 mins',
+        deliveryEta: resolvedDeliveryEta,
         pickupEta: config.pickupEta || '15–20 mins',
       };
       if (req.query.brandingOnly === 'true') return ApiResponse.success(res, { restaurant }, 'Restaurant branding loaded');
@@ -252,8 +345,11 @@ class StorefrontController {
         isOnline: restaurant.isStorefrontOnline,
         themeColorHex: restaurant.storefrontThemeColor,
         themeColorEndHex: restaurant.storefrontThemeColorEnd,
-        deliveryEta: config.deliveryEta || '',
+        deliveryEta: config.deliveryEta || (settings.deliverySettings?.configured ? deliverySettings.estimatedDeliveryTime : ''),
         pickupEta: config.pickupEta || '',
+        deliverySettings,
+        deliveryAvailability,
+        paymentSettings,
         table: tableInfo,
       }, 'Storefront loaded successfully');
     } catch (error) {
@@ -371,6 +467,57 @@ class StorefrontController {
         }
         couponFields = { couponCode: quote.coupon.code, couponDiscount: quote.discountAmount };
       }
+      let effectiveDeliveryCharge = isDineIn ? 0 : (Number(orderPayload.deliveryCharge) || 0);
+      let effectiveTotalAmount = Number(orderPayload.totalAmount || 0);
+      if (!isDineIn && orderType === 'delivery') {
+        const quote = deliveryService.calculateDeliveryQuote(business, {
+          subtotal: Number(orderPayload.subtotal || 0),
+          orderType: 'delivery',
+          distanceKm: orderPayload.distanceKm,
+          latitude: orderPayload.latitude ?? orderPayload.customerLat,
+          longitude: orderPayload.longitude ?? orderPayload.customerLng,
+        });
+        if (!quote.available || !quote.withinCoverage) {
+          throw ApiError.badRequest(quote.reason || 'Delivery is currently unavailable');
+        }
+        const hasConfiguredDelivery = business.orderSettings?.deliverySettings?.configured === true;
+        const hasDistanceInput =
+          orderPayload.distanceKm != null ||
+          (orderPayload.latitude != null && orderPayload.longitude != null) ||
+          (orderPayload.customerLat != null && orderPayload.customerLng != null);
+        if (hasConfiguredDelivery || hasDistanceInput || orderPayload.deliveryCharge === undefined) {
+          const previousFee = Number(orderPayload.deliveryCharge || 0);
+          effectiveDeliveryCharge = quote.deliveryFee;
+          if (orderPayload.totalAmount !== undefined && Math.abs(previousFee - effectiveDeliveryCharge) > 0.01) {
+            effectiveTotalAmount = Math.max(
+              0,
+              Number((effectiveTotalAmount - previousFee + effectiveDeliveryCharge).toFixed(2))
+            );
+          }
+        }
+      }
+
+      const paymentCheck = paymentSettingsService.validateOrderPaymentForStorefront(business, {
+        isDineIn,
+        orderType: isDineIn ? 'dineIn' : orderType,
+        subtotal: Math.max(0, Number(orderPayload.subtotal || 0) - Number(orderPayload.discountAmount || 0)),
+        paymentMethod: orderPayload.paymentMethod || '',
+      });
+      if (!paymentCheck.allowed) {
+        throw ApiError.badRequest(
+          paymentCheck.errorMessage || 'Selected payment method is unavailable for this order.'
+        );
+      }
+
+      const clientCodCharge = Number(orderPayload.codCharge || 0);
+      const effectiveCodCharge = paymentCheck.enforced ? (paymentCheck.codCharge || 0) : 0;
+      if (paymentCheck.enforced && effectiveCodCharge !== clientCodCharge) {
+        effectiveTotalAmount = Math.max(
+          0,
+          Number((effectiveTotalAmount - clientCodCharge + effectiveCodCharge).toFixed(2))
+        );
+      }
+
       const orderNumber = String(orderPayload.orderNumber || '').trim() || `ONL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
       const order = new Order({
         ...(receiptId ? { _id: receiptId } : {}),
@@ -386,9 +533,11 @@ class StorefrontController {
         discountAmount: orderPayload.discountAmount || 0,
         ...couponFields,
         taxAmount: orderPayload.taxAmount || 0,
-        deliveryCharge: isDineIn ? 0 : (orderPayload.deliveryCharge || 0),
-        totalAmount: orderPayload.totalAmount || 0,
-        paymentMethod: isDineIn ? 'Pay at Counter / Table' : (orderPayload.paymentMethod || 'UPI'),
+        deliveryCharge: effectiveDeliveryCharge,
+        codCharge: effectiveCodCharge,
+        paymentChannel: paymentCheck.channel,
+        totalAmount: effectiveTotalAmount,
+        paymentMethod: paymentCheck.normalizedMethod,
         paymentStatus: 'pending',
         isPaid: false,
         isDineIn: isDineIn,

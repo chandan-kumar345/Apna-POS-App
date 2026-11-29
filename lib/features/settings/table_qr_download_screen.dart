@@ -16,6 +16,8 @@ import '../../core/models/restaurant_model.dart';
 import '../../core/models/table_model.dart';
 import '../../core/navigation/storefront_route.dart';
 import '../../core/network/api_endpoints.dart';
+import '../../core/utils/storefront_share_helper.dart';
+import '../../core/widgets/pos_screen_top_header.dart';
 import '../storefront/screens/customer_storefront_screen.dart';
 
 /// Table Stand Themes for Designer QR Stand Printing (Matching Reference UI)
@@ -29,6 +31,7 @@ enum TableStandTheme {
 
 class StandThemeConfig {
   final String label;
+  final String shortLabel;
   final String subtitle;
   final List<Color> backgroundGradient;
   final List<Color> buttonGradient;
@@ -39,6 +42,7 @@ class StandThemeConfig {
 
   const StandThemeConfig({
     required this.label,
+    required this.shortLabel,
     required this.subtitle,
     required this.backgroundGradient,
     required this.buttonGradient,
@@ -294,9 +298,10 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       case TableStandTheme.oceanSapphire:
         return const StandThemeConfig(
           label: 'Ocean Sapphire Blue',
+          shortLabel: 'Ocean Sapphire',
           subtitle: 'Cobalt deep ocean with bright cyan highlights',
-          backgroundGradient: [Color(0xFF0B2545), Color(0xFF134074)],
-          buttonGradient: [Color(0xFF0052FF), Color(0xFF38BDF8)],
+          backgroundGradient: [Color(0xFF062552), Color(0xFF0A3A75), Color(0xFF072D5E)],
+          buttonGradient: [Color(0xFF0057FF), Color(0xFF1D61E7)],
           qrEyeColor: Color(0xFF0B2545),
           qrDataColor: Color(0xFF134074),
           accentPillBg: Color(0xFFEFF6FF),
@@ -305,6 +310,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       case TableStandTheme.midnightCharcoal:
         return const StandThemeConfig(
           label: 'Midnight Onyx & Slate',
+          shortLabel: 'Midnight Onyx',
           subtitle: 'Deep charcoal slate with electric cyan accents',
           backgroundGradient: [Color(0xFF181B20), Color(0xFF23272F)],
           buttonGradient: [Color(0xFF0284C7), Color(0xFF06B6D4)],
@@ -316,6 +322,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       case TableStandTheme.goldenAmber:
         return const StandThemeConfig(
           label: 'Golden Amber & Honey',
+          shortLabel: 'Golden Amber',
           subtitle: 'Rich warm sunburst amber and gold',
           backgroundGradient: [Color(0xFFD97706), Color(0xFFF59E0B)],
           buttonGradient: [Color(0xFFD97706), Color(0xFFF59E0B)],
@@ -327,6 +334,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       case TableStandTheme.royalEmerald:
         return const StandThemeConfig(
           label: 'Royal Emerald Green',
+          shortLabel: 'Royal Emerald',
           subtitle: 'Deep forest emerald with fresh mint accents',
           backgroundGradient: [Color(0xFF064E3B), Color(0xFF047857)],
           buttonGradient: [Color(0xFF059669), Color(0xFF10B981)],
@@ -338,6 +346,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       case TableStandTheme.crimsonRuby:
         return const StandThemeConfig(
           label: 'Crimson Ruby Wine',
+          shortLabel: 'Crimson Ruby',
           subtitle: 'Luxurious ruby wine with warm gold accents',
           backgroundGradient: [Color(0xFF881337), Color(0xFFBE123C)],
           buttonGradient: [Color(0xFFBE123C), Color(0xFFF43F5E)],
@@ -631,6 +640,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       }
 
       final tCode = _formatTableCode(table.tableNumber);
+      final directUrl = _buildTableDirectUrl(table.tableNumber);
       final fileName = 'Table_${tCode}_Standee_QR.png';
 
       if (!kIsWeb) {
@@ -658,19 +668,25 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
               action: SnackBarAction(
                 label: 'Share',
                 textColor: Colors.white,
-                onPressed: () => SharePlus.instance.share(ShareParams(
-                  files: [XFile(file.path)],
-                  text: 'Scan to order at $_restaurantName - ${table.name}',
-                )),
+                onPressed: () => StorefrontShareHelper.shareBytesWithText(
+                  bytes: bytes,
+                  fileName: fileName,
+                  text:
+                      'Scan to order at $_restaurantName - ${table.name} ($tCode):\n👉 $directUrl',
+                  subject: '$_restaurantName - ${table.name} ($tCode)',
+                ),
               ),
             ),
           );
         }
       } else {
-        await SharePlus.instance.share(ShareParams(
-          files: [XFile.fromData(bytes, name: fileName, mimeType: 'image/png')],
-          text: 'Table $tCode QR Standee - $_restaurantName',
-        ));
+        await StorefrontShareHelper.shareBytesWithText(
+          bytes: bytes,
+          fileName: fileName,
+          text:
+              'Table $tCode QR Standee - $_restaurantName\n👉 $directUrl',
+          subject: '$_restaurantName - Table $tCode QR',
+        );
       }
     } catch (e) {
       debugPrint('[TableQrDownloadScreen] Download error: $e');
@@ -684,22 +700,16 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
     final tCode = _formatTableCode(table.tableNumber);
 
     try {
-      Uint8List? bytes;
-      if (key != null) {
-        bytes = await _captureWidgetImage(key);
-      }
-
-      final shareText = '🍽️ $_restaurantName - ${table.name} ($tCode)\n'
-          'Scan our table QR to view our digital menu and order directly from your table:\n$directUrl';
-
-      if (bytes != null && !kIsWeb) {
-        final dir = await getTemporaryDirectory();
-        final file = File('${dir.path}/Table_${tCode}_Standee.png');
-        await file.writeAsBytes(bytes);
-        await SharePlus.instance.share(ShareParams(files: [XFile(file.path)], text: shareText));
-      } else {
-        await SharePlus.instance.share(ShareParams(text: shareText));
-      }
+      await StorefrontShareHelper.shareQrCodeWithLink(
+        boundaryKey: key,
+        restaurantName: _restaurantName,
+        storeUrl: directUrl,
+        slug: '${_companySlug}_$tCode',
+        eyeColor: _blueBrand,
+        customText:
+            '🍽️ $_restaurantName - ${table.name} ($tCode)\nScan our table QR to view our digital menu and order directly from your table:\n👉 $directUrl',
+        customSubject: '$_restaurantName - ${table.name} ($tCode)',
+      );
     } catch (e) {
       debugPrint('[TableQrDownloadScreen] Share error: $e');
     }
@@ -712,6 +722,10 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
     try {
       int successCount = 0;
       final List<XFile> filesToShare = [];
+      final storefrontLink = buildPublicStorefrontUri(
+        _companySlug,
+        restaurantCode: _restaurantCode,
+      ).toString();
 
       for (final table in _filteredTables) {
         final keyId = 'table_${table.id}_${table.tableNumber}';
@@ -726,6 +740,10 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
               final file = File('${dir.path}/$fileName');
               await file.writeAsBytes(bytes);
               filesToShare.add(XFile(file.path));
+            } else {
+              filesToShare.add(
+                XFile.fromData(bytes, name: fileName, mimeType: 'image/png'),
+              );
             }
             successCount++;
           }
@@ -755,7 +773,8 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     textColor: Colors.white,
                     onPressed: () => SharePlus.instance.share(ShareParams(
                       files: filesToShare,
-                      text: 'All Table QR Stands - $_restaurantName',
+                      text:
+                          'All Table QR Stands - $_restaurantName\n👉 $storefrontLink',
                     )),
                   )
                 : null,
@@ -1320,199 +1339,260 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
   Widget build(BuildContext context) {
     _initKeys();
 
-    return Scaffold(
-      backgroundColor: _bgCanvas,
-      // RESPONSIVE APPBAR MATCHING POS SCREEN (TABLE COUNT PILL REMOVED PER USER REQUEST)
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(62),
-        child: Container(
-          decoration: BoxDecoration(
-            color: _surface,
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFC5D1E0).withValues(alpha: 0.5),
-                offset: const Offset(0, 2),
-                blurRadius: 6,
-              ),
-            ],
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(
-                children: [
-                  // Back Button with Soft Neumorphic Raised Effect
-                  InkWell(
-                    onTap: () => Navigator.pop(context),
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: _surface,
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: _neumorphicRaised,
-                      ),
-                      child: const Icon(Icons.arrow_back_rounded, color: _textDark, size: 20),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-
-                  // Dynamic Restaurant Logo Emblem
-                  _buildProfileLogoWidget(
-                    size: 38,
-                    borderColor: _blueBrand,
-                    borderWidth: 1.5,
-                    isCircular: true,
-                  ),
-                  const SizedBox(width: 10),
-
-                  // Title & Info (Table count pill removed from top per user request)
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _restaurantName,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w900,
-                            color: _textDark,
-                            letterSpacing: -0.2,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 1),
-                        const Text(
-                          'Table QR Standees',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: _textMuted,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(width: 8),
-
-                  // Download All Button (Vibrant Blue Pill matching POS)
-                  InkWell(
-                    onTap: _isDownloadingAll ? null : _downloadAllTableQrs,
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      height: 38,
-                      padding: const EdgeInsets.symmetric(horizontal: 13),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF0052FF), Color(0xFF2563EB)],
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0052FF).withValues(alpha: 0.35),
-                            offset: const Offset(0, 2),
-                            blurRadius: 5,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_isDownloadingAll)
-                            const SizedBox(
-                              width: 13,
-                              height: 13,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            )
-                          else
-                            const Icon(Icons.download_rounded, size: 16, color: Colors.white),
-                          const SizedBox(width: 5),
-                          Text(
-                            _isDownloadingAll ? 'Saving...' : 'Download All',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Color(0xFF031024),
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Color(0xFFF6F9FE),
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: const Color(0xFF031024),
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Color(0xFF031024),
+                Color(0xFF072146),
+                Color(0xFF0A2E5C),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
           ),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 1. NEUMORPHIC SEARCH & CONTROLS (CURVED BOXES + 100% VISIBLE OPTION TEXTS)
-            _buildNeumorphicFilterAndThemeBar(),
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                PosScreenTopHeader(
+                  storeTitle: _restaurantName,
+                  onLogoTap: () => Navigator.maybePop(context),
+                  onStoreTap: () => Navigator.maybePop(context),
+                ),
+                Expanded(
+                  child: Container(
+                    key: const ValueKey('table_qr_curved_sheet'),
+                    width: double.infinity,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xFFFFFFFF),
+                          Color(0xFFF5F8FD),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(32),
+                      ),
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 980),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildStandeeSubHeaderBar(),
+                                const SizedBox(height: 14),
+                                _buildNeumorphicFilterAndThemeBar(),
+                                const SizedBox(height: 18),
+                                if (_filteredTables.isEmpty)
+                                  _buildEmptyState()
+                                else
+                                  LayoutBuilder(
+                                    builder: (context, constraints) {
+                                      final width = constraints.maxWidth;
+                                      final crossAxisCount =
+                                          width > 1000 ? 3 : (width > 640 ? 2 : 1);
+                                      final itemWidth =
+                                          (width - ((crossAxisCount - 1) * 16)) /
+                                              crossAxisCount;
 
-            const SizedBox(height: 16),
-
-            // 2. DESIGNER TABLE QR CARDS GRID (WITH CENTERED QR CODE + REMOVED POWERED BY APNA POS)
-            if (_filteredTables.isEmpty)
-              _buildEmptyState()
-            else
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
-                  final crossAxisCount = width > 1100 ? 3 : (width > 680 ? 2 : 1);
-                  final itemWidth = (width - ((crossAxisCount - 1) * 16)) / crossAxisCount;
-
-                  return Wrap(
-                    spacing: 16,
-                    runSpacing: 20,
-                    children: _filteredTables.map((table) {
-                      return SizedBox(
-                        width: itemWidth,
-                        child: _buildDesignerTableCard(table),
-                      );
-                    }).toList(),
-                  );
-                },
-              ),
-            const SizedBox(height: 40),
-          ],
+                                      return Wrap(
+                                        spacing: 16,
+                                        runSpacing: 24,
+                                        children: _filteredTables.map((table) {
+                                          return SizedBox(
+                                            width: itemWidth,
+                                            child: _buildDesignerTableCard(table),
+                                          );
+                                        }).toList(),
+                                      );
+                                    },
+                                  ),
+                                const SizedBox(height: 24),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  /// Neumorphic Filter and Theme Bar with beautifully curved corners and 100% visible texts
+  Widget _buildStandeeSubHeaderBar() {
+    return Row(
+      children: [
+        InkWell(
+          onTap: () => Navigator.pop(context),
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.arrow_back_rounded,
+              color: _textDark,
+              size: 19,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        _buildProfileLogoWidget(
+          size: 38,
+          borderColor: const Color(0xFFE2E8F0),
+          borderWidth: 1.4,
+          isCircular: true,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _restaurantName,
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: _textDark,
+                  letterSpacing: -0.2,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 1),
+              const Text(
+                'Table QR Standee',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: _textMuted,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        InkWell(
+          key: const ValueKey('table_qr_download_all_btn'),
+          onTap: _isDownloadingAll ? null : _downloadAllTableQrs,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF0057FF), Color(0xFF1D61E7)],
+              ),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0057FF).withValues(alpha: 0.30),
+                  offset: const Offset(0, 3),
+                  blurRadius: 8,
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_isDownloadingAll)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                else
+                  const Icon(Icons.download_rounded, size: 16, color: Colors.white),
+                const SizedBox(width: 6),
+                Text(
+                  _isDownloadingAll ? 'Saving...' : 'Download All',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Filter, Standee Controls & Floor Selector matching the mockup pills cleanly
   Widget _buildNeumorphicFilterAndThemeBar() {
     final activeThemeConfig = _getThemeConfig(_currentTheme);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Full Width Sunken Search Bar with Sleek Curved Corners (radius: 22)
+        // 1. Search Bar
         Container(
-          height: 46,
+          height: 44,
           decoration: BoxDecoration(
-            color: const Color(0xFFE8EEF5),
+            color: Colors.white,
             borderRadius: BorderRadius.circular(22),
-            boxShadow: _neumorphicSunken,
-            border: Border.all(color: const Color(0xFFD6E2F0), width: 1.0),
+            border: Border.all(color: const Color(0xFFE2E8F0), width: 1.1),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withValues(alpha: 0.04),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: TextField(
             onChanged: (v) => setState(() => _searchQuery = v),
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _textDark),
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: _textDark,
+            ),
             decoration: InputDecoration(
               hintText: 'Search table (e.g. 01, Table 5)...',
               hintStyle: const TextStyle(fontSize: 12.5, color: _textMuted),
-              prefixIcon: const Icon(Icons.search_rounded, size: 18, color: _textMuted),
+              prefixIcon: const Icon(Icons.search_rounded, size: 19, color: _textDark),
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.clear_rounded, size: 16, color: _textMuted),
@@ -1520,175 +1600,215 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     )
                   : null,
               border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              contentPadding: const EdgeInsets.symmetric(vertical: 11),
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 11),
 
-        // Standee Options Row with Curved Corners (radius: 20)
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              // 1. Standee Background Image Button
-              InkWell(
+        // 2. Two Equal Standee Customization Pill Buttons
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: const ValueKey('table_qr_standee_bg_btn'),
                 onTap: _showBackgroundSelectorModal,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(21),
                 child: Container(
                   height: 42,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
-                    color: _customStandeeBg != null ? const Color(0xFF0F2B48) : _surface,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: _neumorphicRaised,
+                    color: _customStandeeBg != null
+                        ? const Color(0xFF0F2B48)
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(21),
                     border: Border.all(
-                      color: _customStandeeBg != null ? Colors.transparent : Colors.white,
-                      width: 1.2,
+                      color: _customStandeeBg != null
+                          ? Colors.transparent
+                          : const Color(0xFFE2E8F0),
+                      width: 1.1,
                     ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
-                        Icons.wallpaper_rounded,
-                        size: 16,
-                        color: _customStandeeBg != null ? const Color(0xFF38BDF8) : _blueBrand,
+                        Icons.image_outlined,
+                        size: 16.5,
+                        color: _customStandeeBg != null
+                            ? const Color(0xFF38BDF8)
+                            : const Color(0xFF2563EB),
                       ),
-                      const SizedBox(width: 7),
-                      Text(
-                        _customStandeeBg != null ? 'Custom Background Active' : 'Standee Background',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: _customStandeeBg != null ? Colors.white : _textDark,
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _customStandeeBg != null
+                                ? 'Custom Background'
+                                : 'Standee Background',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                              color: _customStandeeBg != null
+                                  ? Colors.white
+                                  : _textDark,
+                            ),
+                          ),
                         ),
                       ),
                       if (_customStandeeBg != null) ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         GestureDetector(
                           onTap: () => _updateStandeeBackground(null),
-                          child: const Icon(Icons.close_rounded, size: 15, color: Colors.white70),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 14,
+                            color: Colors.white70,
+                          ),
                         ),
                       ],
                     ],
                   ),
                 ),
               ),
-
-              const SizedBox(width: 10),
-
-              // 2. Stand Theme Selector Button (Opens Modal with 100% visible text & high-contrast swatches)
-              InkWell(
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: InkWell(
+                key: const ValueKey('table_qr_theme_btn'),
                 onTap: _showThemeSelectorModal,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(21),
                 child: Container(
                   height: 42,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
-                    color: _surface,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: _neumorphicRaised,
-                    border: Border.all(color: Colors.white, width: 1.2),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(21),
+                    border: Border.all(
+                      color: const Color(0xFFE2E8F0),
+                      width: 1.1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Container(
                         width: 14,
                         height: 14,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: LinearGradient(colors: activeThemeConfig.backgroundGradient),
-                          border: Border.all(color: const Color(0xFFCBD5E1), width: 1),
+                          gradient: LinearGradient(
+                            colors: activeThemeConfig.buttonGradient,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        activeThemeConfig.label,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: _textDark,
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            activeThemeConfig.shortLabel,
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                              color: _textDark,
+                            ),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.arrow_drop_down_rounded, size: 20, color: _blueBrand),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(width: 10),
-
-              // 3. Edit Table Count Pill
-              InkWell(
-                onTap: _showEditTableCountDialog,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  height: 42,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: _surface,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: _neumorphicRaised,
-                    border: Border.all(color: Colors.white, width: 1.2),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.table_restaurant_rounded, size: 15, color: _navyBrand),
-                      const SizedBox(width: 6),
-                      Text(
-                        '$_maxTableCount Tables',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _navyBrand),
+                      const SizedBox(width: 2),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 18,
+                        color: Color(0xFF475569),
                       ),
                     ],
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 11),
 
-        // Floor Filter Chips with Curved Pill Corners (radius: 24)
+        // 3. Floor Filter Pills Row (Equal height pills; long-press All Tables to configure table count)
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: _floors.map((floor) {
+              final isAll = floor == 'All';
               final isSelected = _selectedFloor == floor;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: GestureDetector(
                   onTap: () => setState(() => _selectedFloor = floor),
+                  onLongPress: isAll ? _showEditTableCountDialog : null,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7.5),
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
-                      color: isSelected ? _blueBrand : _surface,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: isSelected
-                          ? [
-                              BoxShadow(
-                                color: _blueBrand.withValues(alpha: 0.4),
-                                offset: const Offset(0, 3),
-                                blurRadius: 6,
-                              ),
-                            ]
-                          : _neumorphicRaised,
+                      gradient: isSelected
+                          ? const LinearGradient(
+                              colors: [Color(0xFF0057FF), Color(0xFF1D61E7)],
+                            )
+                          : null,
+                      color: isSelected ? null : Colors.white,
+                      borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                        color: isSelected ? Colors.transparent : Colors.white.withValues(alpha: 0.8),
+                        color: isSelected
+                            ? Colors.transparent
+                            : const Color(0xFFE2E8F0),
                         width: 1,
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: isSelected
+                              ? _blueBrand.withValues(alpha: 0.28)
+                              : const Color(0xFF0F172A).withValues(alpha: 0.04),
+                          offset: const Offset(0, 2),
+                          blurRadius: 6,
+                        ),
+                      ],
                     ),
-                    child: Text(
-                      floor == 'All' ? 'All Tables ($_maxTableCount)' : floor,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                        color: isSelected ? Colors.white : _textDark,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!isAll) ...[
+                          Icon(
+                            Icons.apartment_rounded,
+                            size: 14.5,
+                            color: isSelected ? Colors.white : const Color(0xFF475569),
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Text(
+                          isAll ? 'All Tables ($_maxTableCount)' : floor,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight:
+                                isSelected ? FontWeight.w800 : FontWeight.w600,
+                            color: isSelected ? Colors.white : _textDark,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1700,7 +1820,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
     );
   }
 
-  /// Designer Table Card with curved box corners (radius: 28) and centered QR code
+  /// Designer Table Card + Equal Action Buttons matching the reference image
   Widget _buildDesignerTableCard(TableModel table) {
     final keyId = 'table_${table.id}_${table.tableNumber}';
     final cardKey = _cardKeys.putIfAbsent(keyId, () => GlobalKey());
@@ -1708,144 +1828,161 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
     final tCode = _formatTableCode(table.tableNumber);
     final cfg = _getThemeConfig(_currentTheme);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: _surface,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: _neumorphicRaised,
-        border: Border.all(color: Colors.white, width: 1.5),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 1. REPAINT BOUNDARY: STYLISH STAND CARD WITH CURVED CORNERS (radius: 26)
-          RepaintBoundary(
-            key: cardKey,
-            child: _buildDesignerStandWidget(table, tCode, directUrl, cfg),
-          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. DESIGNER STAND CARD
+        RepaintBoundary(
+          key: cardKey,
+          child: _buildDesignerStandWidget(table, tCode, directUrl, cfg),
+        ),
 
-          const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
-          // 2. PRIMARY ACTION: DOWNLOAD QR STANDEE (radius: 20)
-          Container(
-            height: 44,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: cfg.buttonGradient,
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: cfg.buttonGradient.first.withValues(alpha: 0.35),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+        // 2. PRIMARY ACTION: DOWNLOAD QR
+        Container(
+          key: ValueKey('table_qr_download_btn_${table.tableNumber}'),
+          height: 46,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: cfg.buttonGradient,
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
             ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => _downloadTableQrImage(table),
-                child: const Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.download_rounded, color: Colors.white, size: 17),
-                      SizedBox(width: 8),
-                      Text(
-                        'Download QR',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 13,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 10),
-
-          // 3. SECONDARY CONTROLS (Share, Preview, Copy Link with radius: 16)
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: _surface,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: _neumorphicRaised,
-                  ),
-                  child: TextButton.icon(
-                    onPressed: () => _shareTableQr(table),
-                    icon: const Icon(Icons.share_rounded, size: 14, color: _navyBrand),
-                    label: const Text(
-                      'Share',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _navyBrand),
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Container(
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: _surface,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: _neumorphicRaised,
-                  ),
-                  child: TextButton.icon(
-                    onPressed: () => _openStorefrontPreview(table),
-                    icon: const Icon(Icons.visibility_outlined, size: 14, color: Color(0xFF0D9488)),
-                    label: const Text(
-                      'Preview',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF0D9488)),
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: _surface,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: _neumorphicRaised,
-                ),
-                child: IconButton(
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.copy_rounded, size: 15, color: _blueBrand),
-                  tooltip: 'Copy Direct Link',
-                  onPressed: () => _copyToClipboard(directUrl, 'Table $tCode QR Link'),
-                ),
+            borderRadius: BorderRadius.circular(23),
+            boxShadow: [
+              BoxShadow(
+                color: cfg.buttonGradient.first.withValues(alpha: 0.30),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
-        ],
-      ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(23),
+              onTap: () => _downloadTableQrImage(table),
+              child: const Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.download_rounded, color: Colors.white, size: 18),
+                    SizedBox(width: 7),
+                    Text(
+                      'Download QR',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 10),
+
+        // 3. TWO EQUAL SECONDARY CONTROLS (Share & Preview; long-press Share copies direct link)
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                key: ValueKey('table_qr_share_btn_${table.tableNumber}'),
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(21),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(21),
+                    onTap: () => _shareTableQr(table),
+                    onLongPress: () => _copyToClipboard(directUrl, 'Table $tCode QR Link'),
+                    child: const Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.share_rounded, size: 16, color: _navyBrand),
+                          SizedBox(width: 6),
+                          Text(
+                            'Share',
+                            style: TextStyle(
+                              fontSize: 12.8,
+                              fontWeight: FontWeight.w700,
+                              color: _navyBrand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Container(
+                key: ValueKey('table_qr_preview_btn_${table.tableNumber}'),
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(21),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(21),
+                    onTap: () => _openStorefrontPreview(table),
+                    child: const Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.visibility_rounded, size: 16, color: Color(0xFF0D9488)),
+                          SizedBox(width: 6),
+                          Text(
+                            'Preview',
+                            style: TextStyle(
+                              fontSize: 12.8,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0D9488),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
-  /// Designer Standee Widget (Perfect QR Center, Curved Corners, "Powered by Apna POS" Removed)
+  /// Designer Standee Widget matching the reference image details
   Widget _buildDesignerStandWidget(
     TableModel table,
     String tCode,
@@ -1859,9 +1996,9 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
         borderRadius: BorderRadius.circular(26),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: const Color(0xFF051C48).withValues(alpha: 0.22),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -1875,44 +2012,58 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
               child: _buildStandeeBackground(cfg),
             ),
 
-            // 2. High-Contrast Dark Translucent Overlay (Ensures text & QR pop cleanly)
-            Positioned.fill(
-              child: Container(
-                color: Colors.black.withValues(
-                  alpha: _customStandeeBg != null ? 0.42 : 0.0,
+            // 2. Subtle geometric wave facets on gradient standee OR dark contrast scrim over photos
+            if (_customStandeeBg == null)
+              const Positioned.fill(
+                child: CustomPaint(painter: _StandeeFacetPainter()),
+              )
+            else
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.42),
                 ),
               ),
-            ),
 
             // 3. Foreground Standee Content
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Top Capsule Badge: TABLE 01-A (Curved pill radius: 20)
+                  // Top Capsule Badge: [storefront icon] TABLE 01
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(22),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          blurRadius: 6,
+                          color: Colors.black.withValues(alpha: 0.22),
+                          blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
                       ],
                     ),
-                    child: Text(
-                      'TABLE $tableNumClean',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.8,
-                        color: Color(0xFF0F172A),
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.storefront_rounded,
+                          size: 15,
+                          color: Color(0xFF0F172A),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'TABLE $tableNumClean',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.8,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
 
@@ -1924,10 +2075,10 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     height: 62,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2.5),
+                      border: Border.all(color: Colors.white, width: 2.2),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
+                          color: Colors.black.withValues(alpha: 0.30),
                           blurRadius: 8,
                           offset: const Offset(0, 3),
                         ),
@@ -1935,7 +2086,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     ),
                     child: ClipOval(
                       child: _buildProfileLogoWidget(
-                        size: 57,
+                        size: 58,
                         borderColor: Colors.transparent,
                         borderWidth: 0,
                         isCircular: true,
@@ -1949,12 +2100,12 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                   Text(
                     _restaurantName,
                     style: const TextStyle(
-                      fontSize: 18,
+                      fontSize: 18.5,
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
-                      letterSpacing: 0.4,
+                      letterSpacing: 0.2,
                       shadows: [
-                        Shadow(color: Colors.black54, blurRadius: 6, offset: Offset(0, 1.5)),
+                        Shadow(color: Colors.black45, blurRadius: 6, offset: Offset(0, 1.5)),
                       ],
                     ),
                     textAlign: TextAlign.center,
@@ -1962,9 +2113,40 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
 
+                  const SizedBox(height: 8),
+
+                  // Cutlery Divider Row: ──────── 🍴 ────────
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 1,
+                            color: Colors.white.withValues(alpha: 0.30),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Icon(
+                            Icons.restaurant_rounded,
+                            size: 14,
+                            color: Colors.white.withValues(alpha: 0.90),
+                          ),
+                        ),
+                        Expanded(
+                          child: Container(
+                            height: 1,
+                            color: Colors.white.withValues(alpha: 0.30),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
                   const SizedBox(height: 14),
 
-                  // Pure White Card Holding Sharp QR Code (Mathematically Centered, Curved radius: 22, Decreased Width)
+                  // Pure White Card Holding Sharp QR Code
                   Center(
                     child: Container(
                       width: 196,
@@ -1988,7 +2170,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                             data: directUrl,
                             version: QrVersions.auto,
                             size: 168,
-                            padding: EdgeInsets.zero, // Symmetric zero offset ensures mathematical centering
+                            padding: EdgeInsets.zero,
                             gapless: true,
                             errorCorrectionLevel: QrErrorCorrectLevel.H,
                             eyeStyle: QrEyeStyle(
@@ -2000,7 +2182,6 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                               color: cfg.qrDataColor,
                             ),
                           ),
-                          // Branded micro logo badge in exact center of QR
                           Container(
                             width: 38,
                             height: 38,
@@ -2028,19 +2209,25 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     ),
                   ),
 
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
 
-                  // SCAN FOR MENU ("Powered by Apna POS" removed per user request)
-                  const Text(
-                    'SCAN FOR MENU',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.4,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(color: Colors.black54, blurRadius: 5, offset: Offset(0, 1.5)),
-                      ],
+                  // [ SCAN FOR MENU ] with crisp viewfinder brackets
+                  CustomPaint(
+                    painter: const _ScanBracketPainter(),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                      child: Text(
+                        'SCAN FOR MENU',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.6,
+                          color: Colors.white,
+                          shadows: [
+                            Shadow(color: Colors.black45, blurRadius: 4, offset: Offset(0, 1)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -2057,9 +2244,16 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       padding: const EdgeInsets.all(40),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: _surface,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: _neumorphicRaised,
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: const Column(
         children: [
@@ -2078,4 +2272,86 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
       ),
     );
   }
+}
+
+class _StandeeFacetPainter extends CustomPainter {
+  const _StandeeFacetPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final topArc = Paint()
+      ..color = Colors.white.withValues(alpha: 0.055)
+      ..style = PaintingStyle.fill;
+
+    final p1 = Path()
+      ..moveTo(0, size.height * 0.16)
+      ..quadraticBezierTo(
+        size.width * 0.45,
+        size.height * 0.04,
+        size.width,
+        size.height * 0.24,
+      )
+      ..lineTo(size.width, 0)
+      ..lineTo(0, 0)
+      ..close();
+    canvas.drawPath(p1, topArc);
+
+    final bottomWave = Paint()
+      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.08)
+      ..style = PaintingStyle.fill;
+
+    final p2 = Path()
+      ..moveTo(size.width * 0.15, size.height)
+      ..quadraticBezierTo(
+        size.width * 0.55,
+        size.height * 0.72,
+        size.width,
+        size.height * 0.58,
+      )
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(p2, bottomWave);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ScanBracketPainter extends CustomPainter {
+  const _ScanBracketPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.75)
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    const arm = 7.0;
+    const r = 3.0;
+
+    // Top-left & bottom-left bracket '['
+    final left = Path()
+      ..moveTo(arm, 0)
+      ..lineTo(r, 0)
+      ..quadraticBezierTo(0, 0, 0, r)
+      ..lineTo(0, size.height - r)
+      ..quadraticBezierTo(0, size.height, r, size.height)
+      ..lineTo(arm, size.height);
+    canvas.drawPath(left, paint);
+
+    // Top-right & bottom-right bracket ']'
+    final right = Path()
+      ..moveTo(size.width - arm, 0)
+      ..lineTo(size.width - r, 0)
+      ..quadraticBezierTo(size.width, 0, size.width, r)
+      ..lineTo(size.width, size.height - r)
+      ..quadraticBezierTo(size.width, size.height, size.width - r, size.height)
+      ..lineTo(size.width - arm, size.height);
+    canvas.drawPath(right, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

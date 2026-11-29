@@ -5,6 +5,7 @@ import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/core/models/restaurant_model.dart';
 import 'package:apna_pos/core/models/user_model.dart';
 import 'package:apna_pos/core/services/sound_service.dart';
+import 'package:apna_pos/core/services/socket_service.dart';
 import 'package:apna_pos/core/widgets/liquid_wallet_balance_popup.dart';
 import 'package:apna_pos/features/dashboard/main_layout.dart';
 import 'package:apna_pos/features/wallet/wallet_screen.dart';
@@ -158,6 +159,90 @@ void main() {
 
       // After closing transition completes, popup is dismissed
       expect(find.text('Available Balance'), findsNothing);
+    });
+  });
+
+  testWidgets('Redesigned popup avoids label truncation on mobile and omits any sync label', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LiquidWalletBalancePopup(
+            isOpen: true,
+            balance: 63.09,
+            onClose: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Available Balance'), findsOneWidget);
+    expect(find.text('₹63.09'), findsOneWidget);
+    expect(find.textContaining('Sync'), findsNothing);
+    expect(find.textContaining('sync'), findsNothing);
+    expect(find.textContaining('Live'), findsNothing);
+
+    final labelBox = tester.getSize(find.text('Available Balance'));
+    expect(labelBox.width, greaterThan(90));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Open popup reflects real-time balance updates from SocketService without sync label', (WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await tester.binding.setSurfaceSize(const Size(412, 840));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MainLayout(),
+        ),
+      );
+      await tester.pump();
+      await Future.delayed(const Duration(milliseconds: 300));
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('Khazana Wallet'));
+      await tester.pump();
+      await Future.delayed(const Duration(milliseconds: 350));
+      await tester.pump();
+
+      expect(find.text('Available Balance'), findsOneWidget);
+      expect(find.text('₹78.01'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(LiquidWalletBalancePopup),
+          matching: find.textContaining('Sync'),
+        ),
+        findsNothing,
+      );
+
+      // Push real-time socket update (num and String forms)
+      SocketService().onWalletUpdated?.call({
+        'balance': 142.50,
+        'type': 'CREDIT',
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(DatabaseService().walletBalance, 142.50);
+      expect(find.text('₹142.50'), findsOneWidget);
+
+      SocketService().onWalletUpdated?.call({
+        'walletBalance': '140.50',
+        'type': 'DEBIT',
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(DatabaseService().walletBalance, 140.50);
+      expect(find.text('₹140.50'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -8,6 +8,7 @@ const router = express.Router();
 router.use(authMiddleware);
 
 // Configuration & programs
+router.get('/channels', (req, res, next) => loyaltyController.getChannels(req, res, next));
 router.get('/programs', (req, res, next) => loyaltyController.getPrograms(req, res, next));
 router.get('/config', (req, res, next) => loyaltyController.getVisitConfig(req, res, next));
 router.post('/config', (req, res, next) => loyaltyController.saveVisitConfig(req, res, next));

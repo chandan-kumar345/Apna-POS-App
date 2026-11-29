@@ -27,6 +27,9 @@ typedef OrderCreatedCallback = void Function(OrderModel order);
 typedef OrderDeletedCallback = void Function(Map<String, dynamic> data);
 typedef SubscriptionUpdateCallback = void Function(Map<String, dynamic> data);
 typedef LoyaltyUpdatedCallback = void Function(Map<String, dynamic> data);
+typedef WalletUpdatedCallback = void Function(Map<String, dynamic> data);
+typedef DeliverySettingsUpdatedCallback = void Function(Map<String, dynamic> data);
+typedef PaymentSettingsUpdatedCallback = void Function(Map<String, dynamic> data);
 typedef WhatsAppMessageCallback = void Function(Map<String, dynamic> data);
 typedef WhatsAppChatUpdateCallback = void Function(Map<String, dynamic> data);
 typedef WhatsAppMessageUpdatedCallback = void Function(Map<String, dynamic> data);
@@ -58,6 +61,9 @@ class SocketService {
   OrderDeletedCallback? onOrderDeleted;
   SubscriptionUpdateCallback? onSubscriptionUpdated;
   LoyaltyUpdatedCallback? onLoyaltyUpdated;
+  WalletUpdatedCallback? onWalletUpdated;
+  DeliverySettingsUpdatedCallback? onDeliverySettingsUpdated;
+  PaymentSettingsUpdatedCallback? onPaymentSettingsUpdated;
   WhatsAppMessageCallback? onWhatsAppMessage;
   WhatsAppChatUpdateCallback? onWhatsAppChatUpdated;
   WhatsAppMessageUpdatedCallback? onWhatsAppMessageUpdated;
@@ -183,6 +189,17 @@ class SocketService {
       // Real-time customer loyalty points & cashback balance updates
       socket.on('loyalty:updated', (data) => _handleLoyaltyUpdated(data));
 
+      // Real-time business messaging wallet balance updates
+      socket.on('wallet:updated', (data) => _handleWalletUpdated(data));
+      socket.on('wallet:balance_updated', (data) => _handleWalletUpdated(data));
+      socket.on('wallet_updated', (data) => _handleWalletUpdated(data));
+
+      // Real-time delivery settings updates
+      socket.on('delivery_settings_updated', (data) => _handleDeliverySettingsUpdated(data));
+
+      // Real-time payment settings updates
+      socket.on('payment_settings_updated', (data) => _handlePaymentSettingsUpdated(data));
+
       // Instant push notification delivery (<50ms)
       socket.on('notification:new', (data) => _handleNotificationNew(data));
 
@@ -255,6 +272,47 @@ class SocketService {
       }
     } catch (e) {
       debugPrint('[SocketService] Error processing loyalty:updated event: $e');
+    }
+  }
+
+  void _handleWalletUpdated(dynamic data) {
+    try {
+      if (data == null) return;
+      final Map<String, dynamic> rawMap =
+          data is Map ? Map<String, dynamic>.from(data) : {};
+      if (rawMap.isNotEmpty) {
+        debugPrint('[SocketService] Received wallet:updated event: ${rawMap['balance'] ?? rawMap['walletBalance']}');
+        onWalletUpdated?.call(rawMap);
+      }
+    } catch (e) {
+      debugPrint('[SocketService] Error processing wallet:updated event: $e');
+    }
+  }
+
+  void _handleDeliverySettingsUpdated(dynamic data) {
+    try {
+      if (data == null) return;
+      final Map<String, dynamic> rawMap =
+          data is Map ? Map<String, dynamic>.from(data) : {};
+      if (rawMap.isNotEmpty) {
+        debugPrint('[SocketService] Received delivery_settings_updated event');
+        onDeliverySettingsUpdated?.call(rawMap);
+      }
+    } catch (e) {
+      debugPrint('[SocketService] Error processing delivery_settings_updated event: $e');
+    }
+  }
+
+  void _handlePaymentSettingsUpdated(dynamic data) {
+    try {
+      final Map<String, dynamic> rawMap =
+          data is Map ? Map<String, dynamic>.from(data) : {};
+      if (rawMap.isNotEmpty) {
+        debugPrint('[SocketService] Received payment_settings_updated event');
+        onPaymentSettingsUpdated?.call(rawMap);
+      }
+    } catch (e) {
+      debugPrint('[SocketService] Error processing payment_settings_updated event: $e');
     }
   }
 

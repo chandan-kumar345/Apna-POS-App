@@ -10,11 +10,15 @@ import '../../campaign/mobile/customer_style.dart';
 class CreateLoyaltyProgramScreen extends StatefulWidget {
   final LoyaltyProgramModel? programToEdit;
   final VoidCallback? onSaved;
+  final LoyaltyService? loyaltyService;
+  final List<LoyaltyMetaChannelModel>? initialChannels;
 
   const CreateLoyaltyProgramScreen({
     super.key,
     this.programToEdit,
     this.onSaved,
+    this.loyaltyService,
+    this.initialChannels,
   });
 
   @override
@@ -24,7 +28,8 @@ class CreateLoyaltyProgramScreen extends StatefulWidget {
 
 class _CreateLoyaltyProgramScreenState
     extends State<CreateLoyaltyProgramScreen> {
-  final LoyaltyService _loyaltyService = LoyaltyService();
+  late final LoyaltyService _loyaltyService =
+      widget.loyaltyService ?? LoyaltyService();
   final DatabaseService _db = DatabaseService();
 
   int _currentStep = 0; // 0: Reward, 1: Rules, 2: Message, 3: Review
@@ -49,6 +54,9 @@ class _CreateLoyaltyProgramScreenState
   // Step 3: Message state
   late TextEditingController _messageController;
   bool _sendAutoNotification = true;
+  List<LoyaltyMetaChannelModel> _metaChannels = const [];
+  String _selectedMetaChannelId = '';
+  bool _userPickedMetaChannel = false;
 
   // Step 4: Review state
   bool _activateImmediately = true;
@@ -97,13 +105,93 @@ class _CreateLoyaltyProgramScreenState
       _deliveryEnabled = edit.orderTypes.contains('Delivery');
     }
 
+    _sendAutoNotification = edit?.sendAutoNotification ?? true;
     _messageController = TextEditingController(
       text: edit?.messageTemplate.isNotEmpty == true
           ? edit!.messageTemplate
           : 'Hi {{name}}! 🎉 Earn {{cashback}} cashback on your next order at {{store}}. Valid till {{expiry}}. T&C apply.',
     );
     _activateImmediately = edit?.isActive ?? true;
+    _initMetaChannels(edit);
   }
+
+  void _initMetaChannels(LoyaltyProgramModel? edit) {
+    final cached = widget.initialChannels ?? _loyaltyService.cachedBranding?.channels;
+    final initialList = (cached != null && cached.isNotEmpty)
+        ? cached
+        : _loyaltyService.buildLocalFallbackChannels();
+    _applyMetaChannels(initialList, edit: edit);
+    if (widget.initialChannels == null) {
+      _loadRemoteMetaChannels(edit);
+    }
+  }
+
+  Future<void> _loadRemoteMetaChannels(LoyaltyProgramModel? edit) async {
+    final fetched = await _loyaltyService.fetchLoyaltyChannels(forceRefresh: true);
+    if (!mounted || fetched.isEmpty) return;
+    setState(() {
+      _applyMetaChannels(
+        fetched,
+        edit: _userPickedMetaChannel ? null : edit,
+      );
+    });
+  }
+
+  void _applyMetaChannels(
+    List<LoyaltyMetaChannelModel> list, {
+    LoyaltyProgramModel? edit,
+  }) {
+    final deduped = <String, LoyaltyMetaChannelModel>{};
+    for (final item in list) {
+      deduped[item.id] = item;
+    }
+    if (edit != null &&
+        edit.metaChannel.isNotEmpty &&
+        !deduped.containsKey(edit.metaChannel)) {
+      final isComp = edit.metaChannel == 'softcode_shared' ||
+          edit.metaChannelType == 'softcode_shared';
+      deduped[edit.metaChannel] = LoyaltyMetaChannelModel(
+        id: edit.metaChannel,
+        channelType: edit.metaChannelType.isNotEmpty
+            ? edit.metaChannelType
+            : (isComp ? 'softcode_shared' : 'business_whatsapp'),
+        headerName: edit.metaChannelHeader.isNotEmpty
+            ? edit.metaChannelHeader
+            : (isComp ? 'Apna POSS' : 'My Business'),
+        phoneNumberId: edit.metaPhoneNumberId,
+        connected: isComp,
+        isCompanyChannel: isComp,
+      );
+    }
+
+    _metaChannels = deduped.values.toList();
+    if (_userPickedMetaChannel && deduped.containsKey(_selectedMetaChannelId)) {
+      return;
+    }
+    if (edit != null && edit.metaChannel.isNotEmpty && deduped.containsKey(edit.metaChannel)) {
+      _selectedMetaChannelId = edit.metaChannel;
+      return;
+    }
+
+    final connectedBusiness = _metaChannels
+        .where((c) => !c.isCompanyChannel && c.connected)
+        .firstOrNull;
+    final company = _metaChannels
+        .where((c) => c.isCompanyChannel || c.id == 'softcode_shared')
+        .firstOrNull;
+    _selectedMetaChannelId =
+        connectedBusiness?.id ?? company?.id ?? _metaChannels.firstOrNull?.id ?? '';
+  }
+
+  LoyaltyMetaChannelModel? get _selectedMetaChannel {
+    for (final c in _metaChannels) {
+      if (c.id == _selectedMetaChannelId) return c;
+    }
+    return _metaChannels.firstOrNull;
+  }
+
+  bool get _hasConnectedBusinessChannel =>
+      _metaChannels.any((c) => !c.isCompanyChannel && c.connected);
 
   @override
   void dispose() {
@@ -140,6 +228,15 @@ class _CreateLoyaltyProgramScreenState
     return list.isNotEmpty ? list : ['Dine-In', 'Takeaway', 'Delivery'];
   }
 
+  String? get _step3ChannelError {
+    if (!_sendAutoNotification) return null;
+    final selected = _selectedMetaChannel;
+    if (selected != null && !selected.isCompanyChannel && !selected.connected) {
+      return 'WhatsApp API is not connected for this header. Select Apna POSS or connect your WhatsApp API in Settings.';
+    }
+    return null;
+  }
+
   Future<void> _saveProgram({required bool isDraft}) async {
     if (_nameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -151,8 +248,21 @@ class _CreateLoyaltyProgramScreenState
       return;
     }
 
+    final channelErr = isDraft ? null : _step3ChannelError;
+    if (channelErr != null) {
+      setState(() => _currentStep = 2);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(channelErr),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
 
+    final selectedChannel = _selectedMetaChannel;
     final progId = widget.programToEdit?.id ??
         'prog_cashback_${DateTime.now().millisecondsSinceEpoch}';
     final rate = _currentRateValue;
@@ -179,6 +289,13 @@ class _CreateLoyaltyProgramScreenState
       eligibleCustomers: _eligibleAudience,
       orderTypes: _selectedOrderTypes,
       messageTemplate: _messageController.text.trim(),
+      metaChannel: selectedChannel?.id ?? '',
+      metaChannelType: selectedChannel?.channelType ?? '',
+      metaChannelHeader: selectedChannel?.headerName ?? '',
+      metaPhoneNumberId: (selectedChannel != null && !selectedChannel.isCompanyChannel)
+          ? selectedChannel.phoneNumberId
+          : '',
+      sendAutoNotification: _sendAutoNotification,
       isActive: isDraft ? false : _activateImmediately,
       ordersCount: widget.programToEdit?.ordersCount ?? 0,
       cashbackGiven: widget.programToEdit?.cashbackGiven ?? 0.0,
@@ -221,6 +338,18 @@ class _CreateLoyaltyProgramScreenState
   }
 
   void _onNext() {
+    if (_currentStep == 2) {
+      final channelErr = _step3ChannelError;
+      if (channelErr != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(channelErr),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        return;
+      }
+    }
     if (_currentStep < 3) {
       setState(() => _currentStep += 1);
     } else {
@@ -879,8 +1008,184 @@ class _CreateLoyaltyProgramScreenState
     );
   }
 
-  // STEP 3: Message (Notification template, previews)
+  // STEP 3: Message (Notification template, Meta channel header, previews)
+  Widget _buildMetaChannelSelector() {
+    final selected = _selectedMetaChannel;
+    final hasConnectedBiz = _hasConnectedBusinessChannel;
+    final isSelectedCompany = selected?.isCompanyChannel == true ||
+        selected?.id == 'softcode_shared';
+    final isSelectedConnected = selected?.connected == true || isSelectedCompany;
+
+    final String helperText;
+    final Color helperBg;
+    final Color helperBorder;
+    final Color helperFg;
+    final IconData helperIcon;
+
+    if (!hasConnectedBiz && isSelectedCompany) {
+      helperText =
+          'WhatsApp API is not connected — loyalty messages will go with the Apna POSS header.';
+      helperBg = const Color(0xFFE6F4FA);
+      helperBorder = const Color(0xFF93C5FD);
+      helperFg = const Color(0xFF08435E);
+      helperIcon = Icons.verified_user_outlined;
+    } else if (isSelectedCompany) {
+      helperText = 'Loyalty messages will go with the Apna POSS header.';
+      helperBg = const Color(0xFFE6F4FA);
+      helperBorder = const Color(0xFF93C5FD);
+      helperFg = const Color(0xFF08435E);
+      helperIcon = Icons.verified_user_outlined;
+    } else if (isSelectedConnected && selected != null) {
+      helperText =
+          'Loyalty messages will go from your connected "${selected.headerName}" WhatsApp header.';
+      helperBg = const Color(0xFFE6F7F0);
+      helperBorder = const Color(0xFF86EFAC);
+      helperFg = const Color(0xFF065F46);
+      helperIcon = Icons.check_circle_outline_rounded;
+    } else {
+      helperText =
+          'WhatsApp API is not connected for this header. Select Apna POSS or connect your WhatsApp API in Settings.';
+      helperBg = const Color(0xFFFFF7ED);
+      helperBorder = const Color(0xFFFDBA74);
+      helperFg = const Color(0xFF9A3412);
+      helperIcon = Icons.info_outline_rounded;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text('Meta channel', style: campaignText(14, weight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isSelectedConnected
+                      ? (isSelectedCompany
+                          ? const Color(0xFFE0F2FE)
+                          : const Color(0xFFDCFCE7))
+                      : const Color(0xFFFEE2E2),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  isSelectedCompany
+                      ? 'Apna POSS · Company API'
+                      : (isSelectedConnected ? 'Connected Header' : 'Not connected'),
+                  overflow: TextOverflow.ellipsis,
+                  style: campaignText(
+                    10.5,
+                    weight: FontWeight.w700,
+                    color: isSelectedConnected
+                        ? (isSelectedCompany
+                            ? const Color(0xFF0369A1)
+                            : const Color(0xFF15803D))
+                        : const Color(0xFFB91C1C),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x060F2942),
+                blurRadius: 6,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              key: const ValueKey('loyalty_meta_channel_dropdown'),
+              isExpanded: true,
+              value: _metaChannels.any((c) => c.id == _selectedMetaChannelId)
+                  ? _selectedMetaChannelId
+                  : _metaChannels.firstOrNull?.id,
+              icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Color(0xFF08435E)),
+              style: campaignText(13.5, weight: FontWeight.w600, color: ink),
+              items: _metaChannels
+                  .map(
+                    (c) => DropdownMenuItem<String>(
+                      value: c.id,
+                      child: Row(
+                        children: [
+                          Icon(
+                            c.isCompanyChannel
+                                ? Icons.verified_rounded
+                                : (c.connected
+                                    ? Icons.hub_rounded
+                                    : Icons.link_off_rounded),
+                            size: 17,
+                            color: c.isCompanyChannel
+                                ? const Color(0xFF0284C7)
+                                : (c.connected
+                                    ? const Color(0xFF10B981)
+                                    : const Color(0xFF94A3B8)),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              c.displayLabel,
+                              overflow: TextOverflow.ellipsis,
+                              style: campaignText(13, weight: FontWeight.w600, color: ink),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() {
+                  _userPickedMetaChannel = true;
+                  _selectedMetaChannelId = value;
+                });
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: helperBg,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: helperBorder),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(helperIcon, size: 17, color: helperFg),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  helperText,
+                  style: campaignText(11.5, weight: FontWeight.w600, color: helperFg),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildStep3Message() {
+    final selectedChannel = _selectedMetaChannel;
+    final senderHeaderLabel = selectedChannel?.headerName.isNotEmpty == true
+        ? selectedChannel!.headerName
+        : 'Apna POSS';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -895,7 +1200,9 @@ class _CreateLoyaltyProgramScreenState
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Auto-notify on order complete', style: campaignText(14, weight: FontWeight.w600)),
+            Flexible(
+              child: Text('Auto-notify on order complete', style: campaignText(14, weight: FontWeight.w600)),
+            ),
             Switch.adaptive(
               value: _sendAutoNotification,
               onChanged: (v) => setState(() => _sendAutoNotification = v),
@@ -903,6 +1210,9 @@ class _CreateLoyaltyProgramScreenState
             ),
           ],
         ),
+        const SizedBox(height: 12),
+
+        _buildMetaChannelSelector(),
         const SizedBox(height: 14),
 
         Text('Message Template', style: campaignText(14, weight: FontWeight.w600)),
@@ -915,7 +1225,23 @@ class _CreateLoyaltyProgramScreenState
         const SizedBox(height: 16),
 
         // Live Preview Bubble
-        Text('Preview', style: campaignText(14, weight: FontWeight.w600)),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Preview', style: campaignText(14, weight: FontWeight.w600)),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE0F2FE),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                'Header: $senderHeaderLabel',
+                style: campaignText(11, weight: FontWeight.w700, color: const Color(0xFF0369A1)),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(14),
@@ -930,13 +1256,23 @@ class _CreateLoyaltyProgramScreenState
               const Icon(Icons.mark_chat_unread_rounded, color: Color(0xFF16A34A), size: 20),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  _messageController.text
-                      .replaceAll('{{name}}', 'Rahul')
-                      .replaceAll('{{cashback}}', _cashbackType == 'percentage' ? '${_currentRateValue.toStringAsFixed(0)}%' : '₹${_currentRateValue.toStringAsFixed(0)}')
-                      .replaceAll('{{store}}', _db.restaurant?.name.trim().isNotEmpty == true ? _db.restaurant!.name.trim() : 'Our Store')
-                      .replaceAll('{{expiry}}', _validityController.text.contains('–') ? _validityController.text.split('–').last.trim() : '30 days'),
-                  style: campaignText(13, color: ink, weight: FontWeight.w500),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      senderHeaderLabel,
+                      style: campaignText(11.5, weight: FontWeight.w800, color: const Color(0xFF15803D)),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _messageController.text
+                          .replaceAll('{{name}}', 'Rahul')
+                          .replaceAll('{{cashback}}', _cashbackType == 'percentage' ? '${_currentRateValue.toStringAsFixed(0)}%' : '₹${_currentRateValue.toStringAsFixed(0)}')
+                          .replaceAll('{{store}}', _db.restaurant?.name.trim().isNotEmpty == true ? _db.restaurant!.name.trim() : 'Our Store')
+                          .replaceAll('{{expiry}}', _validityController.text.contains('–') ? _validityController.text.split('–').last.trim() : '30 days'),
+                      style: campaignText(13, color: ink, weight: FontWeight.w500),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -951,6 +1287,8 @@ class _CreateLoyaltyProgramScreenState
     final rateStr = _cashbackType == 'percentage'
         ? '${_currentRateValue.toStringAsFixed(0)}% of order value'
         : '₹${_currentRateValue.toStringAsFixed(0)} per order';
+    final selectedChannel = _selectedMetaChannel;
+    final channelSummary = selectedChannel?.displayLabel ?? 'WhatsApp · Apna POSS (Company WhatsApp API)';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -985,6 +1323,8 @@ class _CreateLoyaltyProgramScreenState
               _buildReviewRow(Icons.group_outlined, 'Eligible Customers', _eligibleAudience),
               const Divider(height: 16),
               _buildReviewRow(Icons.restaurant_outlined, 'Order Types', _selectedOrderTypes.join(', ')),
+              const Divider(height: 16),
+              _buildReviewRow(Icons.hub_outlined, 'Meta Channel', channelSummary),
             ],
           ),
         ),
@@ -1572,15 +1912,37 @@ class _CreateLoyaltyProgramScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                children: const [
-                  Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Color(0xFF075E54)),
-                  SizedBox(width: 6),
-                  Text(
-                    'WhatsApp Notification',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF075E54),
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: const [
+                      Icon(Icons.chat_bubble_outline_rounded, size: 16, color: Color(0xFF075E54)),
+                      SizedBox(width: 6),
+                      Text(
+                        'WhatsApp Notification',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF075E54),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      _selectedMetaChannel?.headerName.isNotEmpty == true
+                          ? _selectedMetaChannel!.headerName
+                          : 'Apna POSS',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF0369A1),
+                      ),
                     ),
                   ),
                 ],

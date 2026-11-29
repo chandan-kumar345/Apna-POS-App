@@ -41,11 +41,51 @@ class _MobileCampaignDashboardState extends State<MobileCampaignDashboard>
   @override
   void initState() {
     super.initState();
+    final cachedOptions = api.peekCachedOptions();
+    final cachedDash = api.peekCachedDashboard();
+    if (cachedOptions != null) {
+      options = cachedOptions;
+    }
+    if (cachedDash != null) {
+      rows = List<CampaignJson>.from(cachedDash['campaigns'] ?? const []);
+      total = (cachedDash['total'] as num?)?.toInt() ?? rows.length;
+      sent = (cachedDash['sent'] as num?)?.toInt() ?? 0;
+      read = (cachedDash['read'] as num?)?.toInt() ?? 0;
+      loading = false;
+    }
     _shimmerController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..repeat();
+    );
+    if (loading && rows.isEmpty) {
+      _shimmerController.repeat();
+      unawaited(_hydrateDiskCache());
+    }
     refresh();
+  }
+
+  Future<void> _hydrateDiskCache() async {
+    final results = await Future.wait([
+      api.loadCachedOptions(),
+      api.loadCachedDashboard(),
+    ]);
+    if (!mounted) return;
+    final diskOptions = results[0] as CampaignOptions?;
+    final diskDash = results[1] as CampaignJson?;
+    if (options == null && diskOptions != null) {
+      setState(() => options = diskOptions);
+    }
+    if (rows.isEmpty && diskDash != null) {
+      final list = List<CampaignJson>.from(diskDash['campaigns'] ?? const []);
+      setState(() {
+        rows = list;
+        total = (diskDash['total'] as num?)?.toInt() ?? list.length;
+        sent = (diskDash['sent'] as num?)?.toInt() ?? 0;
+        read = (diskDash['read'] as num?)?.toInt() ?? 0;
+        loading = false;
+        _shimmerController.stop();
+      });
+    }
   }
 
   @override
@@ -153,10 +193,17 @@ class _MobileCampaignDashboardState extends State<MobileCampaignDashboard>
   Future<void> load({bool more = false}) async {
     final revision = ++sequence;
     final targetPage = more ? page + 1 : 1;
-    setState(() {
-      loading = true;
-      error = null;
-    });
+    final hasWarmData =
+        !more && search.text.trim().isEmpty && filter == 'all' && rows.isNotEmpty;
+    if (!hasWarmData) {
+      setState(() {
+        loading = true;
+        error = null;
+        if (rows.isEmpty && !_shimmerController.isAnimating) {
+          _shimmerController.repeat();
+        }
+      });
+    }
     try {
       final data = await api.dashboard(search.text.trim(), filter, targetPage);
       if (!mounted || revision != sequence) return;
@@ -167,6 +214,9 @@ class _MobileCampaignDashboardState extends State<MobileCampaignDashboard>
         page = targetPage;
         sent = data['sent'];
         read = data['read'];
+        loading = false;
+        error = null;
+        _shimmerController.stop();
       });
       poll?.cancel();
       if (page == 1 &&
@@ -189,7 +239,14 @@ class _MobileCampaignDashboardState extends State<MobileCampaignDashboard>
     } catch (e) {
       if (mounted && revision == sequence) setState(() => error = e.toString());
     } finally {
-      if (mounted && revision == sequence) setState(() => loading = false);
+      if (mounted && revision == sequence) {
+        setState(() {
+          loading = false;
+          if (!loading || rows.isNotEmpty || error != null) {
+            _shimmerController.stop();
+          }
+        });
+      }
     }
   }
 

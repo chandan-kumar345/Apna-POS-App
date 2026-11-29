@@ -167,7 +167,7 @@ class WalletService {
         final data = response['data'];
         if (data != null && data is Map<String, dynamic>) {
           final result = WalletBalanceData.fromJson(data);
-          _saveCachedBalance(result);
+          await _saveCachedBalance(result);
           return result;
         }
       }

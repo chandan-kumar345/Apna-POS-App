@@ -101,7 +101,31 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
   Color _textColor = Colors.white;
 
   // Step 3: Whatsapp Review state
-  String _sendCampaignDisplayName = 'Knowwu';
+  String _sendCampaignDisplayName = 'Apna POSS';
+
+  bool _isCompanySharedSender(String? name) =>
+      name == 'Apna POSS' || name == 'Knowwu';
+
+  CampaignChannelModel _buildSelectedChannel() {
+    final base = _selectedChannel ?? const CampaignChannelModel();
+    if (_isCompanySharedSender(_sendCampaignDisplayName)) {
+      return base.copyWith(
+        id: 'softcode_shared',
+        channelType: 'softcode_shared',
+        name: 'Apna POSS Official Verified WhatsApp',
+        businessName: 'Apna POSS',
+        badge: 'Company WhatsApp API',
+      );
+    }
+    return base.copyWith(
+      id: 'business_whatsapp',
+      channelType: 'business_whatsapp',
+      name: '$_businessDisplayName WhatsApp',
+      businessName: _businessDisplayName,
+      badge: _hasCustomMetaIntegration ? 'Connected' : 'Setup in Settings',
+      phoneNumberId: _db.whatsAppPhoneId,
+    );
+  }
 
   String get _businessDisplayName {
     final restName = _db.restaurant?.name.trim();
@@ -189,7 +213,7 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
     _whatsappFooterController = TextEditingController(text: '');
     _ctaButtonTitleController = TextEditingController(text: 'Offer details');
     _ctaButtonUrlController = TextEditingController(text: 'https://loyalty.knowwu.me/b/{{1}}');
-    _sendCampaignDisplayName = _hasCustomMetaIntegration ? _businessDisplayName : 'Knowwu';
+    _sendCampaignDisplayName = _hasCustomMetaIntegration ? _businessDisplayName : 'Apna POSS';
 
     final edit = widget.existingCampaign;
     if (edit != null) {
@@ -554,25 +578,7 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
       recipients: recipients,
     );
 
-    CampaignChannelModel channel = _selectedChannel ?? const CampaignChannelModel();
-    if (_sendCampaignDisplayName == 'Knowwu') {
-      channel = channel.copyWith(
-        id: 'softcode_shared',
-        channelType: 'softcode_shared',
-        name: 'Knowwu Official Verified WhatsApp',
-        businessName: 'Knowwu',
-        badge: 'Official Verified',
-      );
-    } else {
-      channel = channel.copyWith(
-        id: 'business_whatsapp',
-        channelType: 'business_whatsapp',
-        name: '$_businessDisplayName WhatsApp',
-        businessName: _businessDisplayName,
-        badge: _hasCustomMetaIntegration ? 'Connected' : 'Setup in Settings',
-        phoneNumberId: _db.whatsAppPhoneId,
-      );
-    }
+    final channel = _buildSelectedChannel();
     final template = _submittedTemplate ?? widget.initialTemplate ??
         CampaignTemplateModel(
           id: 'custom_reward_tpl',
@@ -1328,8 +1334,8 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
   // 2B. LEFT COLUMN: REALISTIC WHATSAPP PHONE PREVIEW (Matching Image 2)
   // =========================================================================
   Widget _buildWhatsappPhonePreviewColumn() {
-    final senderName = _sendCampaignDisplayName == 'Knowwu'
-        ? 'Knowwu'
+    final senderName = _isCompanySharedSender(_sendCampaignDisplayName)
+        ? 'Apna POSS'
         : _businessDisplayName;
 
     final discountVal = _discountValueController.text.trim().isNotEmpty
@@ -4081,7 +4087,7 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
                     isVerified: _hasCustomMetaIntegration,
                   ),
                   const SizedBox(width: 12),
-                  _buildDisplayNameOption('Knowwu', 'Official Verified Business Account', isVerified: true),
+                  _buildDisplayNameOption('Apna POSS', 'Official Company WhatsApp API', isVerified: true),
                 ],
               ),
 
@@ -4572,8 +4578,10 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
   }
 
   Widget _buildDisplayNameOption(String title, String subtitle, {bool isVerified = false}) {
-    final isSelected = _sendCampaignDisplayName == title ||
-        (_sendCampaignDisplayName != 'Knowwu' && title == _businessDisplayName);
+    final isCompanyChoice = _isCompanySharedSender(title);
+    final isSelected = isCompanyChoice
+        ? _isCompanySharedSender(_sendCampaignDisplayName)
+        : (!_isCompanySharedSender(_sendCampaignDisplayName) && title == _businessDisplayName);
     return Expanded(
       child: InkWell(
         onTap: () => setState(() => _sendCampaignDisplayName = title),
@@ -4781,10 +4789,10 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
             ? _bannerImageUrl
             : _customHeaderMediaUrl,
         'displayName': _sendCampaignDisplayName,
-        'isCustomAccount': _sendCampaignDisplayName != 'Knowwu',
-        'wabaId': _sendCampaignDisplayName != 'Knowwu' ? _db.whatsAppWabaId : '',
-        'phoneNumberId': _sendCampaignDisplayName != 'Knowwu' ? _db.whatsAppPhoneId : '',
-        'accessToken': _sendCampaignDisplayName != 'Knowwu' ? _db.whatsAppAccessToken : '',
+        'isCustomAccount': !_isCompanySharedSender(_sendCampaignDisplayName),
+        'wabaId': !_isCompanySharedSender(_sendCampaignDisplayName) ? _db.whatsAppWabaId : '',
+        'phoneNumberId': !_isCompanySharedSender(_sendCampaignDisplayName) ? _db.whatsAppPhoneId : '',
+        'accessToken': !_isCompanySharedSender(_sendCampaignDisplayName) ? _db.whatsAppAccessToken : '',
         'buttonText': _interactiveActionsOption == 'all'
             ? _ctaButtonTitleController.text.trim()
             : '',
@@ -5181,25 +5189,7 @@ class _CreateCampaignWizardViewState extends State<CreateCampaignWizardView> {
       recipients: recipients,
     );
 
-    CampaignChannelModel channel = _selectedChannel ?? const CampaignChannelModel();
-    if (_sendCampaignDisplayName == 'Knowwu') {
-      channel = channel.copyWith(
-        id: 'softcode_shared',
-        channelType: 'softcode_shared',
-        name: 'Knowwu Official Verified WhatsApp',
-        businessName: 'Knowwu',
-        badge: 'Official Verified',
-      );
-    } else {
-      channel = channel.copyWith(
-        id: 'business_whatsapp',
-        channelType: 'business_whatsapp',
-        name: '$_businessDisplayName WhatsApp',
-        businessName: _businessDisplayName,
-        badge: _hasCustomMetaIntegration ? 'Connected' : 'Setup in Settings',
-        phoneNumberId: _db.whatsAppPhoneId,
-      );
-    }
+    final channel = _buildSelectedChannel();
 
     final DateTime scheduledDateTime = DateTime(
       _sendDate.year,

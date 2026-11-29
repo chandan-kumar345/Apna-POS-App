@@ -134,6 +134,16 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    codCharge: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    paymentChannel: {
+      type: String,
+      enum: ['profile', 'table_qr', 'pos', ''],
+      default: '',
+    },
     totalAmount: {
       type: Number,
       required: true,

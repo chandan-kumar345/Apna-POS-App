@@ -9,6 +9,7 @@ import '../../../core/models/order_model.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/services/coupon_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/utils/delivery_calculator.dart';
 import '../models/customer_storefront_flow_models.dart';
 import '../models/storefront_model.dart';
 import 'storefront_order_service.dart';
@@ -279,6 +280,7 @@ class CustomerStorefrontApiService {
     String deliveryInstructions = '',
     String? tableNumber,
     OrderType orderType = OrderType.delivery,
+    double codCharge = 0.0,
   }) async {
     final now = DateTime.now();
     final datePrefix =
@@ -314,21 +316,53 @@ class CustomerStorefrontApiService {
     final bool isTableDineIn =
         isDineIn || (tableNumber != null && tableNumber.trim().isNotEmpty);
     final lowerPay = paymentMethod.trim().toLowerCase();
-    final bool isCash =
-        lowerPay.contains('cash') || lowerPay == 'cod';
-    final bool resolvedIsPaid = isTableDineIn ? false : !isCash;
-    final String resolvedPaymentStatus = isTableDineIn
-        ? 'pending'
-        : (resolvedIsPaid ? 'paid' : 'pending');
+    final bool isCash = lowerPay.contains('cash') || lowerPay == 'cod';
+    final bool isPayAtCounter =
+        lowerPay.contains('pay at counter') || lowerPay.contains('pay at store');
+    final bool isExplicitOnlineForTable =
+        isTableDineIn &&
+        !isPayAtCounter &&
+        !isCash &&
+        (lowerPay.contains('upi') ||
+            lowerPay.contains('card') ||
+            lowerPay.contains('net') ||
+            lowerPay.contains('wallet'));
+    final bool resolvedIsPaid =
+        (isTableDineIn && !isExplicitOnlineForTable) ? false : !(isCash || isPayAtCounter);
+    final String resolvedPaymentStatus =
+        (isTableDineIn && !isExplicitOnlineForTable)
+            ? 'pending'
+            : (resolvedIsPaid ? 'paid' : 'pending');
     final String resolvedPaymentMethod = isTableDineIn
-        ? 'Pay at Counter / Table'
-        : isCash
-        ? 'Cash on Delivery'
-        : lowerPay.contains('card')
-        ? 'Credit / Debit Card'
-        : lowerPay.contains('net')
-        ? 'Net Banking'
-        : 'UPI';
+        ? (isExplicitOnlineForTable
+            ? (lowerPay.contains('card')
+                ? 'Credit / Debit Card'
+                : lowerPay.contains('net')
+                    ? 'Net Banking'
+                    : lowerPay.contains('wallet')
+                        ? 'Wallets'
+                        : 'UPI')
+            : isCash
+                ? 'Cash on Delivery'
+                : 'Pay at Counter / Table')
+        : isPayAtCounter
+            ? 'Pay at Store'
+            : isCash
+                ? 'Cash on Delivery'
+                : lowerPay.contains('card')
+                    ? 'Credit / Debit Card'
+                    : lowerPay.contains('net')
+                        ? 'Net Banking'
+                        : lowerPay.contains('wallet')
+                            ? 'Wallets'
+                            : 'UPI';
+
+    final String resolvedEta = isDineIn
+        ? '15 - 20 mins'
+        : (restaurant.deliverySettingsConfigured &&
+                restaurant.deliveryEstimatedTime.trim().isNotEmpty
+            ? restaurant.deliveryEstimatedTime.trim()
+            : '25 - 35 mins');
 
     // 2. Build Tracking Model
     var trackingModel = CustomerOrderTrackingModel(
@@ -338,7 +372,7 @@ class CustomerStorefrontApiService {
       restaurantName: restaurant.name,
       status: 'pending',
       currentStepIndex: 0,
-      estimatedDeliveryMinutes: isDineIn ? '15 - 20 mins' : '25 - 35 mins',
+      estimatedDeliveryMinutes: resolvedEta,
       items: itemSummaries,
       subtotal: subtotal,
       deliveryFee: deliveryFee,
@@ -346,7 +380,10 @@ class CustomerStorefrontApiService {
       discount: discount,
       grandTotal: grandTotal,
       paymentMethod: resolvedPaymentMethod,
-      paymentStatus: isTableDineIn ? 'Pending' : (isCash ? 'Pending' : 'Paid'),
+      paymentStatus:
+          (isTableDineIn && !isExplicitOnlineForTable)
+              ? 'Pending'
+              : (isCash || isPayAtCounter ? 'Pending' : 'Paid'),
       deliveryAddress: resolvedAddress,
       deliveryInstructions: deliveryInstructions,
       createdAt: now,
@@ -379,6 +416,15 @@ class CustomerStorefrontApiService {
         ),
         restaurant,
         notes: deliveryInstructions,
+        customerLatitude: selectedAddress.latitude,
+        customerLongitude: selectedAddress.longitude,
+        distanceKm: DeliveryCalculator.calculateDistanceKm(
+          restaurant.outletLatitude,
+          restaurant.outletLongitude,
+          selectedAddress.latitude,
+          selectedAddress.longitude,
+        ),
+        codCharge: codCharge,
       );
       await _db.placeOnlineStorefrontOrder(
         savedOrder,

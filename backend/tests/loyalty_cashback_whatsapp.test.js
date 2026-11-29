@@ -486,4 +486,190 @@ describe('Loyalty Cashback WhatsApp Delivery Tracking, Webhook & Idempotent Retr
     expect(res.message).not.toMatch(/OTP generated:/i);
     expect(res.message).not.toMatch(/\b\d{4}\b/);
   });
+
+  test('7. Routes loyalty cashback WhatsApp notifications to Apna POSS header or selected connected business header', async () => {
+    process.env.NODE_ENV = 'development';
+    const origWaPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const origWaToken = process.env.WHATSAPP_ACCESS_TOKEN;
+    process.env.WHATSAPP_PHONE_NUMBER_ID = '777000111222333';
+    process.env.WHATSAPP_ACCESS_TOKEN = 'EAAGCompanyApnaPossToken';
+    try {
+      // A) Disconnected business -> GET /loyalty/channels returns Apna POSS connected & rejects disconnected business header
+    await Business.updateOne(
+      { _id: businessId },
+      {
+        $set: {
+          'whatsappSettings.enabled': false,
+          'whatsappSettings.phoneNumberId': '',
+          'whatsappSettings.accessToken': '',
+        },
+      }
+    );
+
+    const chRes = await request(app)
+      .get('/api/v1/loyalty/channels')
+      .set('Authorization', `Bearer ${authToken}`);
+    expect(chRes.status).toBe(200);
+    expect(chRes.body.data.find((c) => c.id === 'business_whatsapp')?.connected).toBe(false);
+    expect(chRes.body.data.find((c) => c.id === 'softcode_shared')).toMatchObject({
+      id: 'softcode_shared',
+      headerName: 'Apna POSS',
+      connected: true,
+      isCompanyChannel: true,
+    });
+
+    await request(app)
+      .post('/api/v1/loyalty/programs')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_wa',
+        type: 'cashback',
+        title: 'Disconnected Header Test',
+        cashbackType: 'fixed',
+        cashbackAmount: 40,
+        minimumOrder: 100,
+        metaChannel: 'business_whatsapp',
+        metaChannelType: 'business_whatsapp',
+        isActive: true,
+        status: 'active',
+      })
+      .expect(400);
+
+    // Save program using Apna POSS company header
+    const apnaCreateRes = await request(app)
+      .post('/api/v1/loyalty/programs')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_wa',
+        type: 'cashback',
+        title: 'Apna POSS Cashback',
+        cashbackType: 'fixed',
+        cashbackAmount: 40,
+        minimumOrder: 100,
+        metaChannel: 'softcode_shared',
+        metaChannelType: 'softcode_shared',
+        metaChannelHeader: 'Apna POSS',
+        isActive: true,
+        status: 'active',
+      });
+    expect(apnaCreateRes.status).toBe(200);
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ messaging_product: 'whatsapp', messages: [{ id: 'wamid.apna_poss_1' }] }),
+    });
+
+    const orderApna = await Order.create({
+      businessId,
+      orderNumber: 'ORD-APNA-HDR-1',
+      orderType: 'dineIn',
+      customerName: 'Vikram',
+      customerPhone: '9876543211',
+      items: [{ name: 'Pizza', price: 500, quantity: 1 }],
+      subtotal: 500,
+      totalAmount: 500,
+      status: 'completed',
+      isPaid: true,
+    });
+
+    const earnApna = await loyaltyService.awardPointsForCompletedOrder(businessId, orderApna);
+    expect(earnApna.earned).toBe(true);
+    expect(earnApna.whatsappNotification.phoneNumberId).toBe('777000111222333');
+    expect(earnApna.whatsappNotification.messageHeader).toBe('Apna POSS');
+    const [apnaUrl, apnaOpts] = global.fetch.mock.calls[0];
+    expect(apnaUrl).toContain('/777000111222333/messages');
+    expect(apnaOpts.headers.Authorization).toBe('Bearer EAAGCompanyApnaPossToken');
+    expect(JSON.parse(apnaOpts.body).template.components[0].parameters[2].text).toBe('Apna POSS');
+
+    // B) Connected business with multiple headers -> selecting custom header sends through that header's phoneNumberId
+    await Business.updateOne(
+      { _id: businessId },
+      {
+        $set: {
+          'whatsappSettings.enabled': true,
+          'whatsappSettings.phoneNumberId': '111222333444555',
+          'whatsappSettings.accessToken': 'Bearer EAAGMerchantHeaderToken',
+          'metaPartnerSettings.isPartnerManaged': true,
+          'metaPartnerSettings.channels': [
+            {
+              channelId: 'hdr_main',
+              name: 'Pizza 47 Main',
+              phoneNumber: '+919990001111',
+              phoneNumberId: '111222333444555',
+              wabaId: '222333444555',
+              isActive: true,
+              status: 'ACTIVE',
+            },
+            {
+              channelId: 'hdr_vip',
+              name: 'Pizza 47 VIP',
+              phoneNumber: '+919990002222',
+              phoneNumberId: '999888777666555',
+              wabaId: '222333444555',
+              isActive: true,
+              status: 'ACTIVE',
+            },
+          ],
+        },
+      }
+    );
+
+    const chConnectedRes = await request(app)
+      .get('/api/v1/loyalty/channels')
+      .set('Authorization', `Bearer ${authToken}`);
+    expect(chConnectedRes.status).toBe(200);
+    expect(chConnectedRes.body.data.map((c) => c.headerName)).toEqual([
+      'Pizza 47 Main',
+      'Pizza 47 VIP',
+      'Apna POSS',
+    ]);
+
+    await request(app)
+      .put('/api/v1/loyalty/programs/prog_cashback_wa')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_wa',
+        type: 'cashback',
+        title: 'VIP Cashback',
+        cashbackType: 'fixed',
+        cashbackAmount: 40,
+        minimumOrder: 100,
+        metaChannel: 'business_channel:hdr_vip',
+        metaChannelType: 'business_whatsapp',
+        metaChannelHeader: 'Pizza 47 VIP',
+        isActive: true,
+        status: 'active',
+      })
+      .expect(200);
+
+    global.fetch.mockClear();
+    const orderVip = await Order.create({
+      businessId,
+      orderNumber: 'ORD-VIP-HDR-2',
+      orderType: 'delivery',
+      customerName: 'Ananya',
+      customerPhone: '9876543212',
+      items: [{ name: 'Pasta', price: 500, quantity: 1 }],
+      subtotal: 500,
+      totalAmount: 500,
+      status: 'completed',
+      isPaid: true,
+    });
+
+    const earnVip = await loyaltyService.awardPointsForCompletedOrder(businessId, orderVip);
+    expect(earnVip.earned).toBe(true);
+    expect(earnVip.whatsappNotification.phoneNumberId).toBe('999888777666555');
+    expect(earnVip.whatsappNotification.messageHeader).toBe('Pizza 47 VIP');
+    const [vipUrl, vipOpts] = global.fetch.mock.calls[0];
+    expect(vipUrl).toContain('/999888777666555/messages');
+    expect(vipOpts.headers.Authorization).toBe('Bearer EAAGMerchantHeaderToken');
+    expect(JSON.parse(vipOpts.body).template.components[0].parameters[2].text).toBe('Pizza 47 VIP');
+    } finally {
+      if (origWaPhoneId === undefined) delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+      else process.env.WHATSAPP_PHONE_NUMBER_ID = origWaPhoneId;
+      if (origWaToken === undefined) delete process.env.WHATSAPP_ACCESS_TOKEN;
+      else process.env.WHATSAPP_ACCESS_TOKEN = origWaToken;
+    }
+  });
 });

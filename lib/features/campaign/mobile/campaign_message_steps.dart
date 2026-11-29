@@ -7,18 +7,32 @@ const _actionIcons = {
 };
 
 extension _MessageForm on _CampaignEditorState {
-  Widget messageStep() => _stack([
+  Widget messageStep() {
+    final hasConnectedBusinessChannel = options.channels.any(
+      (c) => c['id'] != 'softcode_shared' && c['connected'] == true,
+    );
+    return _stack([
     CampaignSelect(
       'Meta channel',
       d.channel,
       {
         for (final c in options.channels)
-          c['id'] as String:
-              'WhatsApp · ${c['name']}${c['connected'] == true ? '' : ' (disconnected)'}',
+          c['id'] as String: c['id'] == 'softcode_shared'
+              ? 'WhatsApp · ${c['name']} (Company WhatsApp API)'
+              : 'WhatsApp · ${c['name']}${c['connected'] == true ? '' : ' (Not connected)'}',
       },
       (s) => change(() => d.channel = s),
       hint: 'Select WhatsApp channel',
     ),
+    if (!hasConnectedBusinessChannel) ...[
+      _gap,
+      _notice(
+        Icons.verified_user_outlined,
+        'WhatsApp API is not connected — you can send this campaign from the company WhatsApp API (Apna POSS).',
+        const Color(0xFFE6F4FA),
+        teal,
+      ),
+    ],
     _gap,
     CampaignSelect(
       'Message category',
@@ -130,6 +144,7 @@ extension _MessageForm on _CampaignEditorState {
       ),
     ],
   ]);
+  }
 
   void addAction(String type) {
     if (d.actions.length < 3) {

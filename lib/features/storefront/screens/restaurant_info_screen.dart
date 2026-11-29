@@ -53,7 +53,8 @@ class RestaurantInfoScreen extends StatelessWidget {
   }
 
   String get _deliveryFeeAmount {
-    if (restaurant.deliveryBaseCharge <= 0) {
+    if (restaurant.deliveryChargeMode == 'free_all' ||
+        restaurant.deliveryBaseCharge <= 0) {
       return 'Free';
     }
     final fee = restaurant.deliveryBaseCharge;
@@ -61,8 +62,17 @@ class RestaurantInfoScreen extends StatelessWidget {
   }
 
   String get _deliveryFeeSubtitle {
+    if (restaurant.deliveryChargeMode == 'free_all') {
+      return 'On All Orders';
+    }
     if (restaurant.freeDeliveryEnabled && restaurant.freeDeliveryMinOrder > 0) {
       return 'Free above ${restaurant.currencySymbol}${restaurant.freeDeliveryMinOrder.toStringAsFixed(0)}';
+    }
+    if (restaurant.deliveryChargePerKm > 0) {
+      final baseKm = restaurant.deliveryBaseDistanceKm % 1 == 0
+          ? restaurant.deliveryBaseDistanceKm.toInt().toString()
+          : restaurant.deliveryBaseDistanceKm.toString();
+      return 'First ${baseKm}km • +${restaurant.currencySymbol}${restaurant.deliveryChargePerKm.toStringAsFixed(0)}/km';
     }
     return 'Delivery Fee';
   }
@@ -278,7 +288,10 @@ class RestaurantInfoScreen extends StatelessWidget {
                                 iconColor: themeColor,
                                 title: data?.deliveryEta.trim().isNotEmpty == true
                                     ? data!.deliveryEta.trim()
-                                    : '25-35 min',
+                                    : (restaurant.deliverySettingsConfigured &&
+                                            restaurant.deliveryEstimatedTime.trim().isNotEmpty
+                                        ? restaurant.deliveryEstimatedTime.trim()
+                                        : '25-35 min'),
                                 subtitle: 'Delivery',
                               ),
                               const SizedBox(width: 8),

@@ -5,6 +5,19 @@ class LoyaltyController {
     return req.businessId || req.business?._id || req.user?.businessId;
   }
 
+  async getChannels(req, res, next) {
+    try {
+      const businessId = this._getBusinessId(req);
+      const channels = await loyaltyService.getLoyaltyChannels(businessId);
+      res.json({
+        success: true,
+        data: channels,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getPrograms(req, res, next) {
     try {
       const businessId = this._getBusinessId(req);

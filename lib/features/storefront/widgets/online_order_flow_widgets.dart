@@ -1860,6 +1860,8 @@ class _DeliveryAddressBottomSheetState
   String? _autoFillStatus;
   String _lastLookedUpPin = '';
   String _label = 'Home';
+  double? _selectedLat;
+  double? _selectedLng;
   String? _error;
 
   @override
@@ -1998,6 +2000,12 @@ class _DeliveryAddressBottomSheetState
         _pinCtrl.text = pin;
         _lastLookedUpPin = pin;
       }
+      if (result.latitude != null &&
+          result.longitude != null &&
+          (result.latitude != 0 || result.longitude != 0)) {
+        _selectedLat = result.latitude;
+        _selectedLng = result.longitude;
+      }
       _autoFillStatus = statusMessage;
       _error = null;
     });
@@ -2101,6 +2109,8 @@ class _DeliveryAddressBottomSheetState
         landmark: landmark,
         pinCode: pin,
         isDefault: true,
+        latitude: _selectedLat,
+        longitude: _selectedLng,
       ),
     );
   }

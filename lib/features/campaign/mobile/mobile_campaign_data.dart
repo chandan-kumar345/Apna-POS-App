@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/database/database_service.dart';
 import '../../../core/network/api_client.dart';
 
 typedef CampaignJson = Map<String, dynamic>;
@@ -262,7 +266,73 @@ class MobileCampaignDraft {
 
 class MobileCampaignApi {
   static const path = '/campaigns/mobile';
+  static final Map<String, CampaignJson> _optionsMemoryCache = {};
+  static final Map<String, CampaignJson> _dashboardMemoryCache = {};
+
+  static void clearMemoryCache() {
+    _optionsMemoryCache.clear();
+    _dashboardMemoryCache.clear();
+  }
+
   final _client = ApiClient();
+
+  bool get usesSharedCache => runtimeType == MobileCampaignApi;
+
+  String get _scopeKey {
+    final id = DatabaseService().currentBusinessId;
+    return id.isEmpty ? 'default' : id;
+  }
+
+  CampaignOptions? peekCachedOptions() {
+    if (!usesSharedCache) return null;
+    final raw = _optionsMemoryCache[_scopeKey];
+    return raw == null ? null : CampaignOptions(raw);
+  }
+
+  CampaignJson? peekCachedDashboard() {
+    if (!usesSharedCache) return null;
+    return _dashboardMemoryCache[_scopeKey];
+  }
+
+  Future<CampaignOptions?> loadCachedOptions() async {
+    final mem = peekCachedOptions();
+    if (mem != null || !usesSharedCache) return mem;
+    final scope = _scopeKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('apna_pos_campaign_options_$scope');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        _optionsMemoryCache[scope] = decoded;
+        return CampaignOptions(decoded);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<CampaignJson?> loadCachedDashboard() async {
+    final mem = peekCachedDashboard();
+    if (mem != null || !usesSharedCache) return mem;
+    final scope = _scopeKey;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('apna_pos_campaign_dash_$scope');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        _dashboardMemoryCache[scope] = decoded;
+        return decoded;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _persistJson(String key, CampaignJson payload) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, jsonEncode(payload));
+    } catch (_) {}
+  }
+
   Future<CampaignJson> performance(String id) async =>
       (await _client.get('$path/$id/performance'))['data'];
 
@@ -272,16 +342,36 @@ class MobileCampaignApi {
     await _client.put('/campaigns/$id/${pause ? 'pause' : 'resume'}');
   }
 
-  Future<CampaignOptions> options() async =>
-      CampaignOptions((await _client.get('$path/options'))['data']);
+  Future<CampaignOptions> options() async {
+    final data = Map<String, dynamic>.from(
+      (await _client.get('$path/options'))['data'] as Map,
+    );
+    if (usesSharedCache) {
+      final scope = _scopeKey;
+      _optionsMemoryCache[scope] = data;
+      unawaited(_persistJson('apna_pos_campaign_options_$scope', data));
+    }
+    return CampaignOptions(data);
+  }
+
   Future<CampaignJson> dashboard(
     String search,
     String status,
     int page,
-  ) async => (await _client.get(
-    path,
-    queryParameters: {'search': search, 'status': status, 'page': page},
-  ))['data'];
+  ) async {
+    final data = Map<String, dynamic>.from(
+      (await _client.get(
+        path,
+        queryParameters: {'search': search, 'status': status, 'page': page},
+      ))['data'] as Map,
+    );
+    if (usesSharedCache && search.isEmpty && status == 'all' && page == 1) {
+      final scope = _scopeKey;
+      _dashboardMemoryCache[scope] = data;
+      unawaited(_persistJson('apna_pos_campaign_dash_$scope', data));
+    }
+    return data;
+  }
   Future<CampaignJson> save(MobileCampaignDraft draft) async =>
       (await _client.put('$path/${draft.id}', data: draft.toJson()))['data'];
   Future<void> submit(MobileCampaignDraft draft) async {

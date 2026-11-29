@@ -17,6 +17,7 @@ import '../widgets/storefront_product_detail_sheet.dart';
 import '../widgets/storefront_menu_view.dart';
 import '../widgets/online_order_flow_widgets.dart';
 import '../../../core/models/restaurant_model.dart';
+import '../../../core/utils/delivery_calculator.dart';
 import '../widgets/storefront_checkout_flow_sheet.dart';
 import 'table_qr_order_screen.dart';
 
@@ -56,6 +57,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
   String _searchQuery = '';
   OrderType _orderType = OrderType.delivery;
   String _deliveryAddress = '';
+  CustomerAddressModel? _selectedAddressModel;
   String? _loadError;
   int _loadGeneration = 0;
   RestaurantModel? _loadingRestaurant;
@@ -171,6 +173,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
       _searchController.clear();
       _searchQuery = '';
       _deliveryAddress = '';
+      _selectedAddressModel = null;
       _isFavorite = false;
       _orderType = _isTableSession ? OrderType.dineIn : OrderType.delivery;
       _isTableValid = !_isTableSession;
@@ -349,16 +352,20 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
       (_data?.isOnline ?? false) &&
       (_isTableSession || (_data?.restaurant.services.isNotEmpty ?? false));
 
-  double _calculateDeliveryFee(RestaurantModel restaurant, double subtotal) {
+  double _calculateDeliveryFee(
+    RestaurantModel restaurant,
+    double subtotal, {
+    CustomerAddressModel? address,
+  }) {
     if (_orderType != OrderType.delivery || subtotal <= 0) return 0.0;
-    if (restaurant.freeDeliveryEnabled &&
-        restaurant.freeDeliveryMinOrder > 0 &&
-        subtotal >= restaurant.freeDeliveryMinOrder) {
-      return 0.0;
-    }
-    return restaurant.deliveryBaseCharge > 0
-        ? restaurant.deliveryBaseCharge
-        : 0.0;
+    final chosen = address ?? _selectedAddressModel;
+    return DeliveryCalculator.calculateQuote(
+      restaurant,
+      subtotal: subtotal,
+      isDeliveryOrder: true,
+      customerLat: chosen?.latitude,
+      customerLng: chosen?.longitude,
+    ).deliveryFee;
   }
 
   double _calculateTaxAmount(RestaurantModel restaurant, double subtotal) {
@@ -883,7 +890,20 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
           final restaurant = _data!.restaurant;
           final subtotal = _totalCartAmount;
           final tax = _calculateTaxAmount(restaurant, subtotal);
-          final deliveryFee = _calculateDeliveryFee(restaurant, subtotal);
+          final addr =
+              selectedAddress ??
+              _selectedAddressModel ??
+              CustomerAddressModel(
+                id: 'addr_${DateTime.now().millisecondsSinceEpoch}',
+                label: 'Delivery',
+                fullAddress: address,
+                isDefault: true,
+              );
+          final deliveryFee = _calculateDeliveryFee(
+            restaurant,
+            subtotal,
+            address: addr,
+          );
           final grandTotal = (subtotal + tax + deliveryFee - discount).clamp(
             0.0,
             double.infinity,
@@ -891,15 +911,6 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
 
           final customer = customerOverride ?? _currentCustomer;
           if (customer == null) return null;
-
-          final addr =
-              selectedAddress ??
-              CustomerAddressModel(
-                id: 'addr_${DateTime.now().millisecondsSinceEpoch}',
-                label: 'Delivery',
-                fullAddress: address,
-                isDefault: true,
-              );
 
           return _customerService.placeCustomerOrder(
             restaurant: restaurant,
@@ -923,11 +934,17 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
           if (cust != null &&
               cust.addresses.isNotEmpty &&
               _deliveryAddress.isEmpty) {
-            setState(() => _deliveryAddress = cust.addresses.first.fullAddress);
+            setState(() {
+              _selectedAddressModel = cust.addresses.first;
+              _deliveryAddress = cust.addresses.first.fullAddress;
+            });
           }
         },
         onUpdateDeliveryAddress: (addr) async {
-          setState(() => _deliveryAddress = addr.fullAddress);
+          setState(() {
+            _selectedAddressModel = addr;
+            _deliveryAddress = addr.fullAddress;
+          });
           try {
             final prefs = await SharedPreferences.getInstance();
             final restId = _data?.restaurant.id ?? '';

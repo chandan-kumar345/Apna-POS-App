@@ -70,6 +70,15 @@ const singleProgramSchema = new mongoose.Schema(
       default: ['Dine-In', 'Takeaway', 'Delivery'],
     },
     messageTemplate: { type: String, default: '' },
+    metaChannel: { type: String, default: '' },
+    metaChannelType: {
+      type: String,
+      enum: ['', 'business_whatsapp', 'softcode_shared'],
+      default: '',
+    },
+    metaChannelHeader: { type: String, default: '' },
+    metaPhoneNumberId: { type: String, default: '' },
+    sendAutoNotification: { type: Boolean, default: true },
     stats: {
       ordersCount: { type: Number, default: 0 },
       cashbackGiven: { type: Number, default: 0 },

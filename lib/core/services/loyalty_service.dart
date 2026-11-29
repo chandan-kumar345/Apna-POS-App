@@ -18,8 +18,20 @@ class LoyaltyService {
   final DatabaseService _db = DatabaseService();
 
   LoyaltyBrandingModel? _cachedBranding;
+  String? _cachedBrandingScope;
 
-  LoyaltyBrandingModel? get cachedBranding => _cachedBranding;
+  String get _brandingScopeKey => _db.currentBusinessId;
+
+  LoyaltyBrandingModel? get cachedBranding =>
+      (_cachedBranding != null && _cachedBrandingScope == _brandingScopeKey)
+          ? _cachedBranding
+          : null;
+
+  void clearBrandingCache() {
+    _cachedBranding = null;
+    _cachedBrandingScope = null;
+    _performanceCache.clear();
+  }
 
   // Fast in-memory & persistent customer loyalty cache + realtime broadcast stream
   final Map<String, CustomerLoyaltyModel> _customerLoyaltyCache = {};
@@ -131,9 +143,116 @@ class LoyaltyService {
     );
   }
 
+  /// Local fallback Meta channels/headers derived from active business WhatsApp settings
+  List<LoyaltyMetaChannelModel> buildLocalFallbackChannels() {
+    final storeName = _db.restaurant?.name.trim().isNotEmpty == true
+        ? _db.restaurant!.name.trim()
+        : (_db.currentUser?.companyName?.trim().isNotEmpty == true
+            ? _db.currentUser!.companyName!.trim()
+            : 'My Business');
+    final phoneId = _db.whatsAppPhoneId.trim();
+    final token = _db.whatsAppAccessToken.trim();
+    final isConnected = _db.isWhatsAppIntegrationEnabled &&
+        phoneId.isNotEmpty &&
+        token.isNotEmpty;
+
+    return [
+      LoyaltyMetaChannelModel(
+        id: 'business_whatsapp',
+        channelType: 'business_whatsapp',
+        channelId: 'primary',
+        headerName: storeName,
+        name: storeName,
+        description: isConnected
+            ? 'Connected WhatsApp header ($storeName)'
+            : 'Connect your Meta WhatsApp API in Settings',
+        phoneNumber: _db.whatsAppPhoneNumber,
+        phoneNumberId: isConnected ? phoneId : '',
+        connected: isConnected,
+        isCompanyChannel: false,
+      ),
+      const LoyaltyMetaChannelModel(
+        id: 'softcode_shared',
+        channelType: 'softcode_shared',
+        channelId: 'apna_poss_company',
+        headerName: 'Apna POSS',
+        name: 'Apna POSS',
+        description: 'Company WhatsApp API (Apna POSS)',
+        phoneNumber: '+91 73036 32949',
+        connected: true,
+        isCompanyChannel: true,
+      ),
+    ];
+  }
+
+  /// Fetch selectable WhatsApp Meta channel headers for Loyalty programs
+  Future<List<LoyaltyMetaChannelModel>> fetchLoyaltyChannels({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _cachedBranding != null &&
+        _cachedBranding!.channels.isNotEmpty) {
+      return _cachedBranding!.channels;
+    }
+
+    try {
+      final isAuth = await _authService.isAuthenticated();
+      if (isAuth) {
+        final response = await _apiClient.get(ApiEndpoints.loyaltyChannels);
+        final rawList = (response is Map<String, dynamic> && response['data'] is List)
+            ? response['data'] as List
+            : (response is List ? response : null);
+        if (rawList != null) {
+          final parsed = rawList
+              .whereType<Map<String, dynamic>>()
+              .map(LoyaltyMetaChannelModel.fromJson)
+              .toList();
+          if (parsed.isNotEmpty) {
+            if (_cachedBranding != null) {
+              _cachedBranding = _cachedBranding!.copyWith(channels: parsed);
+              unawaited(_persistBrandingToPrefs(_cachedBranding!));
+            }
+            return parsed;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[LoyaltyService.fetchLoyaltyChannels] API notice: $e');
+    }
+
+    if (_cachedBranding != null && _cachedBranding!.channels.isNotEmpty) {
+      return _cachedBranding!.channels;
+    }
+    return buildLocalFallbackChannels();
+  }
+
+  /// Hydrate loyalty dashboard branding quickly from memory or local storage
+  /// for zero-delay screen entry while background refresh runs.
+  Future<LoyaltyBrandingModel?> loadCachedBranding() async {
+    final mem = cachedBranding;
+    if (mem != null) return mem;
+    final scope = _brandingScopeKey;
+    final local = await _loadBrandingFromPrefs(scope: scope);
+    if (local == null) return null;
+    final cleanPrograms = local.programs
+        .where((p) => p.id != 'prog_cashback_5' && p.id != 'prog_cashback_50')
+        .toList();
+    final cleaned = local.copyWith(programs: cleanPrograms);
+    if (_brandingScopeKey == scope && _cachedBranding == null) {
+      _cachedBranding = cleaned;
+      _cachedBrandingScope = scope;
+    }
+    return cleaned;
+  }
+
   /// Fetch all active loyalty programs with company branding from API (or local cache)
   Future<LoyaltyBrandingModel> fetchLoyaltyPrograms({bool forceRefresh = false}) async {
-    if (!forceRefresh && _cachedBranding != null) {
+    final scope = _brandingScopeKey;
+    if (_cachedBrandingScope != scope) {
+      _cachedBranding = null;
+      _performanceCache.clear();
+    }
+    if (!forceRefresh && _cachedBranding != null && _cachedBrandingScope == scope) {
       return _cachedBranding!;
     }
 
@@ -151,9 +270,11 @@ class LoyaltyService {
             final cleanPrograms = parsed.programs
                 .where((p) => p.id != 'prog_cashback_5' && p.id != 'prog_cashback_50')
                 .toList();
-            _cachedBranding = parsed.copyWith(programs: cleanPrograms);
-            await _persistBrandingToPrefs(_cachedBranding!);
-            return _cachedBranding!;
+            final updated = parsed.copyWith(programs: cleanPrograms);
+            _cachedBranding = updated;
+            _cachedBrandingScope = scope;
+            await _persistBrandingToPrefs(updated, scope: scope);
+            return updated;
           }
         }
       }
@@ -161,17 +282,20 @@ class LoyaltyService {
       debugPrint('[LoyaltyService.fetchLoyaltyPrograms] API error: $e');
     }
 
-    final local = await _loadBrandingFromPrefs();
+    final local = await _loadBrandingFromPrefs(scope: scope);
     if (local != null) {
       final cleanPrograms = local.programs
           .where((p) => p.id != 'prog_cashback_5' && p.id != 'prog_cashback_50')
           .toList();
-      _cachedBranding = local.copyWith(programs: cleanPrograms);
-      return _cachedBranding!;
+      final updated = local.copyWith(programs: cleanPrograms);
+      _cachedBranding = updated;
+      _cachedBrandingScope = scope;
+      return updated;
     }
 
     final defaultData = getDefaultLoyaltyBranding();
     _cachedBranding = defaultData;
+    _cachedBrandingScope = scope;
     return defaultData;
   }
 
@@ -179,13 +303,22 @@ class LoyaltyService {
 
   final Map<String, LoyaltyPerformanceModel> _performanceCache = {};
 
+  String _performanceCacheKey(String dateRange, String? programId) =>
+      '${_brandingScopeKey}_${dateRange}_${programId ?? 'all'}';
+
+  LoyaltyPerformanceModel? peekProgramPerformance({
+    String dateRange = 'Last 30 Days',
+    String? programId,
+  }) =>
+      _performanceCache[_performanceCacheKey(dateRange, programId)];
+
   /// Fetch performance & transaction metrics for a program and date range
   Future<LoyaltyPerformanceModel?> fetchProgramPerformance({
     bool forceRefresh = false,
     String dateRange = 'Last 30 Days',
     String? programId,
   }) async {
-    final cacheKey = '${dateRange}_${programId ?? 'all'}';
+    final cacheKey = _performanceCacheKey(dateRange, programId);
     if (!forceRefresh && _performanceCache.containsKey(cacheKey)) {
       return _performanceCache[cacheKey];
     }
@@ -737,8 +870,17 @@ class LoyaltyService {
     _customerLoyaltyCacheTimes.clear();
   }
 
-  Future<void> _persistBrandingToPrefs(LoyaltyBrandingModel branding) async {
+  String _prefsBrandingKey(String scope) =>
+      scope.isEmpty
+          ? 'apna_pos_cached_loyalty_branding'
+          : 'apna_pos_cached_loyalty_branding_$scope';
+
+  Future<void> _persistBrandingToPrefs(
+    LoyaltyBrandingModel branding, {
+    String? scope,
+  }) async {
     try {
+      final resolvedScope = scope ?? _brandingScopeKey;
       final prefs = await SharedPreferences.getInstance();
       final map = {
         'companyName': branding.companyName,
@@ -749,15 +891,18 @@ class LoyaltyService {
         'revenue': branding.revenue,
         'revenueGrowthPercent': branding.revenueGrowthPercent,
         'programs': branding.programs.map((p) => p.toJson()).toList(),
+        if (branding.channels.isNotEmpty)
+          'channels': branding.channels.map((c) => c.toJson()).toList(),
       };
-      await prefs.setString('apna_pos_cached_loyalty_branding', jsonEncode(map));
+      await prefs.setString(_prefsBrandingKey(resolvedScope), jsonEncode(map));
     } catch (_) {}
   }
 
-  Future<LoyaltyBrandingModel?> _loadBrandingFromPrefs() async {
+  Future<LoyaltyBrandingModel?> _loadBrandingFromPrefs({String? scope}) async {
     try {
+      final resolvedScope = scope ?? _brandingScopeKey;
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('apna_pos_cached_loyalty_branding');
+      final raw = prefs.getString(_prefsBrandingKey(resolvedScope));
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         return LoyaltyBrandingModel.fromJson(decoded);

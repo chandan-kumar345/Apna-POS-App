@@ -85,7 +85,8 @@ class MainLayout extends StatefulWidget {
   State<MainLayout> createState() => _MainLayoutState();
 }
 
-class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateMixin {
+class _MainLayoutState extends State<MainLayout>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final GlobalKey<GlassDashboardScreenState> _dashboardKey = GlobalKey<GlassDashboardScreenState>();
   int _selectedIndex = 1;
   final List<int> _tabHistory = [];
@@ -378,6 +379,7 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
   int _lastStaffCount = -1;
   List<String>? _lastPermissions;
   bool? _lastIsSubscribed;
+  double _lastWalletBalance = 0.0;
 
   void _onDbUserChanged() {
     if (!mounted) return;
@@ -386,6 +388,7 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
     final companyName = db.restaurant?.name ?? db.currentUser?.companyName;
     final staffCount = db.staffList.length;
     final isSubscribed = db.isSubscribed;
+    final walletBalance = db.walletBalance;
 
     final bool userChanged = _lastUserId != currentUser?.id ||
         _lastUserRole != currentUser?.role ||
@@ -394,6 +397,7 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
         _lastCompanyName != companyName ||
         _lastStaffCount != staffCount ||
         _lastIsSubscribed != isSubscribed ||
+        _lastWalletBalance != walletBalance ||
         !_stringListEquals(_lastPermissions, currentUser?.permissions);
 
     final bool accessChanged = !_canAccessTab(_selectedIndex);
@@ -406,6 +410,7 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
       _lastCompanyName = companyName;
       _lastStaffCount = staffCount;
       _lastIsSubscribed = isSubscribed;
+      _lastWalletBalance = walletBalance;
       _lastPermissions = currentUser?.permissions != null ? List<String>.from(currentUser!.permissions) : null;
 
       setState(() {
@@ -522,58 +527,91 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
     bool fromHistory = false,
     int? webRequest,
   }) async {
+    if (closeSidebar) _closeSidebar();
+
     if (!_canAccessTab(index)) {
       _selectTab(index, fromHistory: fromHistory);
       if (fromHistory) _reportWebSection(replace: true);
       return;
     }
 
-    if (!fromHistory && _isCheckingSubscriptionNavigation) return;
     final request = webRequest ?? ++_webSectionRequest;
     final paidFeature = isPremium || index == 5 || index == 8;
-    if (paidFeature) {
-      final userId = db.currentUser?.id;
-      final businessId = db.currentBusinessId;
-      _isCheckingSubscriptionNavigation = true;
-      try {
-        await SubscriptionService().refreshAccess();
-      } finally {
-        _isCheckingSubscriptionNavigation = false;
-      }
-      if (!mounted || request != _webSectionRequest ||
-          db.currentUser?.id != userId || db.currentBusinessId != businessId) {
-        return;
-      }
-      if (!_canAccessTab(index)) {
-        _selectTab(index, fromHistory: fromHistory);
-        if (fromHistory) _reportWebSection(replace: true);
-        return;
-      }
-    }
-
-    if (closeSidebar) _closeSidebar();
-    if (paidFeature && !db.isSubscribed) {
-      if (fromHistory) _reportWebSection(replace: true);
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SubscriptionScreen(
-            sourceFeature: title.toLowerCase(),
-            onNavigateToFeature: (target) {
-              if (target.contains('inventory')) {
-                _selectTab(5);
-              } else if (target.contains('loyalty')) {
-                _selectTab(8);
-              } else if (target.contains('campaign')) {
-                _selectTab(9);
-              }
-            },
-          ),
-        ),
-      );
+    if (!paidFeature) {
+      _selectTab(index, fromHistory: fromHistory);
       return;
     }
+
+    final userId = db.currentUser?.id;
+    final businessId = db.currentBusinessId;
+    final wasSubscribed = db.isSubscribed;
+
+    if (!wasSubscribed) {
+      if (fromHistory) _reportWebSection(replace: true);
+      _pushSubscriptionScreen(title);
+      return;
+    }
+
+    // Open subscribed feature immediately without blocking on a synchronous network round-trip.
     _selectTab(index, fromHistory: fromHistory);
+
+    if (!SubscriptionService().hasRecentVerification()) {
+      unawaited(
+        _verifyPaidSectionInBackground(
+          index,
+          title: title,
+          userId: userId,
+          businessId: businessId,
+          request: request,
+        ),
+      );
+    }
+  }
+
+  void _pushSubscriptionScreen(String title) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SubscriptionScreen(
+          sourceFeature: title.toLowerCase(),
+          onNavigateToFeature: (target) {
+            if (target.contains('inventory')) {
+              _selectTab(5);
+            } else if (target.contains('loyalty')) {
+              _selectTab(8);
+            } else if (target.contains('campaign')) {
+              _selectTab(9);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _verifyPaidSectionInBackground(
+    int index, {
+    required String title,
+    required String? userId,
+    required String? businessId,
+    required int request,
+  }) async {
+    if (_isCheckingSubscriptionNavigation) return;
+    _isCheckingSubscriptionNavigation = true;
+    try {
+      await SubscriptionService().refreshAccess();
+    } finally {
+      _isCheckingSubscriptionNavigation = false;
+    }
+    if (!mounted ||
+        request != _webSectionRequest ||
+        db.currentUser?.id != userId ||
+        db.currentBusinessId != businessId) {
+      return;
+    }
+    if (!db.isSubscribed && _selectedIndex == index) {
+      _navigateToRootTab();
+      _pushSubscriptionScreen(title);
+    }
   }
 
   void _navigateToRootTab() {
@@ -594,6 +632,7 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     db.addListener(_onDbUserChanged);
     _lastUserId = db.currentUser?.id;
     _lastUserRole = db.currentUser?.role;
@@ -603,6 +642,7 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
     _lastStaffCount = db.staffList.length;
     _lastPermissions = db.currentUser?.permissions != null ? List<String>.from(db.currentUser!.permissions) : null;
     _lastIsSubscribed = db.isSubscribed;
+    _lastWalletBalance = db.walletBalance;
     _initInitialAccessibleTab();
 
     // Smooth sidebar frame transition with direct touch tracking & smooth curves
@@ -646,13 +686,23 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
         debugPrint('[MainLayout] Background push token registration notice: $e');
         return false;
       });
+      // Sync live wallet balance cleanly on startup
+      WalletService().getWalletDetails().then((_) {}, onError: (_) {});
       // Check for incoming orders delivered while app was asleep or closed
       LocalNotificationService.checkAndShowPendingIncomingOrder();
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      WalletService().getWalletDetails().then((_) {}, onError: (_) {});
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _webNavigation?.detach(_onWebSectionRequested);
     db.removeListener(_onDbUserChanged);
     _sidebarController.dispose();
@@ -2201,16 +2251,21 @@ class _MainLayoutState extends State<MainLayout> with SingleTickerProviderStateM
                 ),
 
                 // LIQUID AVAILABLE BALANCE POPUP (ANCHORED UNDER TOP WALLET BUTTON)
-                LiquidWalletBalancePopup(
-                  isOpen: _isWalletBalancePopupOpen,
-                  balance: db.walletBalance,
-                  onClose: () {
-                    if (mounted) {
-                      setState(() => _isWalletBalancePopupOpen = false);
-                    }
+                AnimatedBuilder(
+                  animation: db,
+                  builder: (context, _) {
+                    return LiquidWalletBalancePopup(
+                      isOpen: _isWalletBalancePopupOpen,
+                      balance: db.walletBalance,
+                      onClose: () {
+                        if (mounted) {
+                          setState(() => _isWalletBalancePopupOpen = false);
+                        }
+                      },
+                      topOffset: 50,
+                      rightOffset: 12,
+                    );
                   },
-                  topOffset: 50,
-                  rightOffset: 12,
                 ),
               ],
             );

@@ -56,8 +56,20 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
       _db.addListener(_onDatabaseChanged);
     } catch (_) {}
     if (widget.initialBranding == null) {
+      if (_brandingData == null) {
+        unawaited(_hydrateCachedBranding());
+      }
       _loadLoyaltyData(forceRefresh: true);
     }
+  }
+
+  Future<void> _hydrateCachedBranding() async {
+    final cached = await _loyaltyService.loadCachedBranding();
+    if (!mounted || cached == null || _brandingData != null) return;
+    setState(() {
+      _brandingData = cached;
+      _errorMessage = null;
+    });
   }
 
   @override
@@ -684,6 +696,7 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
           children: [
             Expanded(
               child: _buildMetricCard(
+                key: const ValueKey('loyalty_metric_members'),
                 gradient: const [Color(0xFFE7F9EF), Color(0xFFD5F5E3)],
                 shadowColor: const Color(0xFF10B981),
                 badgeBg: const Color(0xFF10B981).withValues(alpha: 0.14),
@@ -699,6 +712,7 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: _buildMetricCard(
+                key: const ValueKey('loyalty_metric_cashback'),
                 gradient: const [Color(0xFFF3EEFF), Color(0xFFE9DEFF)],
                 shadowColor: const Color(0xFF8B5CF6),
                 badgeBg: const Color(0xFF8B5CF6).withValues(alpha: 0.14),
@@ -718,6 +732,7 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
           children: [
             Expanded(
               child: _buildMetricCard(
+                key: const ValueKey('loyalty_metric_redemptions'),
                 gradient: const [Color(0xFFFFF4E6), Color(0xFFFFE7CB)],
                 shadowColor: const Color(0xFFF59E0B),
                 badgeBg: const Color(0xFFF59E0B).withValues(alpha: 0.16),
@@ -733,6 +748,7 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: _buildRevenueMetricCard(
+                key: const ValueKey('loyalty_metric_revenue'),
                 data: data,
                 revenueStr: revenueStr,
               ),
@@ -744,236 +760,198 @@ class _LoyaltyLandingScreenState extends State<LoyaltyLandingScreen> {
   }
 
   Widget _buildMetricCard({
+    Key? key,
     required List<Color> gradient,
     required Color shadowColor,
     required Color badgeBg,
     required Widget iconWidget,
     required String label,
     required String value,
+    Widget? labelTrailing,
+    Widget? valueTrailing,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: gradient,
+    return SizedBox(
+      key: key,
+      height: 76,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: gradient,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white, width: 1.5),
+          boxShadow: [
+            BoxShadow(
+              color: shadowColor.withValues(alpha: 0.11),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ],
         ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: shadowColor.withValues(alpha: 0.11),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: badgeBg,
-              shape: BoxShape.circle,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: badgeBg,
+                shape: BoxShape.circle,
+              ),
+              child: Center(child: iconWidget),
             ),
-            child: Center(child: iconWidget),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: const TextStyle(
-                      fontFamily: 'Roboto',
-                      fontSize: 10.8,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.2,
-                      color: Color(0xFF475569),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: 18,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontFamily: 'Roboto',
+                                fontSize: 10.8,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -0.2,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                          ),
+                        ),
+                        ?labelTrailing,
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 3),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
-                    style: const TextStyle(
-                      fontFamily: 'Roboto',
-                      fontSize: 19.0,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF0F172A),
-                      letterSpacing: -0.3,
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 25,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            value,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 18.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F172A),
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          ?valueTrailing,
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildRevenueMetricCard({
+    Key? key,
     required LoyaltyBrandingModel data,
     required String revenueStr,
   }) {
     final growth = data.revenueGrowthPercent;
     final isPositive = (growth ?? 0) >= 0;
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFEBF6FF), Color(0xFFD8ECFF)],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.white, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0EA5E9).withValues(alpha: 0.12),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
+    return _buildMetricCard(
+      key: key,
+      gradient: const [Color(0xFFEBF6FF), Color(0xFFD8ECFF)],
+      shadowColor: const Color(0xFF0EA5E9),
+      badgeBg: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+      iconWidget: const SizedBox(
+        width: 19,
+        height: 19,
+        child: CustomPaint(painter: _MiniRevenueBarsPainter()),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
-              shape: BoxShape.circle,
+      label: 'Revenue',
+      value: revenueStr,
+      labelTrailing: Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: InkWell(
+          onTap: () => _showRevenueInfoDialog(data),
+          borderRadius: BorderRadius.circular(10),
+          child: const Padding(
+            padding: EdgeInsets.all(1),
+            child: Icon(
+              Icons.info_outline_rounded,
+              size: 13.5,
+              color: Color(0xFF64748B),
             ),
-            child: const Center(
-              child: SizedBox(
-                width: 19,
-                height: 19,
-                child: CustomPaint(painter: _MiniRevenueBarsPainter()),
+          ),
+        ),
+      ),
+      valueTrailing: growth == null
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(left: 5),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: isPositive
+                      ? const Color(0xFFDCFCE7)
+                      : const Color(0xFFFEE2E2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isPositive
+                          ? Icons.trending_up_rounded
+                          : Icons.trending_down_rounded,
+                      size: 10.5,
+                      color: isPositive
+                          ? const Color(0xFF15803D)
+                          : const Color(0xFFB91C1C),
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      '${isPositive ? '+' : ''}${growth.round()}%',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontFamily: 'Roboto',
+                        fontSize: 9.8,
+                        fontWeight: FontWeight.w800,
+                        color: isPositive
+                            ? const Color(0xFF15803D)
+                            : const Color(0xFFB91C1C),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: const Text(
-                          'Revenue',
-                          maxLines: 1,
-                          softWrap: false,
-                          style: TextStyle(
-                            fontFamily: 'Roboto',
-                            fontSize: 10.8,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.2,
-                            color: Color(0xFF475569),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    InkWell(
-                      onTap: () => _showRevenueInfoDialog(data),
-                      borderRadius: BorderRadius.circular(10),
-                      child: const Padding(
-                        padding: EdgeInsets.all(1),
-                        child: Icon(
-                          Icons.info_outline_rounded,
-                          size: 13.5,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 4,
-                  runSpacing: 2,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        revenueStr,
-                        style: const TextStyle(
-                          fontFamily: 'Roboto',
-                          fontSize: 18.0,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ),
-                    if (growth != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isPositive
-                              ? const Color(0xFFDCFCE7)
-                              : const Color(0xFFFEE2E2),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isPositive
-                                  ? Icons.trending_up_rounded
-                                  : Icons.trending_down_rounded,
-                              size: 10.5,
-                              color: isPositive
-                                  ? const Color(0xFF15803D)
-                                  : const Color(0xFFB91C1C),
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              '${isPositive ? '+' : ''}${growth.round()}%',
-                              style: TextStyle(
-                                fontFamily: 'Roboto',
-                                fontSize: 9.8,
-                                fontWeight: FontWeight.w800,
-                                color: isPositive
-                                    ? const Color(0xFF15803D)
-                                    : const Color(0xFFB91C1C),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 

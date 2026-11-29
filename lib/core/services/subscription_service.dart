@@ -96,6 +96,9 @@ class SubscriptionService {
   int _statusRequestId = 0;
   Future<Map<String, dynamic>>? _pendingStatus;
   String? _pendingStatusScope;
+  DateTime? _lastVerifiedAt;
+  String? _lastVerifiedScope;
+  bool? _lastVerifiedStatus;
 
   /// Effective flags from the server take precedence over legacy status text.
   static bool isActiveStatus(Map<dynamic, dynamic> data) {
@@ -122,6 +125,14 @@ class SubscriptionService {
     'amount': 300,
     'upiId': '9709593705@ybl',
   };
+
+  bool hasRecentVerification({Duration maxAge = const Duration(minutes: 2)}) {
+    final verifiedAt = _lastVerifiedAt;
+    if (verifiedAt == null) return false;
+    if (_lastVerifiedScope != _accessScope) return false;
+    if (_lastVerifiedStatus != _db.isSubscribed) return false;
+    return DateTime.now().difference(verifiedAt) < maxAge;
+  }
 
   Future<bool> refreshAccess() async {
     await getStatus();
@@ -341,7 +352,11 @@ class SubscriptionService {
       if (response != null && response is Map<String, dynamic>) {
         if (scope != _accessScope || requestId != _statusRequestId) return _localStatus();
         final data = Map<String, dynamic>.from(response['data'] ?? response);
-        await _db.updateSubscriptionStatus(isActiveStatus(data));
+        final active = isActiveStatus(data);
+        await _db.updateSubscriptionStatus(active);
+        _lastVerifiedAt = DateTime.now();
+        _lastVerifiedScope = scope;
+        _lastVerifiedStatus = active;
         return data;
       }
     } catch (e) {
@@ -371,6 +386,9 @@ class SubscriptionService {
         final data = response['data'] ?? response;
         final active = data is Map && isActiveStatus(data);
         await _db.updateSubscriptionStatus(active);
+        _lastVerifiedAt = DateTime.now();
+        _lastVerifiedScope = _accessScope;
+        _lastVerifiedStatus = active;
         return active;
       }
     } catch (e) {

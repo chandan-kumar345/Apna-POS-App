@@ -47,6 +47,8 @@ router.post('/:businessId/coupon-quote', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 router.get('/:slug', (req, res, next) => storefrontController.getStorefront(req, res, next));
+router.post('/:slug/delivery-quote', (req, res, next) => storefrontController.getDeliveryQuote(req, res, next));
+router.post('/:slug/payment-quote', (req, res, next) => storefrontController.getPaymentQuote(req, res, next));
 router.post('/:slug/order', (req, res, next) => storefrontController.createStorefrontOrder(req, res, next));
 router.get('/:slug/order/:orderId/status', (req, res, next) => storefrontController.getOrderStatus(req, res, next));
 

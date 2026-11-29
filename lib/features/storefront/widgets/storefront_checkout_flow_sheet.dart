@@ -11,6 +11,8 @@ import '../services/customer_storefront_api_service.dart';
 import '../screens/customer_my_orders_screen.dart';
 import '../../../core/models/coupon_model.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/delivery_calculator.dart';
+import '../../../core/utils/payment_settings_resolver.dart';
 
 class StorefrontCheckoutFlowSheet extends StatefulWidget {
   final RestaurantModel restaurant;
@@ -80,6 +82,13 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
   void initState() {
     super.initState();
     _currentStep = widget.initialStep;
+    final initialResolved = PaymentSettingsResolver.resolveCheckoutOptions(
+      widget.restaurant,
+      channel: _isTableOrder ? 'table_qr' : 'profile',
+      orderType: _isTableOrder ? 'dineIn' : widget.orderType.name,
+      subtotal: _itemTotal,
+    );
+    _selectedPaymentMethod = initialResolved.defaultMethodValue;
     if (_isTableOrder) {
       _selectedAddress = CustomerAddressModel(
         id: 'addr_table_${widget.tableCode}',
@@ -157,11 +166,36 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
 
   // Bill Calculations
   double get _itemTotal => widget.cartItems.fold(0.0, (sum, i) => sum + i.totalPrice);
-  double get _deliveryCharge => _isTableOrder
-      ? 0.0
-      : (_itemTotal > 0 ? (widget.restaurant.deliveryBaseCharge > 0 ? widget.restaurant.deliveryBaseCharge : 40.0) : 0.0);
+  double get _deliveryCharge {
+    if (_isTableOrder || widget.orderType != OrderType.delivery || _itemTotal <= 0) {
+      return 0.0;
+    }
+    if (!widget.restaurant.deliverySettingsConfigured &&
+        widget.restaurant.deliveryChargeMode == 'standard' &&
+        widget.restaurant.deliveryBaseCharge <= 0 &&
+        widget.restaurant.deliveryChargePerKm <= 0 &&
+        !widget.restaurant.freeDeliveryEnabled) {
+      return 40.0;
+    }
+    return DeliveryCalculator.calculateQuote(
+      widget.restaurant,
+      subtotal: _itemTotal,
+      isDeliveryOrder: true,
+      customerLat: _selectedAddress?.latitude,
+      customerLng: _selectedAddress?.longitude,
+    ).deliveryFee;
+  }
+  ResolvedCheckoutPayments get _resolvedPayments =>
+      PaymentSettingsResolver.resolveCheckoutOptions(
+        widget.restaurant,
+        channel: _isTableOrder ? 'table_qr' : 'profile',
+        orderType: _isTableOrder ? 'dineIn' : widget.orderType.name,
+        subtotal: (_itemTotal - _couponDiscount).clamp(0.0, double.infinity),
+      );
+  double get _codCharge =>
+      _isTableOrder ? 0.0 : _resolvedPayments.codChargeFor(_selectedPaymentMethod);
   double get _taxesAndCharges => (_itemTotal * (widget.restaurant.taxRate > 0 ? widget.restaurant.taxRate / 100.0 : 0.05)).roundToDouble() > 0 ? (_itemTotal * 0.09).roundToDouble() : 28.0;
-  double get _grandTotal => (_itemTotal + _deliveryCharge + _taxesAndCharges - _couponDiscount).clamp(0.0, double.infinity);
+  double get _grandTotal => (_itemTotal + _deliveryCharge + _codCharge + _taxesAndCharges - _couponDiscount).clamp(0.0, double.infinity);
 
   // Cross-sell items (items from other categories or popular pizzas)
   List<MenuItemModel> get _crossSellItems {
@@ -791,12 +825,18 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
     setState(() => _isSubmittingOrder = true);
     final stopwatch = Stopwatch()..start();
 
+    final effectivePaymentMethod = _resolvedPayments.configured &&
+            !_isTableOrder &&
+            (_resolvedPayments.findByValue(_selectedPaymentMethod)?.eligible != true)
+        ? _resolvedPayments.defaultMethodValue
+        : _selectedPaymentMethod;
+
     final order = await _customerService.placeCustomerOrder(
       restaurant: widget.restaurant,
       customer: _currentCustomer!,
       selectedAddress: _selectedAddress!,
       cartItems: widget.cartItems,
-      paymentMethod: _selectedPaymentMethod,
+      paymentMethod: effectivePaymentMethod,
       subtotal: _itemTotal,
       deliveryFee: _deliveryCharge,
       tax: _taxesAndCharges,
@@ -806,6 +846,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
       deliveryInstructions: _deliveryInstructionsController.text.trim(),
       tableNumber: widget.tableCode,
       orderType: _isTableOrder ? OrderType.dineIn : widget.orderType,
+      codCharge: _resolvedPayments.codChargeFor(effectivePaymentMethod),
     );
 
     final elapsed = stopwatch.elapsedMilliseconds;
@@ -1949,7 +1990,11 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
           _buildBillRow('Item Total', '₹${_itemTotal.toStringAsFixed(0)}'),
           if (!_isTableOrder) ...[
             const SizedBox(height: 8),
-            _buildBillRow('Delivery Charge', '₹${_deliveryCharge.toStringAsFixed(0)}'),
+            _buildBillRow(
+              'Delivery Charge',
+              _deliveryCharge <= 0 ? 'FREE' : '₹${_deliveryCharge.toStringAsFixed(0)}',
+              isGreen: _deliveryCharge <= 0,
+            ),
           ],
           const SizedBox(height: 8),
           _buildBillRow('Taxes & Charges (GST)', '₹${_taxesAndCharges.toStringAsFixed(0)}'),
@@ -2944,7 +2989,24 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
   // =========================================================================
   // STEP 9: SELECT PAYMENT METHOD
   // =========================================================================
+  IconData _iconForPaymentOption(String id) {
+    return switch (id) {
+      'pay_at_store' => Icons.storefront_rounded,
+      'upi' => Icons.qr_code_rounded,
+      'cards' => Icons.credit_card_rounded,
+      'net_banking' => Icons.account_balance_rounded,
+      'wallets' => Icons.account_balance_wallet_rounded,
+      _ => Icons.payments_rounded,
+    };
+  }
+
   Widget _buildStep9PaymentMethodView() {
+    final resolved = _resolvedPayments;
+    if (resolved.configured &&
+        (resolved.findByValue(_selectedPaymentMethod)?.eligible != true)) {
+      _selectedPaymentMethod = resolved.defaultMethodValue;
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
@@ -2966,43 +3028,65 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
 
           const SizedBox(height: 20),
 
-          // Payment Option 1: Cash on Delivery
-          _buildPaymentOptionCard(
-            title: 'Cash on Delivery',
-            subtitle: 'Pay when you receive your order',
-            icon: Icons.payments_rounded,
-            value: 'Cash on Delivery',
-          ),
-
-          // Payment Option 2: UPI
-          _buildPaymentOptionCard(
-            title: 'UPI (Google Pay, PhonePe, etc.)',
-            subtitle: 'Pay directly via UPI apps',
-            icon: Icons.qr_code_rounded,
-            value: 'UPI',
-            trailingWidget: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('GPay • PhonePe • Paytm', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
-              ],
+          if (!resolved.configured) ...[
+            // Legacy default options when payment settings haven't been customized yet
+            _buildPaymentOptionCard(
+              title: 'Cash on Delivery',
+              subtitle: 'Pay when you receive your order',
+              icon: Icons.payments_rounded,
+              value: 'Cash on Delivery',
             ),
-          ),
-
-          // Payment Option 3: Credit / Debit Card
-          _buildPaymentOptionCard(
-            title: 'Credit / Debit Card',
-            subtitle: 'Visa, MasterCard, RuPay',
-            icon: Icons.credit_card_rounded,
-            value: 'Credit / Debit Card',
-          ),
-
-          // Payment Option 4: Wallets
-          _buildPaymentOptionCard(
-            title: 'Wallets',
-            subtitle: 'Paytm, Amazon Pay, etc.',
-            icon: Icons.account_balance_wallet_rounded,
-            value: 'Wallets',
-          ),
+            _buildPaymentOptionCard(
+              title: 'UPI (Google Pay, PhonePe, etc.)',
+              subtitle: 'Pay directly via UPI apps',
+              icon: Icons.qr_code_rounded,
+              value: 'UPI',
+              trailingWidget: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('GPay • PhonePe • Paytm', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
+                ],
+              ),
+            ),
+            _buildPaymentOptionCard(
+              title: 'Credit / Debit Card',
+              subtitle: 'Visa, MasterCard, RuPay',
+              icon: Icons.credit_card_rounded,
+              value: 'Credit / Debit Card',
+            ),
+            _buildPaymentOptionCard(
+              title: 'Wallets',
+              subtitle: 'Paytm, Amazon Pay, etc.',
+              icon: Icons.account_balance_wallet_rounded,
+              value: 'Wallets',
+            ),
+          ] else ...[
+            for (final opt in resolved.options)
+              _buildPaymentOptionCard(
+                title: opt.title,
+                subtitle: opt.ineligibleReason ?? opt.subtitle,
+                icon: _iconForPaymentOption(opt.id),
+                value: opt.value,
+                enabled: opt.eligible,
+                trailingWidget: opt.id == 'upi' && opt.eligible
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            opt.upiId.isNotEmpty
+                                ? 'UPI ID: ${opt.upiId}'
+                                : 'GPay • PhonePe • Paytm',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      )
+                    : null,
+              ),
+          ],
 
           const SizedBox(height: 16),
 
@@ -3035,6 +3119,10 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
                 if (!_isTableOrder) ...[
                   const SizedBox(height: 4),
                   _buildBillRow('Delivery Charge', '₹${_deliveryCharge.toStringAsFixed(0)}'),
+                ],
+                if (_codCharge > 0) ...[
+                  const SizedBox(height: 4),
+                  _buildBillRow('COD Charges', '₹${_codCharge.toStringAsFixed(0)}'),
                 ],
               ],
             ),
@@ -3079,12 +3167,15 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
     required IconData icon,
     required String value,
     Widget? trailingWidget,
+    bool enabled = true,
   }) {
-    final isSelected = _selectedPaymentMethod == value;
+    final isSelected = enabled && _selectedPaymentMethod == value;
 
     return GestureDetector(
-      onTap: () => setState(() => _selectedPaymentMethod = value),
-      child: Container(
+      onTap: enabled ? () => setState(() => _selectedPaymentMethod = value) : null,
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.55,
+        child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -3158,6 +3249,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
             ),
           ],
         ),
+      ),
       ),
     );
   }

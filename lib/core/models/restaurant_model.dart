@@ -1,5 +1,7 @@
 import '../navigation/storefront_route.dart';
 
+import 'payment_settings_model.dart';
+
 class RestaurantModel {
   final String id;
   final String name;
@@ -22,16 +24,29 @@ class RestaurantModel {
   final String closingTime; // '11:00 PM'
   final List<String> kitchenSections; // ['Main Kitchen', 'Beverages Bar']
   final String upiId; // Merchant UPI VPA ID e.g., 'merchant@upi' or '9876543210@paytm'
+  final PaymentSettingsModel paymentSettings;
   final String posViewMode; // 'with_image' or 'without_image'
   final String managerPin; // Security / Manager PIN to clear running KOT carts & void orders (default: '1234')
   final bool enableChotuVoice; // Whether Chotu AI Voice assistant icon is enabled in POS
 
   // Delivery Settings fields
+  final bool deliveryEnabled;
+  final bool deliverySettingsConfigured;
+  final String deliveryChargeMode; // 'standard' or 'free_all'
   final double deliveryBaseCharge; // Base charge for delivery (₹)
+  final double deliveryBaseDistanceKm; // Distance covered by base fee (km)
   final double deliveryChargePerKm; // Additional charge per kilometer (₹/km)
-  final bool freeDeliveryEnabled; // Whether free delivery is enabled
+  final bool freeDeliveryEnabled; // Whether free delivery above min order is enabled
   final double freeDeliveryMinOrder; // Minimum order value required for free delivery (₹)
   final double maxDeliveryDistanceKm; // Maximum serviceable delivery radius (km)
+  final int deliveryPrepTimeMinutes; // Kitchen preparation time (mins)
+  final String deliveryEstimatedTime; // Customer-facing delivery ETA label e.g. '30 – 45 mins'
+  final String deliveryAvailabilityMode; // 'all_days' or 'custom'
+  final List<String> deliveryAvailableDays; // ['Mon', 'Tue', ...]
+  final String deliveryStartTime; // '09:00 AM'
+  final String deliveryEndTime; // '11:00 PM'
+  final double? outletLatitude;
+  final double? outletLongitude;
 
   final String? logoUrl;
   final bool isSubscribed;
@@ -86,14 +101,27 @@ class RestaurantModel {
     this.closingTime = '11:00 PM',
     this.kitchenSections = const ['Main Kitchen', 'Beverages Bar'],
     this.upiId = 'apnapos@upi',
+    this.paymentSettings = const PaymentSettingsModel(),
     this.posViewMode = 'with_image',
     this.managerPin = '1234',
     this.enableChotuVoice = true,
+    this.deliveryEnabled = true,
+    this.deliverySettingsConfigured = false,
+    this.deliveryChargeMode = 'standard',
     this.deliveryBaseCharge = 0.0,
+    this.deliveryBaseDistanceKm = 5.0,
     this.deliveryChargePerKm = 0.0,
     this.freeDeliveryEnabled = false,
     this.freeDeliveryMinOrder = 0.0,
     this.maxDeliveryDistanceKm = 10.0,
+    this.deliveryPrepTimeMinutes = 20,
+    this.deliveryEstimatedTime = '30 – 45 mins',
+    this.deliveryAvailabilityMode = 'all_days',
+    this.deliveryAvailableDays = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    this.deliveryStartTime = '09:00 AM',
+    this.deliveryEndTime = '11:00 PM',
+    this.outletLatitude,
+    this.outletLongitude,
     this.likesCount = 1248,
     this.logoUrl,
   });
@@ -124,20 +152,43 @@ class RestaurantModel {
         'closingTime': closingTime,
         'kitchenSections': kitchenSections,
         'upiId': upiId,
+        'paymentSettings': paymentSettings.toJson(),
         'posViewMode': posViewMode,
         'managerPin': managerPin,
         'enableChotuVoice': enableChotuVoice,
+        'deliveryEnabled': deliveryEnabled,
+        'deliverySettingsConfigured': deliverySettingsConfigured,
+        'deliveryChargeMode': deliveryChargeMode,
         'deliveryBaseCharge': deliveryBaseCharge,
+        'deliveryBaseDistanceKm': deliveryBaseDistanceKm,
         'deliveryChargePerKm': deliveryChargePerKm,
         'freeDeliveryEnabled': freeDeliveryEnabled,
         'freeDeliveryMinOrder': freeDeliveryMinOrder,
         'maxDeliveryDistanceKm': maxDeliveryDistanceKm,
+        'deliveryPrepTimeMinutes': deliveryPrepTimeMinutes,
+        'deliveryEstimatedTime': deliveryEstimatedTime,
+        'deliveryAvailabilityMode': deliveryAvailabilityMode,
+        'deliveryAvailableDays': deliveryAvailableDays,
+        'deliveryStartTime': deliveryStartTime,
+        'deliveryEndTime': deliveryEndTime,
+        if (outletLatitude != null) 'outletLatitude': outletLatitude,
+        if (outletLongitude != null) 'outletLongitude': outletLongitude,
         'deliverySettings': {
+          'enabled': deliveryEnabled,
+          'configured': deliverySettingsConfigured,
+          'chargeMode': deliveryChargeMode,
           'baseCharge': deliveryBaseCharge,
+          'baseDistanceKm': deliveryBaseDistanceKm,
           'chargePerKm': deliveryChargePerKm,
           'freeDeliveryEnabled': freeDeliveryEnabled,
           'freeDeliveryMinOrder': freeDeliveryMinOrder,
           'maxDistanceKm': maxDeliveryDistanceKm,
+          'preparationTimeMinutes': deliveryPrepTimeMinutes,
+          'estimatedDeliveryTime': deliveryEstimatedTime,
+          'availabilityMode': deliveryAvailabilityMode,
+          'availableDays': deliveryAvailableDays,
+          'startTime': deliveryStartTime,
+          'endTime': deliveryEndTime,
         },
         'logoUrl': logoUrl,
         'isSubscribed': isSubscribed,
@@ -149,6 +200,74 @@ class RestaurantModel {
         (json['orderSettings'] is Map && json['orderSettings']['deliverySettings'] is Map
             ? json['orderSettings']['deliverySettings']
             : null);
+    final ordServicesMap = json['orderSettings'] is Map && json['orderSettings']['services'] is Map
+        ? Map<String, dynamic>.from(json['orderSettings']['services'] as Map)
+        : null;
+    final List<String> resolvedServices;
+    if (json['services'] is List) {
+      resolvedServices = (json['services'] as List).map((e) => e.toString()).toList();
+    } else if (ordServicesMap != null) {
+      resolvedServices = <String>[
+        if (ordServicesMap['dineIn'] == true) 'Dine In',
+        if (ordServicesMap['takeaway'] == true) 'Takeaway',
+        if (ordServicesMap['delivery'] == true) 'Delivery',
+      ];
+      if (resolvedServices.isEmpty) resolvedServices.add('Dine In');
+    } else {
+      resolvedServices = const ['Dine In'];
+    }
+
+    double? resolvedLat = (json['outletLatitude'] as num?)?.toDouble();
+    double? resolvedLng = (json['outletLongitude'] as num?)?.toDouble();
+    if ((resolvedLat == null || resolvedLng == null) &&
+        json['address'] is Map &&
+        json['address']['location'] is Map &&
+        json['address']['location']['coordinates'] is List) {
+      final coords = json['address']['location']['coordinates'] as List;
+      if (coords.length >= 2) {
+        final lng = (coords[0] as num?)?.toDouble();
+        final lat = (coords[1] as num?)?.toDouble();
+        if (lat != null && lng != null && (lat != 0 || lng != 0)) {
+          resolvedLat = lat;
+          resolvedLng = lng;
+        }
+      }
+    }
+
+    final bool resolvedDeliveryEnabled = json['deliveryEnabled'] is bool
+        ? json['deliveryEnabled'] as bool
+        : (ds != null && ds['enabled'] is bool
+            ? ds['enabled'] as bool
+            : (ordServicesMap != null && ds != null && ds['configured'] == true
+                ? ordServicesMap['delivery'] == true
+                : true));
+    final bool resolvedConfigured = json['deliverySettingsConfigured'] == true ||
+        (ds != null && ds['configured'] == true);
+    final String rawEta = (json['deliveryEstimatedTime'] ??
+            ds?['estimatedDeliveryTime'] ??
+            json['deliveryEta'] ??
+            (json['storefront'] is Map ? json['storefront']['deliveryEta'] : null) ??
+            '')
+        .toString()
+        .trim();
+    final List<String> resolvedDays = ((json['deliveryAvailableDays'] ?? ds?['availableDays']) as List?)
+            ?.map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+    final resolvedUpiId = (json['upiId'] ??
+            (json['orderSettings'] is Map ? json['orderSettings']['upiId'] : null) ??
+            'apnapos@upi')
+        .toString();
+    final psRaw = (json['paymentSettings'] is Map ? json['paymentSettings'] : null) ??
+        (json['orderSettings'] is Map && json['orderSettings']['paymentSettings'] is Map
+            ? json['orderSettings']['paymentSettings']
+            : null);
+    final resolvedPaymentSettings = PaymentSettingsModel.fromJson(
+      psRaw is Map ? Map<String, dynamic>.from(psRaw) : null,
+      legacyUpiId: resolvedUpiId,
+    );
 
     return RestaurantModel(
         id: json['id']?.toString() ?? json['_id']?.toString() ?? json['businessId']?.toString() ?? '',
@@ -178,7 +297,7 @@ class RestaurantModel {
                  json['premiumSubscription']['isActive'] == true ||
                  json['premiumSubscription']['isSubscribed'] == true ||
                  json['premiumSubscription']['status'] == 'active')),
-        services: (json['services'] as List?)?.map((e) => e.toString()).toList() ?? const ['Dine In'],
+        services: resolvedServices,
         billingType: json['billingType'] ?? 'GST',
         gstNumber: json['gstNumber'] ?? '',
         restaurantType: json['restaurantType'] ?? 'Both',
@@ -186,7 +305,8 @@ class RestaurantModel {
         closingTime: json['closingTime'] ?? '11:00 PM',
         kitchenSections:
             (json['kitchenSections'] as List?)?.map((e) => e.toString()).toList() ?? const ['Main Kitchen', 'Beverages Bar'],
-        upiId: json['upiId'] ?? 'apnapos@upi',
+        upiId: resolvedUpiId,
+        paymentSettings: resolvedPaymentSettings,
         posViewMode: json['posViewMode'] ?? (json['orderSettings'] is Map ? json['orderSettings']['posViewMode'] : null) ?? 'with_image',
         managerPin: json['managerPin']?.toString().trim().isNotEmpty == true
             ? json['managerPin'].toString().trim()
@@ -194,9 +314,15 @@ class RestaurantModel {
                 ? json['securityPin'].toString().trim()
                 : '1234'),
         enableChotuVoice: json['enableChotuVoice'] ?? (json['orderSettings'] is Map ? json['orderSettings']['enableChotuVoice'] : null) ?? true,
+        deliveryEnabled: resolvedDeliveryEnabled,
+        deliverySettingsConfigured: resolvedConfigured,
+        deliveryChargeMode: (json['deliveryChargeMode'] ?? ds?['chargeMode'] ?? 'standard').toString(),
         deliveryBaseCharge: (json['deliveryBaseCharge'] as num?)?.toDouble() ??
             (ds != null && ds['baseCharge'] != null ? (ds['baseCharge'] as num?)?.toDouble() : null) ??
             0.0,
+        deliveryBaseDistanceKm: (json['deliveryBaseDistanceKm'] as num?)?.toDouble() ??
+            (ds != null && ds['baseDistanceKm'] != null ? (ds['baseDistanceKm'] as num?)?.toDouble() : null) ??
+            5.0,
         deliveryChargePerKm: (json['deliveryChargePerKm'] as num?)?.toDouble() ??
             (ds != null && ds['chargePerKm'] != null ? (ds['chargePerKm'] as num?)?.toDouble() : null) ??
             0.0,
@@ -207,6 +333,16 @@ class RestaurantModel {
         maxDeliveryDistanceKm: (json['maxDeliveryDistanceKm'] as num?)?.toDouble() ??
             (ds != null && ds['maxDistanceKm'] != null ? (ds['maxDistanceKm'] as num?)?.toDouble() : null) ??
             10.0,
+        deliveryPrepTimeMinutes: (json['deliveryPrepTimeMinutes'] as num?)?.toInt() ??
+            (ds != null && ds['preparationTimeMinutes'] != null ? (ds['preparationTimeMinutes'] as num?)?.toInt() : null) ??
+            20,
+        deliveryEstimatedTime: rawEta.isNotEmpty ? rawEta : '30 – 45 mins',
+        deliveryAvailabilityMode: (json['deliveryAvailabilityMode'] ?? ds?['availabilityMode'] ?? 'all_days').toString(),
+        deliveryAvailableDays: resolvedDays.isNotEmpty ? resolvedDays : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        deliveryStartTime: (json['deliveryStartTime'] ?? ds?['startTime'] ?? '09:00 AM').toString(),
+        deliveryEndTime: (json['deliveryEndTime'] ?? ds?['endTime'] ?? '11:00 PM').toString(),
+        outletLatitude: resolvedLat,
+        outletLongitude: resolvedLng,
         logoUrl: json['logoUrl']?.toString() ??
             json['logo']?.toString() ??
             json['profileImage']?.toString() ??
@@ -256,14 +392,27 @@ class RestaurantModel {
     String? closingTime,
     List<String>? kitchenSections,
     String? upiId,
+    PaymentSettingsModel? paymentSettings,
     String? posViewMode,
     String? managerPin,
     bool? enableChotuVoice,
+    bool? deliveryEnabled,
+    bool? deliverySettingsConfigured,
+    String? deliveryChargeMode,
     double? deliveryBaseCharge,
+    double? deliveryBaseDistanceKm,
     double? deliveryChargePerKm,
     bool? freeDeliveryEnabled,
     double? freeDeliveryMinOrder,
     double? maxDeliveryDistanceKm,
+    int? deliveryPrepTimeMinutes,
+    String? deliveryEstimatedTime,
+    String? deliveryAvailabilityMode,
+    List<String>? deliveryAvailableDays,
+    String? deliveryStartTime,
+    String? deliveryEndTime,
+    Object? outletLatitude = _sentinel,
+    Object? outletLongitude = _sentinel,
     String? logoUrl,
   }) {
     return RestaurantModel(
@@ -294,14 +443,31 @@ class RestaurantModel {
       closingTime: closingTime ?? this.closingTime,
       kitchenSections: kitchenSections ?? this.kitchenSections,
       upiId: upiId ?? this.upiId,
+      paymentSettings: paymentSettings ?? this.paymentSettings,
       posViewMode: posViewMode ?? this.posViewMode,
       managerPin: managerPin ?? this.managerPin,
       enableChotuVoice: enableChotuVoice ?? this.enableChotuVoice,
+      deliveryEnabled: deliveryEnabled ?? this.deliveryEnabled,
+      deliverySettingsConfigured: deliverySettingsConfigured ?? this.deliverySettingsConfigured,
+      deliveryChargeMode: deliveryChargeMode ?? this.deliveryChargeMode,
       deliveryBaseCharge: deliveryBaseCharge ?? this.deliveryBaseCharge,
+      deliveryBaseDistanceKm: deliveryBaseDistanceKm ?? this.deliveryBaseDistanceKm,
       deliveryChargePerKm: deliveryChargePerKm ?? this.deliveryChargePerKm,
       freeDeliveryEnabled: freeDeliveryEnabled ?? this.freeDeliveryEnabled,
       freeDeliveryMinOrder: freeDeliveryMinOrder ?? this.freeDeliveryMinOrder,
       maxDeliveryDistanceKm: maxDeliveryDistanceKm ?? this.maxDeliveryDistanceKm,
+      deliveryPrepTimeMinutes: deliveryPrepTimeMinutes ?? this.deliveryPrepTimeMinutes,
+      deliveryEstimatedTime: deliveryEstimatedTime ?? this.deliveryEstimatedTime,
+      deliveryAvailabilityMode: deliveryAvailabilityMode ?? this.deliveryAvailabilityMode,
+      deliveryAvailableDays: deliveryAvailableDays ?? this.deliveryAvailableDays,
+      deliveryStartTime: deliveryStartTime ?? this.deliveryStartTime,
+      deliveryEndTime: deliveryEndTime ?? this.deliveryEndTime,
+      outletLatitude: identical(outletLatitude, _sentinel)
+          ? this.outletLatitude
+          : (outletLatitude as double?),
+      outletLongitude: identical(outletLongitude, _sentinel)
+          ? this.outletLongitude
+          : (outletLongitude as double?),
       likesCount: likesCount ?? this.likesCount,
       logoUrl: logoUrl ?? this.logoUrl,
     );

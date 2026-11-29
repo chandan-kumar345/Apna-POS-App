@@ -22,8 +22,10 @@ import 'meta_partner_channel_screen.dart';
 import 'table_qr_download_screen.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:share_plus/share_plus.dart';
+import '../../core/utils/storefront_share_helper.dart';
 import '../storefront/screens/customer_storefront_screen.dart';
+import 'delivery_settings_screen.dart';
+import 'payment_settings_screen.dart';
 import 'notification_settings_screen.dart';
 
 /// Neumorphic Color Constants & Styling
@@ -93,6 +95,7 @@ class BusinessSettingsHubScreen extends StatefulWidget {
 
 class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
   final db = DatabaseService();
+  bool _isSharingProfile = false;
 
   late TextEditingController _nameController;
   late TextEditingController _taglineController;
@@ -449,13 +452,13 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                             );
                           },
                         ),
-                        if (logoUrl.isNotEmpty)
+                        if (logoUrl.isNotEmpty && logoUrl != 'none')
                           ListTile(
                             leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
                             title: const Text('Remove Logo', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFFDC2626))),
                             onTap: () {
                               Navigator.pop(sheetCtx);
-                              setModalState(() => logoUrl = '');
+                              setModalState(() => logoUrl = 'none');
                             },
                           ),
                       ],
@@ -465,290 +468,212 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               );
             }
 
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: screenWidth >= 600 ? 560 : screenWidth * 0.94,
-                  maxHeight: MediaQuery.of(context).size.height * 0.90,
-                ),
-                child: _buildNeumorphicDialogContainer(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Modal Header
-                        Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: _NeumorphicTheme.surface,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
-                                boxShadow: _NeumorphicTheme.softRaisedShadows,
-                              ),
-                              child: const Center(
-                                child: Icon(Icons.edit_note_rounded, color: _NeumorphicTheme.navyBrand, size: 20),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            const Expanded(
-                              child: Text(
-                                'Edit Business Profile',
-                                softWrap: true,
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: _NeumorphicTheme.textDark,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        const Divider(color: Color(0xFFD3DFEE), height: 1),
-                        const SizedBox(height: 14),
+            Future<void> saveProfile() async {
+              final n = nameCtrl.text.trim();
+              final o = ownerNameCtrl.text.trim();
+              final c = companyNameCtrl.text.trim();
+              final p = phoneCtrl.text.trim();
 
-                        if (modalError != null) ...[
-                          _buildNeumorphicErrorAlert(modalError!),
-                          const SizedBox(height: 12),
-                        ],
+              if (n.isEmpty) {
+                setModalState(() => modalError = 'Please enter business profile name');
+                return;
+              }
+              if (p.isEmpty) {
+                setModalState(() => modalError = 'Please enter contact phone number');
+                return;
+              }
 
-                        // Logo Avatar with Curved Box Border & Bordered Action Buttons
-                        Center(
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 78,
-                                height: 78,
-                                decoration: BoxDecoration(
-                                  color: _NeumorphicTheme.surface,
-                                  borderRadius: BorderRadius.circular(18),
-                                  boxShadow: _NeumorphicTheme.softRaisedShadows,
-                                  border: Border.all(color: const Color(0xFFCBD5E1), width: 1.5),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: _buildLogoImageWidget(
-                                    logoUrl == 'none'
-                                        ? 'none'
-                                        : (logoUrl.isNotEmpty ? logoUrl : presentLogo),
-                                    fallbackName: presentBizName,
-                                    size: 78,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                spacing: 10,
-                                runSpacing: 6,
-                                children: [
-                                  // Change / Upload Logo Button with Curved Border
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: showLogoPickerOptions,
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
-                                        decoration: BoxDecoration(
-                                          color: _NeumorphicTheme.surface,
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
-                                          boxShadow: _NeumorphicTheme.softRaisedShadows,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(3),
-                                              decoration: BoxDecoration(
-                                                color: _NeumorphicTheme.sunkenSurface,
-                                                borderRadius: BorderRadius.circular(6),
-                                                border: Border.all(color: const Color(0xFFCBD5E1), width: 0.8),
-                                              ),
-                                              child: const Icon(Icons.photo_camera_rounded, size: 12, color: _NeumorphicTheme.navyBrand),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            const Text(
-                                              'Change Logo',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
-                                                color: _NeumorphicTheme.navyBrand,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+              setModalState(() {
+                isSaving = true;
+                modalError = null;
+              });
 
-                                  // Remove Logo Button with Curved Border
-                                  Material(
-                                    color: Colors.transparent,
-                                    child: InkWell(
-                                      onTap: () => setModalState(() => logoUrl = 'none'),
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
-                                        decoration: BoxDecoration(
-                                          color: _NeumorphicTheme.surface,
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(color: const Color(0xFFFCA5A5), width: 1.2),
-                                          boxShadow: _NeumorphicTheme.softRaisedShadows,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.all(3),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFFEE2E2),
-                                                borderRadius: BorderRadius.circular(6),
-                                                border: Border.all(color: const Color(0xFFFCA5A5), width: 0.8),
-                                              ),
-                                              child: const Icon(Icons.delete_outline_rounded, size: 12, color: Color(0xFFDC2626)),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            const Text(
-                                              'Remove Logo',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
-                                                color: Color(0xFFDC2626),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
+              try {
+                final effectiveLogo = logoUrl == 'none'
+                    ? ''
+                    : (logoUrl.isNotEmpty ? logoUrl : presentLogo);
 
-                        // Field 1: Business Profile Name (Pre-filled)
-                        _buildNeumorphicInputField(
-                          controller: nameCtrl,
-                          label: 'Business Profile Name *',
-                          hint: 'e.g. Apna POS Diner',
-                          prefixIcon: Icons.storefront_rounded,
-                        ),
-                        const SizedBox(height: 10),
+                await db.updateBusinessProfileDetails(
+                  businessName: n,
+                  ownerName: o,
+                  companyName: c,
+                  phone: p,
+                  logoUrl: effectiveLogo,
+                  changeReason: 'Profile updated from Business Settings Hub',
+                );
 
-                        // Field 2: Owner / Contact Name (Pre-filled)
-                        _buildNeumorphicInputField(
-                          controller: ownerNameCtrl,
-                          label: 'Contact / Owner Name',
-                          hint: 'e.g. Chandan Kumar',
-                          prefixIcon: Icons.person_rounded,
-                        ),
-                        const SizedBox(height: 10),
+                _nameController.text = n;
+                _phoneController.text = p;
 
-                        // Field 3: Company Name (Pre-filled)
-                        _buildNeumorphicInputField(
-                          controller: companyNameCtrl,
-                          label: 'Company Name',
-                          hint: 'e.g. Apna Retail Technologies Pvt Ltd',
-                          prefixIcon: Icons.business_rounded,
-                        ),
-                        const SizedBox(height: 10),
+                if (dialogCtx.mounted) {
+                  Navigator.pop(dialogCtx);
+                }
+                _refreshState();
+                _showSuccessSnackBar('Business profile updated successfully!');
+              } catch (e) {
+                setModalState(() {
+                  isSaving = false;
+                  modalError = 'Failed to save profile: $e';
+                });
+              }
+            }
 
-                        // Field 4: Phone Number (Pre-filled)
-                        _buildNeumorphicInputField(
-                          controller: phoneCtrl,
-                          label: 'Phone Number *',
-                          hint: 'e.g. +91 98765 43210',
-                          prefixIcon: Icons.phone_rounded,
-                          isNumeric: true,
-                        ),
+            const profileBlue = Color(0xFF005BCD);
+            const profileInk = Color(0xFF142338);
+            final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(9));
 
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildNeumorphicButton(
-                                label: 'Cancel',
-                                isSecondary: true,
-                                onPressed: () => Navigator.pop(dialogCtx),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: _buildNeumorphicButton(
-                                label: isSaving ? 'Saving...' : 'Save Profile',
-                                icon: Icons.check_rounded,
-                                isLoading: isSaving,
-                                onPressed: isSaving
-                                    ? null
-                                    : () async {
-                                        final n = nameCtrl.text.trim();
-                                        final o = ownerNameCtrl.text.trim();
-                                        final c = companyNameCtrl.text.trim();
-                                        final p = phoneCtrl.text.trim();
-
-                                        if (n.isEmpty) {
-                                          setModalState(() => modalError = 'Please enter business profile name');
-                                          return;
-                                        }
-                                        if (p.isEmpty) {
-                                          setModalState(() => modalError = 'Please enter contact phone number');
-                                          return;
-                                        }
-
-                                        setModalState(() {
-                                          isSaving = true;
-                                          modalError = null;
-                                        });
-
-                                        try {
-                                          final effectiveLogo = logoUrl == 'none'
-                                              ? ''
-                                              : (logoUrl.isNotEmpty ? logoUrl : presentLogo);
-
-                                          await db.updateBusinessProfileDetails(
-                                            businessName: n,
-                                            ownerName: o,
-                                            companyName: c,
-                                            phone: p,
-                                            logoUrl: effectiveLogo,
-                                            changeReason: 'Profile updated from Business Settings Hub',
-                                          );
-
-                                          _nameController.text = n;
-                                          _phoneController.text = p;
-
-                                          if (dialogCtx.mounted) {
-                                            Navigator.pop(dialogCtx);
-                                          }
-                                          _refreshState();
-                                          _showSuccessSnackBar('Business profile updated successfully!');
-                                        } catch (e) {
-                                          setModalState(() {
-                                            isSaving = false;
-                                            modalError = 'Failed to save profile: $e';
-                                          });
-                                        }
-                                      },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+            Widget field(TextEditingController controller, String label, IconData icon,
+                {bool phone = false}) {
+              final outline = OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ExcludeSemantics(child: Text(label, style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: profileInk,
+                  ))),
+                  const SizedBox(height: 7),
+                  Semantics(
+                    label: label,
+                    child: TextField(
+                      controller: controller,
+                      enabled: !isSaving,
+                      keyboardType: phone ? TextInputType.phone : TextInputType.text,
+                      textInputAction: phone ? TextInputAction.done : TextInputAction.next,
+                      style: const TextStyle(fontSize: 15, color: profileInk),
+                      decoration: InputDecoration(
+                        filled: true, fillColor: Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                        prefixIcon: SizedBox(width: 54, child: Row(children: [
+                          const SizedBox(width: 14),
+                          Icon(icon, size: 19, color: profileInk),
+                          const SizedBox(width: 10),
+                          Container(width: 1, height: 20, color: const Color(0xFFD5DCE5)),
+                        ])),
+                        border: outline, enabledBorder: outline,
+                        focusedBorder: outline.copyWith(borderSide: const BorderSide(color: profileBlue, width: 2)),
+                      ),
                     ),
                   ),
+                ],
+              );
+            }
+
+            final previewLogo = logoUrl.isEmpty ? presentLogo : logoUrl;
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              clipBehavior: Clip.antiAlias,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: screenWidth >= 600 ? 480 : screenWidth),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, 14),
+                      child: Text('Edit business profile', style: TextStyle(
+                        color: profileInk, fontSize: 23, height: 1.16,
+                        fontWeight: FontWeight.w800, letterSpacing: -0.5,
+                      )),
+                    ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE2F1FF),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Row(children: [
+                                SizedBox.square(
+                                  dimension: 54,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: _buildLogoImageWidget(previewLogo,
+                                      fallbackName: presentBizName, size: 54),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Container(width: 1, height: 30, color: const Color(0xFFBACDDD)),
+                                const SizedBox(width: 9),
+                                Expanded(child: Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    const Text('Business logo', style: TextStyle(
+                                      color: profileInk, fontSize: 13, fontWeight: FontWeight.w700)),
+                                    TextButton(
+                                      style: TextButton.styleFrom(foregroundColor: profileBlue,
+                                        padding: const EdgeInsets.symmetric(horizontal: 4)),
+                                      onPressed: isSaving ? null : showLogoPickerOptions,
+                                      child: Text(previewLogo.isEmpty || previewLogo == 'none'
+                                          ? 'Add logo' : 'Change logo'),
+                                    ),
+                                  ],
+                                )),
+                                if (previewLogo.isNotEmpty && previewLogo != 'none')
+                                  IconButton(
+                                    tooltip: 'Remove logo',
+                                    icon: DecoratedBox(
+                                      decoration: BoxDecoration(color: Colors.white,
+                                        border: Border.all(color: const Color(0xFFCAD7E2)),
+                                        borderRadius: BorderRadius.circular(8)),
+                                      child: const Padding(padding: EdgeInsets.all(6),
+                                        child: Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFC43131))),
+                                    ),
+                                    onPressed: isSaving ? null : () => setModalState(() => logoUrl = 'none'),
+                                  ),
+                              ]),
+                            ),
+                            const SizedBox(height: 22),
+                            field(nameCtrl, 'Business profile name *', Icons.storefront_outlined),
+                            const SizedBox(height: 16),
+                            field(companyNameCtrl, 'Company name', Icons.business_outlined),
+                            const SizedBox(height: 16),
+                            field(ownerNameCtrl, 'Contact / owner name', Icons.person_outline),
+                            const SizedBox(height: 16),
+                            field(phoneCtrl, 'Phone number *', Icons.phone_outlined, phone: true),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (modalError != null)
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: _buildNeumorphicErrorAlert(modalError!)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+                      child: Row(children: [
+                        Expanded(flex: 2, child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(shape: buttonShape,
+                            minimumSize: const Size(0, 48), foregroundColor: profileInk,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            side: const BorderSide(color: Color(0xFFCAD5E0))),
+                          onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                          child: const Text('Cancel'),
+                        )),
+                        const SizedBox(width: 10),
+                        Expanded(flex: 3, child: FilledButton.icon(
+                          style: FilledButton.styleFrom(shape: buttonShape,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            minimumSize: const Size(0, 48),
+                            backgroundColor: profileBlue, foregroundColor: Colors.white),
+                          onPressed: isSaving ? null : saveProfile,
+                          icon: isSaving ? const SizedBox.square(dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
+                          label: Text(isSaving ? 'Saving...' : 'Save profile'),
+                        )),
+                      ]),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -1059,426 +984,57 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
   }
 
   // ==========================================
-  // MODAL 2b: DELIVERY SETTINGS
+  // DELIVERY SETTINGS SCREEN NAVIGATION
   // ==========================================
-  void _showDeliverySettingsModal() {
-    final rest = db.restaurant;
-    final baseChargeCtrl = TextEditingController(
-      text: (rest?.deliveryBaseCharge != null && rest!.deliveryBaseCharge > 0)
-          ? rest.deliveryBaseCharge.toStringAsFixed(0)
-          : '',
+  Future<void> _openDeliverySettingsScreen() async {
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const DeliverySettingsScreen()),
     );
-    final perKmChargeCtrl = TextEditingController(
-      text: (rest?.deliveryChargePerKm != null && rest!.deliveryChargePerKm > 0)
-          ? rest.deliveryChargePerKm.toStringAsFixed(0)
-          : '',
-    );
-    final minOrderCtrl = TextEditingController(
-      text: (rest?.freeDeliveryMinOrder != null && rest!.freeDeliveryMinOrder > 0)
-          ? rest.freeDeliveryMinOrder.toStringAsFixed(0)
-          : '',
-    );
-    final maxDistCtrl = TextEditingController(
-      text: (rest?.maxDeliveryDistanceKm != null && rest!.maxDeliveryDistanceKm > 0)
-          ? rest.maxDeliveryDistanceKm.toStringAsFixed(0)
-          : '10',
-    );
+    if (!mounted) return;
+    _refreshState();
+  }
 
-    bool freeDelivery = rest?.freeDeliveryEnabled ?? false;
-    bool isSaving = false;
-    String? modalError;
-
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
-
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: screenWidth >= 650 ? 560 : screenWidth * 0.94,
-                  maxHeight: MediaQuery.of(context).size.height * 0.90,
-                ),
-                child: _buildNeumorphicDialogContainer(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Header
-                      Row(
-                        children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE6F4EA),
-                              borderRadius: BorderRadius.circular(14),
-                              boxShadow: _NeumorphicTheme.softRaisedShadows,
-                              border: Border.all(color: const Color(0xFFCEEAD6), width: 1.5),
-                            ),
-                            child: const Center(
-                              child: Icon(Icons.delivery_dining_rounded, color: Color(0xFF137333), size: 22),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Delivery Settings',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w900,
-                                    color: _NeumorphicTheme.textDark,
-                                  ),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  'Configure base rates, per km fee & free delivery',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: _NeumorphicTheme.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => Navigator.pop(dialogCtx),
-                            icon: const Icon(Icons.close_rounded, color: _NeumorphicTheme.textMuted),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      const Divider(color: Color(0xFFD3DFEE), height: 1),
-                      const SizedBox(height: 16),
-
-                      // Form Fields
-                      Flexible(
-                        child: SingleChildScrollView(
-                          physics: const BouncingScrollPhysics(),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (modalError != null) ...[
-                                _buildNeumorphicErrorAlert(modalError!),
-                                const SizedBox(height: 14),
-                              ],
-
-                              // 1. Base Delivery Charge & Charge per KM in a responsive row
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _buildNeumorphicInputField(
-                                      controller: baseChargeCtrl,
-                                      label: 'Base Delivery Fee (₹)',
-                                      hint: 'e.g. 30',
-                                      prefixIcon: Icons.currency_rupee_rounded,
-                                      isNumeric: true,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: _buildNeumorphicInputField(
-                                      controller: perKmChargeCtrl,
-                                      label: 'Charge Per KM (₹/km)',
-                                      hint: 'e.g. 10',
-                                      prefixIcon: Icons.route_rounded,
-                                      isNumeric: true,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 16),
-
-                              // 2. Maximum Delivery Radius (KM)
-                              _buildNeumorphicInputField(
-                                controller: maxDistCtrl,
-                                label: 'Max Serviceable Radius (KM)',
-                                hint: 'e.g. 10',
-                                prefixIcon: Icons.share_location_rounded,
-                                isNumeric: true,
-                              ),
-                              const SizedBox(height: 18),
-
-                              // 3. Free Delivery Card Toggle
-                              Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: freeDelivery ? const Color(0xFFE6F4EA) : _NeumorphicTheme.surface,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: freeDelivery ? const Color(0xFF34A853) : const Color(0xFFCBD5E1),
-                                    width: freeDelivery ? 1.5 : 1.0,
-                                  ),
-                                  boxShadow: _NeumorphicTheme.softRaisedShadows,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              Icons.card_giftcard_rounded,
-                                              color: freeDelivery ? const Color(0xFF137333) : const Color(0xFF64748B),
-                                              size: 20,
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  'Free Delivery',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 14,
-                                                    color: freeDelivery ? const Color(0xFF137333) : _NeumorphicTheme.textDark,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  'Waive delivery charge on orders above min amount',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: freeDelivery ? const Color(0xFF137333).withValues(alpha: 0.8) : _NeumorphicTheme.textMuted,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                        Switch(
-                                          value: freeDelivery,
-                                          activeTrackColor: const Color(0xFF137333),
-                                          onChanged: (val) {
-                                            setModalState(() => freeDelivery = val);
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                    if (freeDelivery) ...[
-                                      const SizedBox(height: 12),
-                                      const Divider(color: Color(0xFFCEEAD6), height: 1),
-                                      const SizedBox(height: 12),
-                                      _buildNeumorphicInputField(
-                                        controller: minOrderCtrl,
-                                        label: 'Minimum Order for Free Delivery (₹)',
-                                        hint: 'e.g. 500',
-                                        prefixIcon: Icons.shopping_cart_checkout_rounded,
-                                        isNumeric: true,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-                      const Divider(color: Color(0xFFD3DFEE), height: 1),
-                      const SizedBox(height: 16),
-
-                      // Actions
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildNeumorphicButton(
-                              label: 'Cancel',
-                              isSecondary: true,
-                              onPressed: () => Navigator.pop(dialogCtx),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            flex: 2,
-                            child: _buildNeumorphicButton(
-                              label: isSaving ? 'Saving...' : 'Save Settings',
-                              icon: Icons.check_rounded,
-                              isLoading: isSaving,
-                              onPressed: isSaving
-                                  ? null
-                                  : () async {
-                                      setModalState(() => isSaving = true);
-                                      try {
-                                        final bCharge = double.tryParse(baseChargeCtrl.text.trim()) ?? 0.0;
-                                        final kmCharge = double.tryParse(perKmChargeCtrl.text.trim()) ?? 0.0;
-                                        final minOrd = double.tryParse(minOrderCtrl.text.trim()) ?? 0.0;
-                                        final maxDist = double.tryParse(maxDistCtrl.text.trim()) ?? 10.0;
-
-                                        final updated = (db.restaurant ??
-                                                RestaurantModel(
-                                                  id: 'rest_001',
-                                                  name: '',
-                                                  tagline: '',
-                                                  phone: '',
-                                                  address: '',
-                                                  cuisineType: 'Indian',
-                                                ))
-                                            .copyWith(
-                                          deliveryBaseCharge: bCharge,
-                                          deliveryChargePerKm: kmCharge,
-                                          freeDeliveryEnabled: freeDelivery,
-                                          freeDeliveryMinOrder: minOrd,
-                                          maxDeliveryDistanceKm: maxDist,
-                                        );
-
-                                        await db.updateRestaurantProfile(updated);
-                                        if (!dialogCtx.mounted) return;
-                                        Navigator.pop(dialogCtx);
-                                        _refreshState();
-                                        _showSuccessSnackBar('Delivery settings updated successfully!');
-                                      } catch (e) {
-                                        setModalState(() {
-                                          isSaving = false;
-                                          modalError = 'Failed to save delivery settings: $e';
-                                        });
-                                      }
-                                    },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+  String _deliverySettingsCardSubtitle(RestaurantModel? restaurant) {
+    if (restaurant == null) return 'Delivery Rates & Distance';
+    if (restaurant.deliverySettingsConfigured && !restaurant.deliveryEnabled) {
+      return 'Delivery disabled';
+    }
+    if (restaurant.deliveryChargeMode == 'free_all') {
+      return 'Free Delivery on All Orders';
+    }
+    if (restaurant.freeDeliveryEnabled && restaurant.freeDeliveryMinOrder > 0) {
+      return 'Free > ₹${restaurant.freeDeliveryMinOrder.toStringAsFixed(0)} • Max ${restaurant.maxDeliveryDistanceKm.toStringAsFixed(0)} km';
+    }
+    if (restaurant.deliveryBaseCharge > 0 || restaurant.deliveryChargePerKm > 0) {
+      return '₹${restaurant.deliveryBaseCharge.toStringAsFixed(0)} (${restaurant.deliveryBaseDistanceKm.toStringAsFixed(0)}km) + ₹${restaurant.deliveryChargePerKm.toStringAsFixed(0)}/km';
+    }
+    return 'Delivery Rates & Distance';
   }
 
   // ==========================================
-  // MODAL 3: PAYMENT SETTING (UPI VPA)
+  // MODAL 3 / SCREEN: PAYMENT SETTINGS
   // ==========================================
-  void _showPaymentSettingsModal() {
-    String? modalError;
-    final upiCtrl = TextEditingController(text: db.restaurant?.upiId ?? _upiIdController.text);
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 540),
-                child: _buildNeumorphicDialogContainer(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            _buildNeumorphicIconBadge(
-                              icon: Icons.qr_code_2_rounded,
-                              accentColor: const Color(0xFF059669),
-                              size: 44,
-                            ),
-                            const SizedBox(width: 14),
-                            const Expanded(
-                              child: Text(
-                                'Payment Setting',
-                                softWrap: true,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                  color: _NeumorphicTheme.textDark,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.pop(dialogCtx),
-                              icon: const Icon(Icons.close_rounded, color: _NeumorphicTheme.textMuted),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        const Divider(color: Color(0xFFD3DFEE), height: 1),
-                        const SizedBox(height: 18),
-
-                        if (modalError != null) ...[
-                          _buildNeumorphicErrorAlert(modalError!),
-                          const SizedBox(height: 14),
-                        ],
-
-                        _buildNeumorphicInputField(
-                          controller: upiCtrl,
-                          label: 'Merchant UPI VPA ID *',
-                          hint: 'e.g. merchant@okicici, 9876543210@paytm',
-                          prefixIcon: Icons.qr_code_2_rounded,
-                        ),
-
-                        const SizedBox(height: 22),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildNeumorphicButton(
-                                label: 'Cancel',
-                                isSecondary: true,
-                                onPressed: () => Navigator.pop(dialogCtx),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: _buildNeumorphicButton(
-                                label: 'Save Payment Setting',
-                                icon: Icons.check_rounded,
-                                onPressed: () async {
-                                  final text = upiCtrl.text.trim();
-                                  if (text.isEmpty) {
-                                    setModalState(() => modalError = 'Please enter a valid Merchant UPI VPA ID');
-                                    return;
-                                  }
-                                  final updated = (db.restaurant ??
-                                          RestaurantModel(
-                                            id: 'rest_001',
-                                            name: '',
-                                            tagline: '',
-                                            phone: '',
-                                            address: '',
-                                            cuisineType: 'Indian',
-                                          ))
-                                      .copyWith(upiId: text);
-                                  await db.updateRestaurantProfile(updated);
-                                  _upiIdController.text = text;
-                                  if (!dialogCtx.mounted) return;
-                                  Navigator.pop(dialogCtx);
-                                  _refreshState();
-                                  _showSuccessSnackBar('Payment setting updated successfully!');
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+  Future<void> _openPaymentSettingsScreen() async {
+    await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const PaymentSettingsScreen()),
     );
+    if (!mounted) return;
+    _upiIdController.text = db.restaurant?.upiId ?? _upiIdController.text;
+    _refreshState();
+  }
+
+  String _paymentSettingsCardSubtitle(RestaurantModel? restaurant) {
+    if (restaurant == null || !restaurant.paymentSettings.configured) {
+      return 'UPI VPA & Instant Payments';
+    }
+    final cfg = restaurant.paymentSettings.profile;
+    final enabledCount = cfg.enabledMethodKeys.length;
+    if (cfg.onlinePaymentEnabled && cfg.upiId.isNotEmpty) {
+      return '${cfg.upiId} • $enabledCount methods';
+    }
+    return '$enabledCount payment method${enabledCount == 1 ? '' : 's'} active';
   }
 
   // ==========================================
@@ -4369,15 +3925,14 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                           _buildSettingCard(
                             width: cardWidth,
                             title: 'Delivery Settings',
-                            subtitle: (restaurant?.freeDeliveryEnabled == true)
-                                ? 'Free Delivery (> ₹${restaurant?.freeDeliveryMinOrder.toStringAsFixed(0) ?? "0"})'
-                                : (restaurant?.deliveryChargePerKm != null && restaurant!.deliveryChargePerKm > 0)
-                                    ? 'Base: ₹${restaurant.deliveryBaseCharge.toStringAsFixed(0)} + ₹${restaurant.deliveryChargePerKm.toStringAsFixed(0)}/km'
-                                    : 'Delivery Rates & Distance',
+                            subtitle: _deliverySettingsCardSubtitle(restaurant),
                             icon: Icons.delivery_dining_rounded,
                             accentColor: const Color(0xFF10B981),
-                            badgeText: 'Delivery',
-                            onTap: _showDeliverySettingsModal,
+                            badgeText: (restaurant?.deliverySettingsConfigured == true &&
+                                    restaurant?.deliveryEnabled == false)
+                                ? 'Off'
+                                : 'Delivery',
+                            onTap: _openDeliverySettingsScreen,
                           ),
                           _buildSettingCard(
                             width: cardWidth,
@@ -4455,11 +4010,13 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                           _buildSettingCard(
                             width: cardWidth,
                             title: 'Payment Setting',
-                            subtitle: 'UPI VPA & Instant Payments',
+                            subtitle: _paymentSettingsCardSubtitle(restaurant),
                             icon: Icons.qr_code_2_rounded,
                             accentColor: const Color(0xFF059669),
-                            badgeText: 'UPI VPA',
-                            onTap: _showPaymentSettingsModal,
+                            badgeText: restaurant?.paymentSettings.configured == true
+                                ? 'Configured'
+                                : 'UPI VPA',
+                            onTap: _openPaymentSettingsScreen,
                           ),
                           _buildSettingCard(
                             width: cardWidth,
@@ -5046,11 +4603,20 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                 child: SizedBox(
                   height: 34,
                   child: OutlinedButton.icon(
-                    onPressed: () {
-                      final shareMsg = 'Order delicious food directly from ${restaurant?.name ?? "our outlet"} online for takeaway & delivery!\n\n👉 $storeUrl';
-                      SharePlus.instance.share(ShareParams(text: shareMsg));
-                    },
-                    icon: const Icon(Icons.share_rounded, size: 12),
+                    onPressed: _isSharingProfile
+                        ? null
+                        : () => _shareStorefrontProfile(
+                              restaurant,
+                              slug,
+                              storeUrl,
+                            ),
+                    icon: _isSharingProfile
+                        ? const SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(strokeWidth: 1.8),
+                          )
+                        : const Icon(Icons.share_rounded, size: 12),
                     label: const Text(
                       'Share',
                       maxLines: 1,
@@ -5793,219 +5359,274 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
     );
   }
 
+  Future<void> _shareStorefrontProfile(
+    RestaurantModel? restaurant,
+    String slug,
+    String storeUrl,
+  ) async {
+    if (_isSharingProfile) return;
+    setState(() => _isSharingProfile = true);
+    try {
+      final logoSource = StorefrontShareHelper.resolveLogoSource(
+        companyLogoPath: db.companyLogoPath,
+        restaurantLogoUrl: restaurant?.logoUrl ?? db.restaurant?.logoUrl,
+        userPhotoPath: db.currentUser?.profilePhotoPath,
+        ownerPhotoPath: db.cachedOwnerUser?.profilePhotoPath,
+      );
+      await StorefrontShareHelper.shareStorefrontProfile(
+        restaurantName: restaurant?.name ??
+            db.restaurant?.name ??
+            db.currentUser?.companyName ??
+            'our outlet',
+        storeUrl: storeUrl,
+        slug: slug,
+        logoSource: logoSource,
+      );
+    } finally {
+      if (mounted) setState(() => _isSharingProfile = false);
+    }
+  }
+
   void _showStorefrontQrCodeDialog(String storeUrl, String restaurantName) {
     final themeColor = Color(db.storefrontThemeColor);
+    final slug = db.restaurant?.storefrontSlug ?? 'store';
+    final qrCardKey = GlobalKey();
+    bool isSharingQr = false;
 
     showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.white,
-        elevation: 10,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 1. Header with Store Avatar & Close Button
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: themeColor.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(Icons.qr_code_2_rounded, color: themeColor, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            restaurantName,
-                            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 1),
-                          const Text(
-                            'Scan to Order Takeaway & Delivery',
-                            style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 20, color: Color(0xFF64748B)),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                const SizedBox(height: 14),
-
-                // 2. High-Contrast QR Code Card
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.04),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Dialog(
+          backgroundColor: Colors.white,
+          elevation: 10,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 1. Header with Store Avatar & Close Button
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: themeColor.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
                         ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        QrImageView(
-                          data: storeUrl,
-                          version: QrVersions.auto,
-                          size: 185,
-                          backgroundColor: Colors.transparent,
-                          eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.circle, color: themeColor),
-                          dataModuleStyle: const QrDataModuleStyle(
-                            dataModuleShape: QrDataModuleShape.circle,
-                            color: Color(0xFF0F172A),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
+                        child: Icon(Icons.qr_code_2_rounded, color: themeColor, size: 20),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.camera_alt_outlined, size: 12, color: themeColor),
-                            const SizedBox(width: 4),
+                            Text(
+                              restaurantName,
+                              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 1),
                             const Text(
-                              'Scan with Camera or UPI scanner',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                              'Scan to Order Takeaway & Delivery',
+                              style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 20, color: Color(0xFF64748B)),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                  const SizedBox(height: 14),
+
+                  // 2. High-Contrast QR Code Card (capturable for Share with Link)
+                  Center(
+                    child: RepaintBoundary(
+                      key: qrCardKey,
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            QrImageView(
+                              data: storeUrl,
+                              version: QrVersions.auto,
+                              size: 185,
+                              backgroundColor: Colors.white,
+                              eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.circle, color: themeColor),
+                              dataModuleStyle: const QrDataModuleStyle(
+                                dataModuleShape: QrDataModuleShape.circle,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.camera_alt_outlined, size: 12, color: themeColor),
+                                const SizedBox(width: 4),
+                                const Flexible(
+                                  child: Text(
+                                    'Scan with Camera or UPI scanner',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 3. Compact Full URL Card with Quick Copy Icon
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.link_rounded, size: 14, color: themeColor),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            storeUrl,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0F172A),
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: storeUrl));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Link copied to clipboard!'), behavior: SnackBarBehavior.floating),
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(Icons.copy_rounded, size: 14, color: themeColor),
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
+                  const SizedBox(height: 16),
 
-                // 3. Compact Full URL Card with Quick Copy Icon
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
-                  ),
-                  child: Row(
+                  // 4. Action Buttons (Copy, Share, Done)
+                  Row(
                     children: [
-                      Icon(Icons.link_rounded, size: 14, color: themeColor),
-                      const SizedBox(width: 6),
                       Expanded(
-                        child: Text(
-                          storeUrl,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF0F172A),
+                        flex: 4,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: storeUrl));
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Link copied to clipboard!'), behavior: SnackBarBehavior.floating),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 13),
+                          label: const Text('Copy Link', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0F172A),
+                            side: const BorderSide(color: Color(0xFFCBD5E1)),
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: () {
-                          Clipboard.setData(ClipboardData(text: storeUrl));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Link copied to clipboard!'), behavior: SnackBarBehavior.floating),
-                          );
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(Icons.copy_rounded, size: 14, color: themeColor),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: OutlinedButton.icon(
+                          onPressed: isSharingQr
+                              ? null
+                              : () async {
+                                  setDialogState(() => isSharingQr = true);
+                                  try {
+                                    await StorefrontShareHelper.shareQrCodeWithLink(
+                                      boundaryKey: qrCardKey,
+                                      restaurantName: restaurantName,
+                                      storeUrl: storeUrl,
+                                      slug: slug,
+                                      eyeColor: themeColor,
+                                    );
+                                  } finally {
+                                    if (ctx.mounted) {
+                                      setDialogState(() => isSharingQr = false);
+                                    }
+                                  }
+                                },
+                          icon: isSharingQr
+                              ? const SizedBox(
+                                  width: 13,
+                                  height: 13,
+                                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                                )
+                              : const Icon(Icons.share_rounded, size: 13),
+                          label: const Text('Share', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0F172A),
+                            side: const BorderSide(color: Color(0xFFCBD5E1)),
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 3,
+                        child: ElevatedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: themeColor,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            elevation: 0,
+                          ),
+                          child: const Text('Done', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
                         ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
-
-                // 4. Action Buttons (Copy, Share, Done)
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 4,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: storeUrl));
-                          Navigator.pop(ctx);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Link copied to clipboard!'), behavior: SnackBarBehavior.floating),
-                          );
-                        },
-                        icon: const Icon(Icons.copy_rounded, size: 13),
-                        label: const Text('Copy Link', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF0F172A),
-                          side: const BorderSide(color: Color(0xFFCBD5E1)),
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 3,
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          SharePlus.instance.share(
-                            ShareParams(
-                              text: 'Order online from $restaurantName:\n$storeUrl',
-                              subject: '$restaurantName Menu',
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.share_rounded, size: 13),
-                        label: const Text('Share', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF0F172A),
-                          side: const BorderSide(color: Color(0xFFCBD5E1)),
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 3,
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: themeColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          elevation: 0,
-                        ),
-                        child: const Text('Done', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

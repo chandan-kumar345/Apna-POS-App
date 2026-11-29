@@ -97,8 +97,8 @@ void main() {
     expect(find.text('Order Purge'), findsOneWidget);
   });
 
-  testWidgets('Tapping Edit button in Hero Card opens Edit Business Profile modal and saves updates', (tester) async {
-    tester.view.physicalSize = const Size(1000, 900);
+  testWidgets('Tapping Edit button in Hero Card opens Edit business profile modal and saves updates', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
 
@@ -111,26 +111,26 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify modal contents
-    expect(find.text('Edit Business Profile'), findsOneWidget);
+    expect(find.text('Edit business profile'), findsOneWidget);
     expect(find.text('PRESENT PROFILE DATA'), findsNothing);
-    expect(find.text('Change Logo'), findsOneWidget);
-    expect(find.text('Business Profile Name *'), findsOneWidget);
-    expect(find.text('Contact / Owner Name'), findsOneWidget);
-    expect(find.text('Company Name'), findsOneWidget);
-    expect(find.text('Phone Number *'), findsOneWidget);
-    expect(find.text('Save Profile'), findsOneWidget);
+    expect(find.text('Add logo'), findsOneWidget);
+    expect(find.text('Business profile name *'), findsOneWidget);
+    expect(find.text('Contact / owner name'), findsOneWidget);
+    expect(find.text('Company name'), findsOneWidget);
+    expect(find.text('Phone number *'), findsOneWidget);
+    expect(find.text('Save profile'), findsOneWidget);
 
     // Enter updated details
     final textFields = find.byType(TextField);
     expect(textFields, findsNWidgets(4));
 
     await tester.enterText(textFields.at(0), 'Updated Gourmet Kitchen');
-    await tester.enterText(textFields.at(1), 'Updated Master Chef');
-    await tester.enterText(textFields.at(2), 'Updated Holdings Pvt Ltd');
+    await tester.enterText(textFields.at(2), 'Updated Master Chef');
+    await tester.enterText(textFields.at(1), 'Updated Holdings Pvt Ltd');
     await tester.enterText(textFields.at(3), '+91 8888888888');
 
     // Save profile
-    final saveBtn = find.text('Save Profile');
+    final saveBtn = find.text('Save profile');
     expect(saveBtn, findsOneWidget);
     await tester.ensureVisible(saveBtn);
     await tester.pumpAndSettle();
@@ -139,7 +139,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify modal closed and hero updated
-    expect(find.text('Edit Business Profile'), findsNothing);
+    expect(find.text('Edit business profile'), findsNothing);
     expect(find.text('Updated Gourmet Kitchen'), findsOneWidget);
     expect(find.text('Updated Holdings Pvt Ltd'), findsOneWidget);
 
@@ -212,7 +212,7 @@ void main() {
     expect(find.text('Chotu AI Voice Assistant'), findsNothing);
   });
 
-  testWidgets('Tapping Payment Setting opens UPI modal', (tester) async {
+  testWidgets('Tapping Payment Setting opens PaymentSettingsScreen', (tester) async {
     tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -227,13 +227,14 @@ void main() {
     await tester.tap(paymentCard);
     await tester.pumpAndSettle();
 
-    expect(find.text('Save Payment Setting'), findsOneWidget);
-    expect(find.text('Merchant UPI VPA ID *'), findsOneWidget);
+    expect(find.text('Payment Settings'), findsOneWidget);
+    expect(find.text('Apply Settings For'), findsOneWidget);
+    expect(find.text('Save Payment Settings'), findsOneWidget);
 
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Save Payment Setting'), findsNothing);
+    expect(find.text('Save Payment Settings'), findsNothing);
   });
 
   testWidgets('Tapping Security PIN card opens PIN modal and closes cleanly', (tester) async {

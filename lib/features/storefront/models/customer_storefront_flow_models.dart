@@ -7,6 +7,8 @@ class CustomerAddressModel {
   final String landmark;
   final String pinCode;
   final bool isDefault;
+  final double? latitude;
+  final double? longitude;
 
   const CustomerAddressModel({
     required this.id,
@@ -15,6 +17,8 @@ class CustomerAddressModel {
     this.landmark = '',
     this.pinCode = '',
     this.isDefault = false,
+    this.latitude,
+    this.longitude,
   });
 
   CustomerAddressModel copyWith({
@@ -24,6 +28,8 @@ class CustomerAddressModel {
     String? landmark,
     String? pinCode,
     bool? isDefault,
+    double? latitude,
+    double? longitude,
   }) {
     return CustomerAddressModel(
       id: id ?? this.id,
@@ -32,6 +38,8 @@ class CustomerAddressModel {
       landmark: landmark ?? this.landmark,
       pinCode: pinCode ?? this.pinCode,
       isDefault: isDefault ?? this.isDefault,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
     );
   }
 
@@ -43,6 +51,8 @@ class CustomerAddressModel {
       'landmark': landmark,
       'pinCode': pinCode,
       'isDefault': isDefault,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
     };
   }
 
@@ -54,6 +64,8 @@ class CustomerAddressModel {
       landmark: json['landmark']?.toString() ?? '',
       pinCode: json['pinCode']?.toString() ?? '',
       isDefault: json['isDefault'] is bool ? json['isDefault'] as bool : false,
+      latitude: (json['latitude'] as num?)?.toDouble(),
+      longitude: (json['longitude'] as num?)?.toDouble(),
     );
   }
 }

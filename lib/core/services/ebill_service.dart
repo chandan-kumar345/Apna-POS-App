@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import '../database/database_service.dart';
 import '../network/api_client.dart';
 import '../network/api_endpoints.dart';
 
@@ -134,7 +137,12 @@ class EbillService {
     );
 
     if (response != null && response is Map<String, dynamic>) {
-      return EbillSendResult.fromJson(response);
+      final result = EbillSendResult.fromJson(response);
+      final data = response['data'];
+      if (result.success || (data is Map && data['walletBalance'] != null)) {
+        unawaited(DatabaseService().setWalletBalance(result.walletBalance));
+      }
+      return result;
     }
 
     throw Exception('Unexpected empty response from server while sending eBill');
@@ -160,7 +168,11 @@ class EbillService {
       final response = await _apiClient.get(ApiEndpoints.walletBalance);
       if (response != null && response is Map<String, dynamic> && response['data'] != null) {
         final data = response['data'] as Map<String, dynamic>;
-        return (data['balance'] as num?)?.toDouble();
+        final balance = (data['balance'] as num?)?.toDouble();
+        if (balance != null) {
+          unawaited(DatabaseService().setWalletBalance(balance));
+        }
+        return balance;
       }
       return null;
     } catch (e) {

@@ -889,14 +889,16 @@ class CampaignService {
     const biz = await Business.findById(bId);
 
     // Determine target WhatsApp credentials based on selection
-    const isKnowwu = data.displayName === 'Knowwu' || data.isCustomAccount === false;
-    
+    const isCompanyShared = data.displayName === 'Apna POSS' ||
+      data.displayName === 'Knowwu' ||
+      data.isCustomAccount === false;
+
     let targetWabaId = '2525727467906581';
     let targetToken = (whatsappService.accessToken || '').trim();
     let targetAppSecret = (whatsappService.appSecret || '').trim();
-    let targetDisplayName = 'Knowwu';
+    let targetDisplayName = 'Apna POSS';
 
-    if (!isKnowwu) {
+    if (!isCompanyShared) {
       targetDisplayName = (data.displayName && data.displayName.trim().length > 0)
         ? data.displayName.trim()
         : (biz?.profile?.companyName || biz?.name || 'Restaurant Business Account');
@@ -1262,7 +1264,7 @@ class CampaignService {
   /**
    * GET /api/v1/campaigns/channels
    */
-  async getChannels(businessId) {
+  async getChannels(businessId, preloadedBiz = null) {
     const bId = mongoose.Types.ObjectId.isValid(businessId)
       ? new mongoose.Types.ObjectId(businessId)
       : businessId;
@@ -1272,7 +1274,9 @@ class CampaignService {
       (process.env.NODE_ENV === 'test' && bId.toString() === 'rest_001')
     );
 
-    const biz = await Business.findById(bId);
+    const biz = preloadedBiz || await Business.findById(bId)
+      .select('name profile.companyName profile.phone whatsappSettings metaPartnerSettings')
+      .lean();
     const bizName = biz?.profile?.companyName || biz?.name || 'My Business';
     const waSettings = biz?.whatsappSettings || {};
     const isLeaked = !isDefaultSeedAccount &&
@@ -1311,10 +1315,12 @@ class CampaignService {
       {
         id: 'softcode_shared',
         type: 'softcode_shared',
-        name: 'Knowwu Official Verified WhatsApp',
-        description: 'Send using Knowwu Official Verified WhatsApp Gateway',
-        badge: 'Official Verified',
-        businessName: 'Knowwu',
+        name: 'Apna POSS Official Verified WhatsApp',
+        description: isCustomConnected
+          ? 'Send using Apna POSS Official Company WhatsApp API'
+          : 'WhatsApp API is not connected — send from company WhatsApp API (Apna POSS)',
+        badge: 'Company WhatsApp API',
+        businessName: 'Apna POSS',
         phoneNumber: '+91 73036 32949',
         phoneNumberId: whatsappService.phoneNumberId,
         wabaId: '2525727467906581',
@@ -1578,7 +1584,7 @@ class CampaignService {
   /**
    * Helper to dispatch campaign WhatsApp messages via the target WhatsApp account.
    * If user has custom Meta API integrated and selected it, sends via their credentials.
-   * Otherwise sends via Knowwu system credentials.
+   * Otherwise sends via Apna POSS company WhatsApp API credentials.
    */
   async _dispatchCampaignMessages(campaign) {
     if (!campaign || campaign.channel?.channelType === 'sms') return;
@@ -1588,15 +1594,15 @@ class CampaignService {
       const bId = campaign.businessId;
       const biz = await Business.findById(bId);
 
-      const isKnowwu = campaign.template?.displayName === 'Knowwu' ||
+      const isCompanyShared = ['Apna POSS', 'Knowwu'].includes(campaign.template?.displayName) ||
         campaign.channel?.channelType === 'softcode_shared' ||
-        campaign.channel?.name?.toLowerCase().includes('knowwu');
+        /apna poss|knowwu/i.test(campaign.channel?.name || '');
 
       let targetPhoneId = whatsappService.phoneNumberId;
       let targetToken = whatsappService.accessToken;
       let targetAppSecret = whatsappService.appSecret;
 
-      if (!isKnowwu) {
+      if (!isCompanyShared) {
         if (biz?.whatsappSettings?.phoneNumberId) {
           targetPhoneId = biz.whatsappSettings.phoneNumberId.trim();
         } else if (campaign.channel?.phoneNumberId) {

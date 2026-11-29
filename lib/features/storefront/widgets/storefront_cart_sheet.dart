@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/utils/delivery_calculator.dart';
 import '../models/storefront_model.dart';
 import '../services/storefront_service.dart';
 
@@ -68,11 +69,23 @@ class _StorefrontCartSheetState extends State<StorefrontCartSheet> {
   }
 
   double get _deliveryFee {
-    if (_orderType == OrderType.takeaway) return 0.0;
-    if (widget.restaurant.freeDeliveryEnabled && _subtotal >= widget.restaurant.freeDeliveryMinOrder) {
-      return 0.0;
+    if (_orderType != OrderType.delivery || _subtotal <= 0) return 0.0;
+    if (!widget.restaurant.deliverySettingsConfigured &&
+        widget.restaurant.deliveryChargeMode == 'standard' &&
+        widget.restaurant.deliveryBaseCharge <= 0 &&
+        widget.restaurant.deliveryChargePerKm <= 0) {
+      if (widget.restaurant.freeDeliveryEnabled &&
+          widget.restaurant.freeDeliveryMinOrder > 0 &&
+          _subtotal >= widget.restaurant.freeDeliveryMinOrder) {
+        return 0.0;
+      }
+      return 30.0;
     }
-    return widget.restaurant.deliveryBaseCharge > 0 ? widget.restaurant.deliveryBaseCharge : 30.0;
+    return DeliveryCalculator.calculateQuote(
+      widget.restaurant,
+      subtotal: _subtotal,
+      isDeliveryOrder: true,
+    ).deliveryFee;
   }
 
   double get _grandTotal => _subtotal + _taxAmount + _deliveryFee;

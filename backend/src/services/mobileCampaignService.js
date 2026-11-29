@@ -68,18 +68,30 @@ function estimate(category, count) {
 }
 
 async function options(businessId) {
-  const [products, groups, channelList, business] = await Promise.all([
+  const bId = mongoose.Types.ObjectId.isValid(businessId)
+    ? new mongoose.Types.ObjectId(businessId)
+    : businessId;
+  const [products, groups, business] = await Promise.all([
     Product.find({ businessId, isAvailable: { $ne: false } }).select('productId name price').sort({ name: 1 }).lean(),
     AudienceGroup.find({ businessId }).select('name numbers.phone').sort({ name: 1 }).lean(),
-    campaignService.getChannels(businessId),
-    Business.findById(businessId).select('name profile.companyName profile.name profile.logoUrl profile.profileImage').lean(),
+    Business.findById(bId)
+      .select('name profile.companyName profile.name profile.phone profile.logoUrl profile.profileImage whatsappSettings metaPartnerSettings')
+      .lean(),
   ]);
+  const channelList = await campaignService.getChannels(businessId, business);
   return {
     businessName: business?.profile?.companyName || business?.profile?.name || business?.name || 'My business',
     logoUrl: business?.profile?.logoUrl || business?.profile?.profileImage || '',
     products: products.map(p => ({ id: p.productId || String(p._id), name: p.name })),
     groups: groups.map(g => ({ id: g._id, name: g.name, count: recipientsFor(g).length })),
-    channels: channelList.map(c => ({ id: c.id, name: c.businessName, connected: c.isConnected })),
+    channels: channelList.map(c => ({
+      id: c.id,
+      name: c.businessName,
+      connected: c.isConnected,
+      phoneNumber: c.phoneNumber || '',
+      phoneNumberId: c.phoneNumberId || '',
+      isCompanyChannel: c.id === 'softcode_shared',
+    })),
   };
 }
 
@@ -90,10 +102,13 @@ async function dashboard(businessId, query) {
   if (query.status === 'completed') filter.status = { $in: ['completed', 'sent'] };
   if (query.status === 'scheduled') filter.status = 'scheduled';
   const page = Math.max(1, parseInt(query.page, 10) || 1);
+  const aggBusinessId = mongoose.Types.ObjectId.isValid(businessId)
+    ? new mongoose.Types.ObjectId(businessId)
+    : businessId;
   const [docs, total, stats] = await Promise.all([
     Campaign.find(filter).select('-audience.recipients -executionLogs -deliveryTimeline').sort({ createdAt: -1, _id: -1 }).skip((page - 1) * 30).limit(30).lean(),
     Campaign.countDocuments(filter),
-    Campaign.aggregate([{ $match: { businessId: new mongoose.Types.ObjectId(businessId) } },
+    Campaign.aggregate([{ $match: { businessId: aggBusinessId } },
       { $group: { _id: null, sent: { $sum: '$stats.messagesSent' }, read: { $sum: '$stats.read' } } }]),
   ]);
   return { campaigns: docs.map(publicDoc), total, sent: stats[0]?.sent || 0, read: stats[0]?.read || 0 };

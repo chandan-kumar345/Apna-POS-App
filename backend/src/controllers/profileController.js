@@ -2,6 +2,8 @@ const Business = require('../models/Business');
 const User = require('../models/User');
 const ProfileHistory = require('../models/ProfileHistory');
 const tableService = require('../services/tableService');
+const deliveryService = require('../services/deliveryService');
+const paymentSettingsService = require('../services/paymentSettingsService');
 const ApiResponse = require('../utils/ApiResponse');
 const ApiError = require('../utils/ApiError');
 
@@ -270,6 +272,17 @@ class ProfileController {
       if (req.body.address !== undefined) allowedUpdates['address.addressLine'] = req.body.address;
       if (req.body.taxRate !== undefined) allowedUpdates['orderSettings.tax.percentage'] = req.body.taxRate;
       if (req.body.upiId !== undefined) allowedUpdates['orderSettings.upiId'] = req.body.upiId;
+      if (req.body.paymentSettings !== undefined && typeof req.body.paymentSettings === 'object') {
+        const validatedPayment = paymentSettingsService.validateAndNormalizePaymentPayload(
+          req.body.paymentSettings,
+          business
+        );
+        allowedUpdates['orderSettings.paymentSettings'] = validatedPayment.paymentSettings;
+        allowedUpdates['orderSettings.paymentMethods'] = validatedPayment.legacyPaymentMethods;
+        if (validatedPayment.primaryUpiId) {
+          allowedUpdates['orderSettings.upiId'] = validatedPayment.primaryUpiId;
+        }
+      }
       if (req.body.tableCount !== undefined) {
         allowedUpdates['orderSettings.tableCount'] = Math.max(0, parseInt(req.body.tableCount, 10) || 0);
       }
@@ -278,6 +291,51 @@ class ProfileController {
           throw ApiError.badRequest("posViewMode must be either 'with_image' or 'without_image'");
         }
         allowedUpdates['orderSettings.posViewMode'] = req.body.posViewMode;
+      }
+      if (
+        req.body.deliverySettings !== undefined ||
+        req.body.deliveryBaseCharge !== undefined ||
+        req.body.deliveryChargePerKm !== undefined ||
+        req.body.freeDeliveryEnabled !== undefined ||
+        req.body.freeDeliveryMinOrder !== undefined ||
+        req.body.maxDeliveryDistanceKm !== undefined ||
+        req.body.deliveryEnabled !== undefined
+      ) {
+        const deliveryInput =
+          req.body.deliverySettings && typeof req.body.deliverySettings === 'object'
+            ? { ...req.body.deliverySettings }
+            : {};
+        if (req.body.deliveryEnabled !== undefined && deliveryInput.enabled === undefined) {
+          deliveryInput.enabled = req.body.deliveryEnabled;
+        }
+        if (req.body.deliveryBaseCharge !== undefined && deliveryInput.baseCharge === undefined) {
+          deliveryInput.baseCharge = req.body.deliveryBaseCharge;
+        }
+        if (req.body.deliveryChargePerKm !== undefined && deliveryInput.chargePerKm === undefined) {
+          deliveryInput.chargePerKm = req.body.deliveryChargePerKm;
+        }
+        if (req.body.freeDeliveryEnabled !== undefined && deliveryInput.freeDeliveryEnabled === undefined) {
+          deliveryInput.freeDeliveryEnabled = req.body.freeDeliveryEnabled;
+        }
+        if (req.body.freeDeliveryMinOrder !== undefined && deliveryInput.freeDeliveryMinOrder === undefined) {
+          deliveryInput.freeDeliveryMinOrder = req.body.freeDeliveryMinOrder;
+        }
+        if (req.body.maxDeliveryDistanceKm !== undefined && deliveryInput.maxDistanceKm === undefined) {
+          deliveryInput.maxDistanceKm = req.body.maxDeliveryDistanceKm;
+        }
+        if (req.body.deliveryEta !== undefined && deliveryInput.estimatedDeliveryTime === undefined) {
+          deliveryInput.estimatedDeliveryTime = req.body.deliveryEta;
+        }
+        const validated = deliveryService.validateAndNormalizeDeliveryPayload(deliveryInput, business);
+        allowedUpdates['orderSettings.deliverySettings'] = validated.deliverySettings;
+        allowedUpdates['orderSettings.services.delivery'] = validated.deliverySettings.enabled;
+        allowedUpdates['storefront.deliveryEta'] = validated.deliverySettings.estimatedDeliveryTime;
+        if (validated.outletCoordinates) {
+          allowedUpdates['address.location'] = {
+            type: 'Point',
+            coordinates: validated.outletCoordinates,
+          };
+        }
       }
 
       // Record history if core profile fields changed

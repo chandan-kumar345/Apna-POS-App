@@ -9,16 +9,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/utils/payment_settings_resolver.dart';
+import '../models/customer_order_status.dart';
 import '../models/customer_storefront_flow_models.dart';
 import '../models/storefront_model.dart';
 import '../models/table_qr_bill.dart';
 import '../services/customer_storefront_api_service.dart';
 import '../services/table_qr_phone_auth.dart';
+import '../widgets/online_order_flow_widgets.dart';
 import '../widgets/storefront_product_detail_sheet.dart';
 import 'customer_my_orders_screen.dart';
 import '../../pos/widgets/pos_product_media_box.dart';
 
-enum _Page { home, menu, cart, login }
+enum _Page { home, menu, cart, orders, login }
 
 class TableQrOrderScreen extends StatefulWidget {
   final StorefrontData data;
@@ -61,13 +64,16 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   bool _checkoutLogin = false;
   bool _authBusy = false;
   bool _submitting = false;
+  bool _loadingOrders = false;
   bool _guestPromptOpen = false;
   int _lineSequence = 0;
   String? _error;
   String? _orderError;
   CustomerProfileModel? _customer;
   CustomerOrderTrackingModel? _receipt;
+  List<CustomerOrderTrackingModel> _orders = const [];
   ConfirmTablePhone? _verify;
+  String? _selectedTablePayment;
 
   StorefrontData get _data => widget.data;
   bool get _valid =>
@@ -77,6 +83,25 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   bool get _busy => _submitting || _authBusy;
   int get _count => _cart.fold(0, (sum, line) => sum + line.quantity);
   TableQrBill get _bill => TableQrBill.calculate(_cart, _data.restaurant);
+  ResolvedCheckoutPayments get _tablePayments =>
+      PaymentSettingsResolver.resolveCheckoutOptions(
+        _data.restaurant,
+        channel: 'table_qr',
+        orderType: 'dineIn',
+        subtotal: _bill.subtotal,
+      );
+  String get _effectiveTablePayment {
+    final resolved = _tablePayments;
+    if (!resolved.configured) return 'Pay at Counter / Table';
+    final chosen = _selectedTablePayment;
+    if (chosen != null && resolved.findByValue(chosen)?.eligible == true) {
+      return chosen;
+    }
+    return resolved.defaultMethodValue;
+  }
+  double get _tableCodCharge =>
+      _tablePayments.codChargeFor(_effectiveTablePayment);
+  double get _tableGrandTotal => _bill.total + _tableCodCharge;
   String get _favoriteKey => 'qr_favorite_${_data.restaurant.id}';
   String get _guestKey => 'qr_guest_${_data.restaurant.id}';
   String _money(double value) =>
@@ -112,7 +137,10 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
         _data.restaurant.id,
       );
       if (mounted && history.isNotEmpty) {
-        setState(() => _receipt = history.first);
+        setState(() {
+          _orders = history;
+          _receipt = history.first;
+        });
       }
     } catch (_) {}
     if (widget.preview || !mounted) return;
@@ -139,12 +167,37 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
     super.dispose();
   }
 
+  int get _navIndex => switch (_page) {
+    _Page.home => 0,
+    _Page.menu => 1,
+    _Page.cart => 2,
+    _Page.orders => 3,
+    _Page.login => 4,
+  };
+
+  void _onBottomTabSelected(int index) {
+    if (_busy) return;
+    final target = switch (index) {
+      0 => _Page.home,
+      1 => _Page.menu,
+      2 => _Page.cart,
+      3 => _Page.orders,
+      _ => _Page.login,
+    };
+    _go(target);
+    if (target == _Page.orders) {
+      unawaited(_loadOrders());
+    }
+  }
+
   void _go(_Page page) {
     if (_busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       if (page == _Page.login && _page != _Page.login) {
         _loginBack = _page;
+        _checkoutLogin = false;
+      } else if (page != _Page.login) {
         _checkoutLogin = false;
       }
       _page = page;
@@ -157,6 +210,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
     _go(switch (_page) {
       _Page.login => _loginBack,
       _Page.cart => _Page.menu,
+      _Page.orders => _Page.home,
       _ => _Page.home,
     });
   }
@@ -430,14 +484,15 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
           fullAddress: 'Table ${widget.tableCode}',
         ),
         cartItems: List.unmodifiable(_cart),
-        paymentMethod: 'Pay at Counter / Table',
+        paymentMethod: _effectiveTablePayment,
         subtotal: bill.subtotal,
         deliveryFee: 0,
         tax: bill.tax,
-        grandTotal: bill.total,
+        grandTotal: _tableGrandTotal,
         deliveryInstructions: _note.text.trim(),
         tableNumber: widget.tableCode,
         orderType: OrderType.dineIn,
+        codCharge: _tableCodCharge,
       );
     } catch (_) {
       // Preserve the cart and let the same order request be retried.
@@ -450,6 +505,10 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
             'The restaurant hasn’t confirmed this order. Your cart is saved here. Please try again.';
       } else {
         _receipt = order;
+        _orders = [
+          order,
+          ..._orders.where((existing) => existing.orderId != order!.orderId),
+        ];
         _cart.clear();
         _note.clear();
         _page = _Page.menu;
@@ -643,7 +702,10 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
         _data.restaurant.id,
       );
       if (mounted && history.isNotEmpty) {
-        setState(() => _receipt = history.first);
+        setState(() {
+          _orders = history;
+          _receipt = history.first;
+        });
       }
     }
   }
@@ -698,14 +760,14 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                           _Page.home => _home(),
                           _Page.menu => _menu(),
                           _Page.cart => _cartPage(),
+                          _Page.orders => _ordersPage(),
                           _Page.login => _login(),
                         },
                       ),
                       if (_page == _Page.menu && _count > 0) _cartBar(),
-                      if (_page == _Page.home || _page == _Page.menu) _nav(),
                       if (_page == _Page.cart && _cart.isNotEmpty)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
                           child: _primary(
                             _submitting
                                 ? 'Placing order…'
@@ -713,6 +775,12 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                             _canOrder ? _startCheckout : null,
                           ),
                         ),
+                      OnlineStorefrontBottomBar(
+                        currentIndex: _navIndex,
+                        cartCount: _count,
+                        activeColor: _blue,
+                        onTabSelected: _onBottomTabSelected,
+                      ),
                     ],
                   ),
                 ),
@@ -961,9 +1029,8 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
         .toList();
     return Column(
       children: [
-        _header('Our menu', trailing: _tableBadge()),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: TextField(
             controller: _search,
             onChanged: (_) => setState(() {}),
@@ -1126,75 +1193,63 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   }
 
   Widget _menuCard(MenuItemModel item) {
-    final variantNames = item.variants
-        .map((v) => v.name.trim())
-        .where((name) => name.isNotEmpty)
-        .toList();
+    final variantCount = item.variants
+        .where((v) => v.name.trim().isNotEmpty)
+        .length;
     return _card(
       onTap: () => _showDetails(item),
       padding: const EdgeInsets.all(8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 86, height: 91, child: _photo(item, 12)),
+          SizedBox(width: 86, height: 86, child: _photo(item, 12)),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _itemTitle(item, maxLines: 2),
-                if (item.description.trim().isNotEmpty)
-                  Text(
-                    item.description,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _muted,
-                      fontSize: 12,
-                      height: 1.22,
-                    ),
-                  ),
-                if (variantNames.isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        variantNames.length > 1 ? 'Variants:' : 'Variant:',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: _blue,
+                if (variantCount > 0) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _tint,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: _blue.withValues(alpha: 0.25),
                         ),
                       ),
-                      for (final vName in variantNames)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.tune_rounded,
+                            size: 11.5,
+                            color: _blue,
                           ),
-                          decoration: BoxDecoration(
-                            color: _tint,
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                              color: _blue.withValues(alpha: 0.25),
-                            ),
-                          ),
-                          child: Text(
-                            vName,
+                          const SizedBox(width: 4),
+                          Text(
+                            variantCount == 1
+                                ? '1 Variant'
+                                : '$variantCount Variants',
                             style: const TextStyle(
-                              fontSize: 10,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w700,
                               color: _blue,
                             ),
                           ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ],
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -1213,14 +1268,10 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   }
 
   // 03 / Cart and pay at counter
-  Widget _cartPage() => Column(
+  Widget _cartPage() => ListView(
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
     children: [
-      _header('Your cart'),
-      Expanded(
-        child: ListView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          children: [
             _notice(
               'Table ${widget.tableCode} • Dine-in',
               icon: Icons.table_restaurant_outlined,
@@ -1302,48 +1353,106 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
               const SizedBox(height: 8),
               _amount('Subtotal', _bill.subtotal),
               _amount('Taxes', _bill.tax),
+              if (_tableCodCharge > 0) _amount('COD charges', _tableCodCharge),
               const Divider(color: _border),
-              _amount('Total', _bill.total, bold: true),
+              _amount('Total', _tableGrandTotal, bold: true),
               const SizedBox(height: 18),
               _title('Payment method', 17),
               const SizedBox(height: 8),
-              _card(
-                padding: EdgeInsets.zero,
-                child: Material(
-                  type: MaterialType.transparency,
-                  borderRadius: BorderRadius.circular(13),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(
-                      Icons.payments_outlined,
-                      color: Color(0xFF087D46),
-                    ),
-                    title: const Text(
-                      'Pay at counter',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _busy
-                        ? null
-                        : () => showDialog<void>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Pay at counter'),
-                              content: const Text(
-                                'Pay the restaurant directly at the counter. No online payment will be taken.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text('Done'),
+              if (!_tablePayments.configured)
+                _card(
+                  padding: EdgeInsets.zero,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    borderRadius: BorderRadius.circular(13),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(
+                        Icons.payments_outlined,
+                        color: Color(0xFF087D46),
+                      ),
+                      title: const Text(
+                        'Pay at counter',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _busy
+                          ? null
+                          : () => showDialog<void>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Pay at counter'),
+                                content: const Text(
+                                  'Pay the restaurant directly at the counter. No online payment will be taken.',
                                 ),
-                              ],
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('Done'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ),
+                )
+              else
+                Column(
+                  children: _tablePayments.options.map((opt) {
+                    final selected = opt.eligible && _effectiveTablePayment == opt.value;
+                    final optIcon = switch (opt.id) {
+                      'upi' => Icons.qr_code_rounded,
+                      'cards' => Icons.credit_card_rounded,
+                      'net_banking' => Icons.account_balance_rounded,
+                      'wallets' => Icons.account_balance_wallet_rounded,
+                      _ => Icons.payments_outlined,
+                    };
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: InkWell(
+                        onTap: _busy || !opt.eligible
+                            ? null
+                            : () => setState(() => _selectedTablePayment = opt.value),
+                        borderRadius: BorderRadius.circular(13),
+                        child: Opacity(
+                          opacity: opt.eligible ? 1.0 : 0.55,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: selected ? _blue : _border,
+                                width: selected ? 1.8 : 1.0,
+                              ),
+                            ),
+                            child: ListTile(
+                              dense: true,
+                              leading: Icon(
+                                optIcon,
+                                color: selected ? _blue : const Color(0xFF087D46),
+                              ),
+                              title: Text(
+                                opt.title,
+                                style: const TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              subtitle: Text(
+                                opt.ineligibleReason ?? opt.subtitle,
+                                style: const TextStyle(fontSize: 11.5, color: _muted),
+                              ),
+                              trailing: Icon(
+                                selected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                color: selected ? _blue : _muted,
+                              ),
                             ),
                           ),
-                  ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
-              ),
               const SizedBox(height: 15),
               const Row(
                 children: [
@@ -1359,26 +1468,16 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
               ),
             ],
           ],
-        ),
-      ),
-    ],
-  );
+        );
 
   // Customer identity remains separate from merchant login and guest checkout.
   Widget _login() {
     final restaurant = _data.restaurant;
     return Column(
       children: [
-        _header(
-          'Login',
-          trailing: TextButton(
-            onPressed: _busy ? null : () => _finishLogin(null),
-            child: const Text('Skip'),
-          ),
-        ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(17, 12, 17, 16),
+            padding: const EdgeInsets.fromLTRB(17, 16, 17, 16),
             children: [
               Container(
                 padding: const EdgeInsets.all(20),
@@ -1450,6 +1549,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                                   setState(() {
                                     _customer = null;
                                     _receipt = null;
+                                    _orders = const [];
                                     _verify = null;
                                   });
                                 }
@@ -1576,85 +1676,171 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
     );
   }
 
-  Widget _header(String title, {Widget? trailing}) => Padding(
-    padding: const EdgeInsets.fromLTRB(7, 5, 15, 5),
-    child: Row(
-      children: [
-        IconButton(
-          style: IconButton.styleFrom(
-            foregroundColor: _ink,
-            backgroundColor: const Color(0xFFF2F5FA),
-            side: const BorderSide(color: _border),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          onPressed: _busy ? null : _back,
-          icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
-        ),
-        const SizedBox(width: 5),
-        Expanded(child: _title(title, 21)),
-        ?trailing,
-      ],
-    ),
-  );
+  Future<void> _loadOrders() async {
+    if (_loadingOrders) return;
+    setState(() => _loadingOrders = true);
+    try {
+      final history = await CustomerStorefrontApiService().orderHistory(
+        _data.restaurant.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (history.isNotEmpty) {
+          _orders = history;
+          _receipt = history.first;
+        } else if (_receipt != null && _orders.isEmpty) {
+          _orders = [_receipt!];
+        }
+      });
+    } catch (_) {
+      // Keep locally tracked orders when offline.
+    } finally {
+      if (mounted) setState(() => _loadingOrders = false);
+    }
+  }
 
-  Widget _nav() {
-    const pages = [_Page.home, _Page.menu, _Page.cart, _Page.login];
-    const icons = [
-      Icons.home_outlined,
-      Icons.grid_view_rounded,
-      Icons.shopping_cart_outlined,
-      Icons.person_outline,
-    ];
-    const labels = ['Home', 'Menu', 'Cart', 'Account'];
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: _border)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 5, 8, 6),
-        child: Row(
-          children: [
-            for (var i = 0; i < pages.length; i++)
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(13),
-                  onTap: _busy ? null : () => _go(pages[i]),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _page == pages[i] ? _tint : Colors.transparent,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Column(
-                      children: [
-                        Badge(
-                          isLabelVisible: pages[i] == _Page.cart && _count > 0,
-                          label: Text('$_count'),
-                          child: Icon(
-                            icons[i],
-                            size: 22,
-                            color: _page == pages[i] ? _blue : _muted,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          labels[i],
-                          style: TextStyle(
-                            color: _page == pages[i] ? _blue : _ink,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+  Widget _ordersPage() {
+    final orders = _orders.isNotEmpty
+        ? _orders
+        : (_receipt != null ? [_receipt!] : const <CustomerOrderTrackingModel>[]);
+
+    if (_loadingOrders && orders.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (orders.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.receipt_long_outlined,
+                size: 46,
+                color: _muted,
+              ),
+              const SizedBox(height: 12),
+              _title('No orders yet', 17, centered: true),
+              const SizedBox(height: 6),
+              const Text(
+                'Your placed table orders and live kitchen status will appear here.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _muted, fontSize: 12.5),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: 190,
+                child: _primary(
+                  'Explore menu',
+                  () => _go(_Page.menu),
+                  icon: Icons.restaurant,
                 ),
               ),
-          ],
+            ],
+          ),
         ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _loadOrders,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        itemCount: orders.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, index) {
+          final order = orders[index];
+          final resolved = CustomerOrderStatus.resolve({
+            'status': order.status,
+          });
+          final totalQty = order.items.fold<int>(
+            0,
+            (sum, item) => sum + item.quantity,
+          );
+          final isCancelled = resolved == CustomerOrderStatus.cancelled;
+          return _card(
+            onTap: () => _track(order),
+            padding: const EdgeInsets.all(13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        order.orderNumber,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: _ink,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isCancelled
+                            ? const Color(0xFFFEE2E2)
+                            : const Color(0xFFDCFCE7),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        resolved.label,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: isCancelled
+                              ? const Color(0xFF991B1B)
+                              : const Color(0xFF14532D),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (order.items.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    order.items
+                        .map((i) => '${i.quantity}x ${i.name}')
+                        .join(', '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: _muted,
+                    ),
+                  ),
+                ],
+                const Divider(height: 16, color: _border),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '$totalQty ${totalQty == 1 ? 'item' : 'items'} • ${order.paymentMethod}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _ink,
+                      ),
+                    ),
+                    Text(
+                      _money(order.grandTotal),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: _blue,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -1686,21 +1872,6 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
           const Icon(Icons.arrow_forward, size: 17),
         ],
       ),
-    ),
-  );
-
-  Widget _tableBadge() => _card(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.table_restaurant_outlined, color: _blue, size: 17),
-        const SizedBox(width: 6),
-        Text(
-          _valid ? 'Table ${widget.tableCode}' : 'Invalid QR',
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-        ),
-      ],
     ),
   );
 

@@ -483,9 +483,16 @@ class ApiEndpoints {
   static const String profileHistory = '/profile/history';
   static const String posSettings = '/profile/pos-settings';
   static const String profileSettings = '/profile/settings';
+  static const String deliverySettings = '/delivery-settings';
+  static const String deliverySettingsQuote = '/delivery-settings/quote';
+  static const String paymentSettings = '/payment-settings';
+  static const String paymentSettingsQuote = '/payment-settings/quote';
+  static const String paymentSettingsValidateUpi = '/payment-settings/validate-upi';
 
   // Public Storefront endpoints
   static String storefront(String slug) => '/storefront/$slug';
+  static String storefrontDeliveryQuote(String slug) => '/storefront/$slug/delivery-quote';
+  static String storefrontPaymentQuote(String slug) => '/storefront/$slug/payment-quote';
   static String storefrontOrder(String slug) => '/storefront/$slug/order';
 
   // Cart endpoints
@@ -505,6 +512,7 @@ class ApiEndpoints {
   static const String uploadVideo = '/upload/video';
 
   // Loyalty endpoints
+  static const String loyaltyChannels = '/loyalty/channels';
   static const String loyaltyPrograms = '/loyalty/programs';
   static const String loyaltyConfig = '/loyalty/config';
   static const String loyaltyPerformance = '/loyalty/performance';

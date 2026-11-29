@@ -298,10 +298,10 @@ void main() {
     final key = await show(tester, 390, service);
     expect(find.text('Meta Partner'), findsOneWidget);
     expect(find.text('Business Partner'), findsOneWidget);
-    expect(find.text('Campaigns'), findsOneWidget);
-    expect(find.text('Bulk Messages'), findsOneWidget);
-    expect(find.text('Automation'), findsOneWidget);
-    expect(find.text('Reports'), findsOneWidget);
+    expect(find.text('Campaigns'), findsNothing);
+    expect(find.text('Bulk Messages'), findsNothing);
+    expect(find.text('Automation'), findsNothing);
+    expect(find.text('Reports'), findsNothing);
     expect(find.text('WhatsApp API Status'), findsOneWidget);
     expect(find.text('Not connected'), findsOneWidget);
     expect(find.textContaining('META_APP_SECRET'), findsOneWidget);

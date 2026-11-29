@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
@@ -24,6 +26,10 @@ class CampaignService {
       if (response != null && response is Map<String, dynamic>) {
         final data = response['data'] ?? response;
         if (data is Map<String, dynamic>) {
+          final wb = data['walletBalance'];
+          if (wb is num) {
+            unawaited(_db.setWalletBalance(wb.toDouble()));
+          }
           _cachedStats = CampaignStatsModel.fromJson(data);
           return _cachedStats;
         }

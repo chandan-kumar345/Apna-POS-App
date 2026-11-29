@@ -107,6 +107,92 @@ const businessSchema = new mongoose.Schema(
         card: { type: Boolean, default: false },
       },
       upiId: { type: String, default: '', trim: true },
+      paymentSettings: {
+        configured: { type: Boolean, default: false },
+        activeScope: {
+          type: String,
+          enum: ['profile', 'table_qr'],
+          default: 'profile',
+        },
+        upiOptions: {
+          type: [String],
+          default: [],
+        },
+        channels: {
+          profile: {
+            payAtStore: {
+              enabled: { type: Boolean, default: true },
+            },
+            onlinePayment: {
+              enabled: { type: Boolean, default: true },
+              gatewayType: {
+                type: String,
+                enum: ['upi', 'razorpay', 'gateway'],
+                default: 'upi',
+              },
+              upiId: { type: String, default: '', trim: true },
+              acceptedMethods: {
+                upi: { type: Boolean, default: true },
+                cards: { type: Boolean, default: true },
+                netBanking: { type: Boolean, default: true },
+                wallets: { type: Boolean, default: true },
+              },
+            },
+            cod: {
+              enabled: { type: Boolean, default: true },
+              limit: { type: Number, default: 2000, min: 0 },
+              applyCharges: { type: Boolean, default: false },
+              chargeAmount: { type: Number, default: 0, min: 0 },
+            },
+            defaultMethod: {
+              type: String,
+              enum: ['pay_at_store', 'online_payment', 'cod'],
+              default: 'online_payment',
+            },
+            showOptionsMode: {
+              type: String,
+              enum: ['all_enabled', 'selected_only'],
+              default: 'all_enabled',
+            },
+          },
+          table_qr: {
+            payAtStore: {
+              enabled: { type: Boolean, default: true },
+            },
+            onlinePayment: {
+              enabled: { type: Boolean, default: false },
+              gatewayType: {
+                type: String,
+                enum: ['upi', 'razorpay', 'gateway'],
+                default: 'upi',
+              },
+              upiId: { type: String, default: '', trim: true },
+              acceptedMethods: {
+                upi: { type: Boolean, default: true },
+                cards: { type: Boolean, default: true },
+                netBanking: { type: Boolean, default: false },
+                wallets: { type: Boolean, default: true },
+              },
+            },
+            cod: {
+              enabled: { type: Boolean, default: false },
+              limit: { type: Number, default: 0, min: 0 },
+              applyCharges: { type: Boolean, default: false },
+              chargeAmount: { type: Number, default: 0, min: 0 },
+            },
+            defaultMethod: {
+              type: String,
+              enum: ['pay_at_store', 'online_payment', 'cod'],
+              default: 'pay_at_store',
+            },
+            showOptionsMode: {
+              type: String,
+              enum: ['all_enabled', 'selected_only'],
+              default: 'all_enabled',
+            },
+          },
+        },
+      },
       tableCount: { type: Number, default: 0, min: 0 },
       posViewMode: {
         type: String,
@@ -118,11 +204,32 @@ const businessSchema = new mongoose.Schema(
         default: true,
       },
       deliverySettings: {
+        enabled: { type: Boolean },
+        configured: { type: Boolean, default: false },
+        chargeMode: {
+          type: String,
+          enum: ['standard', 'free_all'],
+          default: 'standard',
+        },
         baseCharge: { type: Number, default: 0 },
+        baseDistanceKm: { type: Number, default: 5 },
         chargePerKm: { type: Number, default: 0 },
         freeDeliveryEnabled: { type: Boolean, default: false },
         freeDeliveryMinOrder: { type: Number, default: 0 },
         maxDistanceKm: { type: Number, default: 10 },
+        preparationTimeMinutes: { type: Number, default: 20 },
+        estimatedDeliveryTime: { type: String, default: '30 – 45 mins' },
+        availabilityMode: {
+          type: String,
+          enum: ['all_days', 'custom'],
+          default: 'all_days',
+        },
+        availableDays: {
+          type: [String],
+          default: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+        },
+        startTime: { type: String, default: '09:00 AM' },
+        endTime: { type: String, default: '11:00 PM' },
       },
     },
     storefront: {

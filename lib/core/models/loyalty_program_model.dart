@@ -100,6 +100,80 @@ class CashbackDetailsModel {
   }
 }
 
+class LoyaltyMetaChannelModel {
+  final String id;
+  final String channelType;
+  final String channelId;
+  final String headerName;
+  final String name;
+  final String description;
+  final String phoneNumber;
+  final String phoneNumberId;
+  final String wabaId;
+  final bool connected;
+  final bool isCompanyChannel;
+
+  const LoyaltyMetaChannelModel({
+    required this.id,
+    required this.channelType,
+    this.channelId = '',
+    required this.headerName,
+    this.name = '',
+    this.description = '',
+    this.phoneNumber = '',
+    this.phoneNumberId = '',
+    this.wabaId = '',
+    this.connected = false,
+    this.isCompanyChannel = false,
+  });
+
+  String get displayLabel {
+    if (isCompanyChannel || id == 'softcode_shared') {
+      return 'WhatsApp · ${headerName.isNotEmpty ? headerName : 'Apna POSS'} (Company WhatsApp API)';
+    }
+    final labelName = headerName.isNotEmpty ? headerName : (name.isNotEmpty ? name : 'My Business');
+    return 'WhatsApp · $labelName${connected ? '' : ' (Not connected)'}';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'channelType': channelType,
+        'channelId': channelId,
+        'headerName': headerName,
+        'name': name,
+        'description': description,
+        'phoneNumber': phoneNumber,
+        'phoneNumberId': phoneNumberId,
+        'wabaId': wabaId,
+        'connected': connected,
+        'isCompanyChannel': isCompanyChannel,
+      };
+
+  factory LoyaltyMetaChannelModel.fromJson(Map<String, dynamic> json) {
+    final id = json['id']?.toString() ?? '';
+    final isCompany = json['isCompanyChannel'] == true ||
+        id == 'softcode_shared' ||
+        json['channelType']?.toString() == 'softcode_shared';
+    final header = (json['headerName'] ?? json['name'] ?? (isCompany ? 'Apna POSS' : ''))
+        .toString()
+        .trim();
+    return LoyaltyMetaChannelModel(
+      id: id.isNotEmpty ? id : (isCompany ? 'softcode_shared' : 'business_whatsapp'),
+      channelType: json['channelType']?.toString() ??
+          (isCompany ? 'softcode_shared' : 'business_whatsapp'),
+      channelId: json['channelId']?.toString() ?? '',
+      headerName: header.isNotEmpty ? header : (isCompany ? 'Apna POSS' : 'My Business'),
+      name: json['name']?.toString() ?? header,
+      description: json['description']?.toString() ?? '',
+      phoneNumber: json['phoneNumber']?.toString() ?? '',
+      phoneNumberId: json['phoneNumberId']?.toString() ?? '',
+      wabaId: json['wabaId']?.toString() ?? '',
+      connected: json['connected'] == true || json['isConnected'] == true,
+      isCompanyChannel: isCompany,
+    );
+  }
+}
+
 class LoyaltyProgramModel {
   final String id;
   final LoyaltyType type;
@@ -124,6 +198,11 @@ class LoyaltyProgramModel {
   final String eligibleCustomers;
   final List<String> orderTypes;
   final String messageTemplate;
+  final String metaChannel;
+  final String metaChannelType;
+  final String metaChannelHeader;
+  final String metaPhoneNumberId;
+  final bool sendAutoNotification;
   final int ordersCount;
   final double cashbackGiven;
   final double redemptionRate;
@@ -151,6 +230,11 @@ class LoyaltyProgramModel {
     this.eligibleCustomers = 'All Customers',
     this.orderTypes = const ['Dine-In', 'Takeaway', 'Delivery'],
     this.messageTemplate = '',
+    this.metaChannel = '',
+    this.metaChannelType = '',
+    this.metaChannelHeader = '',
+    this.metaPhoneNumberId = '',
+    this.sendAutoNotification = true,
     this.ordersCount = 0,
     this.cashbackGiven = 0.0,
     this.redemptionRate = 0.0,
@@ -179,6 +263,11 @@ class LoyaltyProgramModel {
     String? eligibleCustomers,
     List<String>? orderTypes,
     String? messageTemplate,
+    String? metaChannel,
+    String? metaChannelType,
+    String? metaChannelHeader,
+    String? metaPhoneNumberId,
+    bool? sendAutoNotification,
     int? ordersCount,
     double? cashbackGiven,
     double? redemptionRate,
@@ -206,6 +295,11 @@ class LoyaltyProgramModel {
       eligibleCustomers: eligibleCustomers ?? this.eligibleCustomers,
       orderTypes: orderTypes ?? this.orderTypes,
       messageTemplate: messageTemplate ?? this.messageTemplate,
+      metaChannel: metaChannel ?? this.metaChannel,
+      metaChannelType: metaChannelType ?? this.metaChannelType,
+      metaChannelHeader: metaChannelHeader ?? this.metaChannelHeader,
+      metaPhoneNumberId: metaPhoneNumberId ?? this.metaPhoneNumberId,
+      sendAutoNotification: sendAutoNotification ?? this.sendAutoNotification,
       ordersCount: ordersCount ?? this.ordersCount,
       cashbackGiven: cashbackGiven ?? this.cashbackGiven,
       redemptionRate: redemptionRate ?? this.redemptionRate,
@@ -274,6 +368,11 @@ class LoyaltyProgramModel {
         'eligibleCustomers': eligibleCustomers,
         'orderTypes': orderTypes,
         'messageTemplate': messageTemplate,
+        if (metaChannel.isNotEmpty) 'metaChannel': metaChannel,
+        if (metaChannelType.isNotEmpty) 'metaChannelType': metaChannelType,
+        if (metaChannelHeader.isNotEmpty) 'metaChannelHeader': metaChannelHeader,
+        if (metaPhoneNumberId.isNotEmpty) 'metaPhoneNumberId': metaPhoneNumberId,
+        'sendAutoNotification': sendAutoNotification,
         'stats': {
           'ordersCount': ordersCount,
           'cashbackGiven': cashbackGiven,
@@ -344,6 +443,11 @@ class LoyaltyProgramModel {
       eligibleCustomers: json['eligibleCustomers']?.toString() ?? 'All Customers',
       orderTypes: parsedOrderTypes,
       messageTemplate: json['messageTemplate']?.toString() ?? '',
+      metaChannel: json['metaChannel']?.toString() ?? '',
+      metaChannelType: json['metaChannelType']?.toString() ?? '',
+      metaChannelHeader: json['metaChannelHeader']?.toString() ?? '',
+      metaPhoneNumberId: json['metaPhoneNumberId']?.toString() ?? '',
+      sendAutoNotification: json['sendAutoNotification'] != false,
       ordersCount: (rawStats?['ordersCount'] as num?)?.toInt() ?? (json['ordersCount'] as num?)?.toInt() ?? 0,
       cashbackGiven: (rawStats?['cashbackGiven'] as num?)?.toDouble() ?? (json['cashbackGiven'] as num?)?.toDouble() ?? 0.0,
       redemptionRate: (rawStats?['redemptionRate'] as num?)?.toDouble() ?? (json['redemptionRate'] as num?)?.toDouble() ?? 0.0,
@@ -356,6 +460,7 @@ class LoyaltyBrandingModel {
   final String companyName;
   final String companyLogo;
   final List<LoyaltyProgramModel> programs;
+  final List<LoyaltyMetaChannelModel> channels;
   final int members;
   final double totalCashback;
   final int redemptions;
@@ -366,6 +471,7 @@ class LoyaltyBrandingModel {
     required this.companyName,
     required this.companyLogo,
     required this.programs,
+    this.channels = const [],
     this.members = 0,
     this.totalCashback = 0.0,
     this.redemptions = 0,
@@ -377,6 +483,7 @@ class LoyaltyBrandingModel {
     String? companyName,
     String? companyLogo,
     List<LoyaltyProgramModel>? programs,
+    List<LoyaltyMetaChannelModel>? channels,
     int? members,
     double? totalCashback,
     int? redemptions,
@@ -388,6 +495,7 @@ class LoyaltyBrandingModel {
       companyName: companyName ?? this.companyName,
       companyLogo: companyLogo ?? this.companyLogo,
       programs: programs ?? this.programs,
+      channels: channels ?? this.channels,
       members: members ?? this.members,
       totalCashback: totalCashback ?? this.totalCashback,
       redemptions: redemptions ?? this.redemptions,
@@ -405,12 +513,21 @@ class LoyaltyBrandingModel {
             .toList()
         : <LoyaltyProgramModel>[];
 
+    final rawChannels = json['channels'] as List?;
+    final channelsList = rawChannels != null
+        ? rawChannels
+            .whereType<Map<String, dynamic>>()
+            .map((c) => LoyaltyMetaChannelModel.fromJson(c))
+            .toList()
+        : <LoyaltyMetaChannelModel>[];
+
     final metrics = json['dashboardMetrics'] as Map<String, dynamic>?;
 
     return LoyaltyBrandingModel(
       companyName: json['companyName']?.toString() ?? '',
       companyLogo: json['companyLogo']?.toString() ?? '',
       programs: programsList,
+      channels: channelsList,
       members: (metrics?['members'] as num?)?.toInt() ?? (json['members'] as num?)?.toInt() ?? 0,
       totalCashback: (metrics?['totalCashback'] as num?)?.toDouble() ?? (json['totalCashback'] as num?)?.toDouble() ?? 0.0,
       redemptions: (metrics?['redemptions'] as num?)?.toInt() ?? (json['redemptions'] as num?)?.toInt() ?? 0,
@@ -560,6 +677,39 @@ class RecentActivityModel {
   }
 }
 
+class CashbackCustomerItemModel {
+  final String name;
+  final String phone;
+  final double cashbackEarned;
+  final double cashbackRedeemed;
+  final double cashbackBalance;
+  final int ordersCount;
+  final String lastActivityAt;
+
+  const CashbackCustomerItemModel({
+    required this.name,
+    required this.phone,
+    this.cashbackEarned = 0.0,
+    this.cashbackRedeemed = 0.0,
+    this.cashbackBalance = 0.0,
+    this.ordersCount = 0,
+    this.lastActivityAt = '',
+  });
+
+  factory CashbackCustomerItemModel.fromJson(Map<String, dynamic> json) {
+    final rawName = (json['name'] ?? json['customerName'] ?? '').toString().trim();
+    return CashbackCustomerItemModel(
+      name: rawName.isNotEmpty ? rawName : 'Customer',
+      phone: (json['phone'] ?? json['customerPhone'] ?? '').toString().trim(),
+      cashbackEarned: (json['cashbackEarned'] as num?)?.toDouble() ?? 0.0,
+      cashbackRedeemed: (json['cashbackRedeemed'] as num?)?.toDouble() ?? 0.0,
+      cashbackBalance: (json['cashbackBalance'] as num?)?.toDouble() ?? 0.0,
+      ordersCount: (json['ordersCount'] as num?)?.toInt() ?? 0,
+      lastActivityAt: json['lastActivityAt']?.toString() ?? '',
+    );
+  }
+}
+
 class CashbackMetricsModel {
   final int totalCustomers;
   final int ordersCount;
@@ -571,6 +721,7 @@ class CashbackMetricsModel {
   final double avgRevenuePerRedemption;
   final String dateRangeStart;
   final String dateRangeEnd;
+  final List<CashbackCustomerItemModel> customers;
 
   const CashbackMetricsModel({
     this.totalCustomers = 0,
@@ -583,9 +734,15 @@ class CashbackMetricsModel {
     this.avgRevenuePerRedemption = 0.0,
     this.dateRangeStart = '',
     this.dateRangeEnd = '',
+    this.customers = const [],
   });
 
   factory CashbackMetricsModel.fromJson(Map<String, dynamic> json) {
+    final rawCustomers = json['customers'] as List<dynamic>? ?? const [];
+    final parsedCustomers = rawCustomers
+        .whereType<Map<String, dynamic>>()
+        .map(CashbackCustomerItemModel.fromJson)
+        .toList();
     return CashbackMetricsModel(
       totalCustomers: (json['totalCustomers'] as num?)?.toInt() ?? 0,
       ordersCount: (json['ordersCount'] as num?)?.toInt() ?? 0,
@@ -597,6 +754,7 @@ class CashbackMetricsModel {
       avgRevenuePerRedemption: (json['avgRevenuePerRedemption'] as num?)?.toDouble() ?? 0.0,
       dateRangeStart: json['dateRangeStart']?.toString() ?? '',
       dateRangeEnd: json['dateRangeEnd']?.toString() ?? '',
+      customers: parsedCustomers,
     );
   }
 }

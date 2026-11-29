@@ -15,6 +15,10 @@ class StorefrontOrderService {
     OrderModel order,
     RestaurantModel restaurant, {
     String notes = '',
+    double? customerLatitude,
+    double? customerLongitude,
+    double? distanceKm,
+    double codCharge = 0.0,
   }) async {
     final slug = restaurant.storefrontSlug.isNotEmpty
         ? restaurant.storefrontSlug
@@ -41,6 +45,12 @@ class StorefrontOrderService {
         'couponDiscount': order.couponDiscount,
       },
       'deliveryCharge': order.deliveryCharge,
+      if (codCharge > 0) 'codCharge': codCharge,
+      if (customerLatitude != null && customerLongitude != null) ...{
+        'latitude': customerLatitude,
+        'longitude': customerLongitude,
+      },
+      'distanceKm': ?distanceKm,
       'totalAmount': order.totalAmount,
       'paymentMethod': order.paymentMethod,
       'notes': notes,

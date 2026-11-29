@@ -325,8 +325,14 @@ class MetaPartnerService {
   }
   async startEmbeddedSignup(businessId, { userId }) {
     await this._business(businessId);
-    if (!signupConfig.appSecret || !signupConfig.publicBaseUrl) {
-      throw new ApiError(503, 'Facebook login is not configured. Set META_APP_SECRET and the public HTTPS backend URL on the server.');
+    const missing = [];
+    if (!signupConfig.appSecret) missing.push('META_APP_SECRET (or WHATSAPP_APP_SECRET)');
+    if (!signupConfig.publicBaseUrl) missing.push('META_PUBLIC_BASE_URL');
+    if (missing.length) {
+      throw new ApiError(
+        503,
+        `Facebook login is not configured on this server. Missing: ${missing.join(' and ')}.`,
+      );
     }
     const base = new URL(signupConfig.publicBaseUrl);
     if (base.protocol !== 'https:' && process.env.NODE_ENV !== 'test') throw new ApiError(503, 'Meta signup requires a public HTTPS backend URL.');

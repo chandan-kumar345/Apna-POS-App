@@ -264,3 +264,18 @@ test('a template Meta disables after approval cannot reach customers at dispatch
   expect(await Coupon.countDocuments({ campaignId: key })).toBe(0);
   expect((await wallet.getOrCreateWallet(businessId)).balance).toBe(100);
 });
+
+test('mobile campaign options advertise Apna POSS as connected company WhatsApp API when store API is disconnected', async () => {
+  const res = await request(app)
+    .get(api + '/options')
+    .set('Authorization', 'Bearer ' + token)
+    .expect(200);
+  const channels = res.body.data.channels;
+  expect(channels.find((c) => c.id === 'business_whatsapp')?.connected).toBe(false);
+  expect(channels.find((c) => c.id === 'softcode_shared')).toMatchObject({
+    id: 'softcode_shared',
+    name: 'Apna POSS',
+    connected: true,
+    isCompanyChannel: true,
+  });
+});

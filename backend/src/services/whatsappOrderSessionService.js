@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
+const deliveryService = require('./deliveryService');
 
 const STATES = Object.freeze({
   IDLE: 'IDLE',
@@ -856,14 +857,18 @@ class WhatsAppOrderSessionService {
     let deliveryFee = 0;
     if (orderType === 'delivery') {
       const dSettings = business?.orderSettings?.deliverySettings;
-      if (dSettings) {
-        if (dSettings.freeDeliveryEnabled && dSettings.freeDeliveryMinOrder > 0 && subtotal >= dSettings.freeDeliveryMinOrder) {
-          deliveryFee = 0;
-        } else if (typeof dSettings.baseCharge === 'number' && dSettings.baseCharge > 0) {
-          deliveryFee = dSettings.baseCharge;
-        } else {
-          deliveryFee = 40;
-        }
+      const hasCustomConfig = dSettings && (
+        dSettings.configured === true ||
+        dSettings.chargeMode === 'free_all' ||
+        (typeof dSettings.baseCharge === 'number' && dSettings.baseCharge > 0) ||
+        dSettings.freeDeliveryEnabled === true
+      );
+      if (hasCustomConfig) {
+        const quote = deliveryService.calculateDeliveryQuote(business, {
+          subtotal,
+          orderType: 'delivery',
+        });
+        deliveryFee = quote.deliveryFee;
       } else {
         deliveryFee = 40;
       }

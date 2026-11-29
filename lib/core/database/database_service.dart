@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserve
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_model.dart';
 import '../models/restaurant_model.dart';
+import '../models/payment_settings_model.dart';
 import '../models/menu_item_model.dart';
 import '../models/table_model.dart';
 import '../models/order_model.dart';
@@ -1286,6 +1287,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     _prefs?.remove('apna_pos_wa_webhook_token');
     }
 
+    _liveWalletBalance = null;
     ProductService.clearPosCache();
     staffList.clear();
     _customStaffRoles.clear();
@@ -1940,9 +1942,32 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       LoyaltyService().applyRealtimeCustomerLoyaltyUpdate(data);
     };
 
+    // Real-time business messaging wallet balance updates
+    _socketService.onWalletUpdated = (data) {
+      final rawBalance = data['balance'] ?? data['walletBalance'];
+      double? parsedBalance;
+      if (rawBalance is num) {
+        parsedBalance = rawBalance.toDouble();
+      } else if (rawBalance != null) {
+        parsedBalance = double.tryParse(rawBalance.toString());
+      }
+      if (parsedBalance != null) {
+        unawaited(setWalletBalance(parsedBalance));
+      }
+    };
+
+    _socketService.onDeliverySettingsUpdated = (data) {
+      unawaited(applyRealtimeDeliverySettings(data));
+    };
+
+    _socketService.onPaymentSettingsUpdated = (data) {
+      unawaited(applyRealtimePaymentSettings(data));
+    };
+
     _socketService.onReconnected = () {
       debugPrint('[DatabaseService] Socket reconnected. Synchronizing tables & subscription for live multi-device state...');
       unawaited(syncOrdersOnly());
+      unawaited(syncWalletBalanceSilently());
       _subscriptionService.getStatus().catchError((e) {
         debugPrint('[DatabaseService] Reconnect subscription sync error: $e');
         return <String, dynamic>{};
@@ -2289,13 +2314,23 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
               (rawUserSub is Map && (rawUserSub['status'] == 'cancelled' || rawUserSub['status'] == 'expired'));
 
           if (b != null) {
+            final parsedModel = RestaurantModel.fromJson(b);
             restaurant = RestaurantModel(
               id: cleanBizId ?? restaurant?.id ?? 'rest_001',
               name: prof?['companyName']?.toString() ?? 'Apna POS Store',
+              companyName: prof?['companyName']?.toString() ?? '',
+              slug: prof?['slug']?.toString() ?? parsedModel.slug,
               tagline: prof?['tagline']?.toString() ?? 'Authentic Flavors & Swift Service',
               phone: prof?['phone']?.toString() ?? '',
               address: b['address']?['addressLine']?.toString() ?? '',
               cuisineType: prof?['cuisineType']?.toString() ?? 'Indian & Continental',
+              services: parsedModel.services,
+              openingTime: ordSet?['openingTime']?.toString().trim().isNotEmpty == true
+                  ? ordSet!['openingTime'].toString().trim()
+                  : (restaurant?.openingTime ?? '09:00 AM'),
+              closingTime: ordSet?['closingTime']?.toString().trim().isNotEmpty == true
+                  ? ordSet!['closingTime'].toString().trim()
+                  : (restaurant?.closingTime ?? '11:00 PM'),
               taxRate: (ordSet?['tax']?['percentage'] as num?)?.toDouble() ?? 5.0,
               tableCount: (ordSet?['tableCount'] as num?)?.toInt() ?? 12,
               isOnboarded: onboardingCompleted,
@@ -2303,6 +2338,23 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
               upiId: ordSet?['upiId']?.toString() ?? 'apnapos@upi',
               posViewMode: ordSet?['posViewMode']?.toString() ?? 'with_image',
               enableChotuVoice: ordSet?['enableChotuVoice'] ?? true,
+              deliveryEnabled: parsedModel.deliveryEnabled,
+              deliverySettingsConfigured: parsedModel.deliverySettingsConfigured,
+              deliveryChargeMode: parsedModel.deliveryChargeMode,
+              deliveryBaseCharge: parsedModel.deliveryBaseCharge,
+              deliveryBaseDistanceKm: parsedModel.deliveryBaseDistanceKm,
+              deliveryChargePerKm: parsedModel.deliveryChargePerKm,
+              freeDeliveryEnabled: parsedModel.freeDeliveryEnabled,
+              freeDeliveryMinOrder: parsedModel.freeDeliveryMinOrder,
+              maxDeliveryDistanceKm: parsedModel.maxDeliveryDistanceKm,
+              deliveryPrepTimeMinutes: parsedModel.deliveryPrepTimeMinutes,
+              deliveryEstimatedTime: parsedModel.deliveryEstimatedTime,
+              deliveryAvailabilityMode: parsedModel.deliveryAvailabilityMode,
+              deliveryAvailableDays: parsedModel.deliveryAvailableDays,
+              deliveryStartTime: parsedModel.deliveryStartTime,
+              deliveryEndTime: parsedModel.deliveryEndTime,
+              outletLatitude: parsedModel.outletLatitude ?? restaurant?.outletLatitude,
+              outletLongitude: parsedModel.outletLongitude ?? restaurant?.outletLongitude,
               logoUrl: cleanLogo ?? restaurant?.logoUrl,
             );
             await _saveRestaurantToPrefs();
@@ -3204,6 +3256,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     _missingOrderRetryAfter.clear();
     _socketService.disconnect();
     ProductService.clearPosCache();
+    _liveWalletBalance = null;
     currentUser = null;
     restaurant = null;
     menuItems.clear();
@@ -3306,11 +3359,315 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           'slug': resolvedSlug,
           'openingTime': updated.openingTime,
           'closingTime': updated.closingTime,
+          if (updated.deliverySettingsConfigured) ...{
+            'deliverySettings': updated.toJson()['deliverySettings'],
+            'deliveryEta': updated.deliveryEstimatedTime,
+          },
+          if (updated.paymentSettings.configured)
+            'paymentSettings': updated.paymentSettings.toJson(),
         });
       }
     } catch (e) {
       debugPrint('[DatabaseService.updateRestaurantProfile] API error: $e');
     }
+  }
+
+  RestaurantModel _mergeDeliveryPayloadIntoRestaurant(
+    RestaurantModel current,
+    Map<String, dynamic> dsMap, {
+    Map<String, dynamic>? outletLocation,
+  }) {
+    final enabled = dsMap['enabled'] is bool
+        ? dsMap['enabled'] as bool
+        : current.deliveryEnabled;
+    final updatedServices = List<String>.from(current.services);
+    if (enabled && !updatedServices.contains('Delivery')) {
+      updatedServices.add('Delivery');
+    } else if (!enabled) {
+      updatedServices.removeWhere((s) => s.toLowerCase() == 'delivery');
+    }
+    final days = (dsMap['availableDays'] as List?)
+            ?.map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        current.deliveryAvailableDays;
+    final lat = (outletLocation?['latitude'] as num?)?.toDouble();
+    final lng = (outletLocation?['longitude'] as num?)?.toDouble();
+    return current.copyWith(
+      services: updatedServices,
+      deliveryEnabled: enabled,
+      deliverySettingsConfigured: dsMap['configured'] == true || current.deliverySettingsConfigured,
+      deliveryChargeMode: dsMap['chargeMode']?.toString() ?? current.deliveryChargeMode,
+      deliveryBaseCharge: (dsMap['baseCharge'] as num?)?.toDouble() ?? current.deliveryBaseCharge,
+      deliveryBaseDistanceKm: (dsMap['baseDistanceKm'] as num?)?.toDouble() ?? current.deliveryBaseDistanceKm,
+      deliveryChargePerKm: (dsMap['chargePerKm'] as num?)?.toDouble() ?? current.deliveryChargePerKm,
+      freeDeliveryEnabled: dsMap['freeDeliveryEnabled'] is bool
+          ? dsMap['freeDeliveryEnabled'] as bool
+          : current.freeDeliveryEnabled,
+      freeDeliveryMinOrder: (dsMap['freeDeliveryMinOrder'] as num?)?.toDouble() ?? current.freeDeliveryMinOrder,
+      maxDeliveryDistanceKm: (dsMap['maxDistanceKm'] as num?)?.toDouble() ?? current.maxDeliveryDistanceKm,
+      deliveryPrepTimeMinutes: (dsMap['preparationTimeMinutes'] as num?)?.toInt() ?? current.deliveryPrepTimeMinutes,
+      deliveryEstimatedTime: dsMap['estimatedDeliveryTime']?.toString().trim().isNotEmpty == true
+          ? dsMap['estimatedDeliveryTime'].toString().trim()
+          : current.deliveryEstimatedTime,
+      deliveryAvailabilityMode: dsMap['availabilityMode']?.toString() ?? current.deliveryAvailabilityMode,
+      deliveryAvailableDays: days.isNotEmpty ? days : current.deliveryAvailableDays,
+      deliveryStartTime: dsMap['startTime']?.toString() ?? current.deliveryStartTime,
+      deliveryEndTime: dsMap['endTime']?.toString() ?? current.deliveryEndTime,
+      outletLatitude: (lat != null && lat != 0) ? lat : current.outletLatitude,
+      outletLongitude: (lng != null && lng != 0) ? lng : current.outletLongitude,
+    );
+  }
+
+  Future<void> applyRealtimeDeliverySettings(Map<String, dynamic> data) async {
+    final dsRaw = data['deliverySettings'];
+    if (dsRaw is! Map) return;
+    final dsMap = Map<String, dynamic>.from(dsRaw);
+    final locRaw = data['outletLocation'];
+    final locMap = locRaw is Map ? Map<String, dynamic>.from(locRaw) : null;
+    final current = restaurant;
+    if (current == null) return;
+    restaurant = _mergeDeliveryPayloadIntoRestaurant(current, dsMap, outletLocation: locMap);
+    await _saveRestaurantToPrefs();
+    notifyListeners();
+  }
+
+  Future<RestaurantModel?> fetchDeliverySettings() async {
+    try {
+      if (!await _authService.isAuthenticated()) return restaurant;
+      final res = await ApiClient().get(ApiEndpoints.deliverySettings);
+      final data = res is Map && res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : null;
+      if (data != null && data['deliverySettings'] is Map && restaurant != null) {
+        final dsMap = Map<String, dynamic>.from(data['deliverySettings'] as Map);
+        final locMap = data['outletLocation'] is Map
+            ? Map<String, dynamic>.from(data['outletLocation'] as Map)
+            : null;
+        restaurant = _mergeDeliveryPayloadIntoRestaurant(
+          restaurant!,
+          dsMap,
+          outletLocation: locMap,
+        );
+        await _saveRestaurantToPrefs();
+        notifyListeners();
+      }
+      return restaurant;
+    } catch (e) {
+      debugPrint('[DatabaseService.fetchDeliverySettings] error: $e');
+      return restaurant;
+    }
+  }
+
+  Future<RestaurantModel> updateDeliverySettings({
+    required bool enabled,
+    required String chargeMode,
+    required double baseCharge,
+    required double baseDistanceKm,
+    required double chargePerKm,
+    required bool freeDeliveryEnabled,
+    required double freeDeliveryMinOrder,
+    required double maxDistanceKm,
+    required int preparationTimeMinutes,
+    required String estimatedDeliveryTime,
+    required String availabilityMode,
+    required List<String> availableDays,
+    required String startTime,
+    required String endTime,
+    double? outletLatitude,
+    double? outletLongitude,
+  }) async {
+    final baseRest = restaurant ??
+        RestaurantModel(
+          id: currentBusinessId.isNotEmpty ? currentBusinessId : 'rest_001',
+          name: 'Apna POS Store',
+          tagline: '',
+          phone: '',
+          address: '',
+          cuisineType: 'Indian',
+        );
+    final updatedServices = List<String>.from(baseRest.services);
+    if (enabled && !updatedServices.contains('Delivery')) {
+      updatedServices.add('Delivery');
+    } else if (!enabled) {
+      updatedServices.removeWhere((s) => s.toLowerCase() == 'delivery');
+    }
+
+    var localUpdated = baseRest.copyWith(
+      services: updatedServices,
+      deliveryEnabled: enabled,
+      deliverySettingsConfigured: true,
+      deliveryChargeMode: chargeMode,
+      deliveryBaseCharge: baseCharge,
+      deliveryBaseDistanceKm: baseDistanceKm,
+      deliveryChargePerKm: chargePerKm,
+      freeDeliveryEnabled: freeDeliveryEnabled,
+      freeDeliveryMinOrder: freeDeliveryMinOrder,
+      maxDeliveryDistanceKm: maxDistanceKm,
+      deliveryPrepTimeMinutes: preparationTimeMinutes,
+      deliveryEstimatedTime: estimatedDeliveryTime,
+      deliveryAvailabilityMode: availabilityMode,
+      deliveryAvailableDays: availableDays,
+      deliveryStartTime: startTime,
+      deliveryEndTime: endTime,
+      outletLatitude: outletLatitude ?? baseRest.outletLatitude,
+      outletLongitude: outletLongitude ?? baseRest.outletLongitude,
+    );
+
+    if (await _authService.isAuthenticated()) {
+      final payload = <String, dynamic>{
+        'enabled': enabled,
+        'chargeMode': chargeMode,
+        'baseCharge': baseCharge,
+        'baseDistanceKm': baseDistanceKm,
+        'chargePerKm': chargePerKm,
+        'freeDeliveryEnabled': freeDeliveryEnabled,
+        'freeDeliveryMinOrder': freeDeliveryMinOrder,
+        'maxDistanceKm': maxDistanceKm,
+        'preparationTimeMinutes': preparationTimeMinutes,
+        'estimatedDeliveryTime': estimatedDeliveryTime,
+        'availabilityMode': availabilityMode,
+        'availableDays': availableDays,
+        'startTime': startTime,
+        'endTime': endTime,
+        if (outletLatitude != null && outletLongitude != null && (outletLatitude != 0 || outletLongitude != 0)) ...{
+          'outletLatitude': outletLatitude,
+          'outletLongitude': outletLongitude,
+        },
+      };
+      final res = await ApiClient().put(ApiEndpoints.deliverySettings, data: payload);
+      final data = res is Map && res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : null;
+      if (data != null && data['deliverySettings'] is Map) {
+        final dsMap = Map<String, dynamic>.from(data['deliverySettings'] as Map);
+        final locMap = data['outletLocation'] is Map
+            ? Map<String, dynamic>.from(data['outletLocation'] as Map)
+            : null;
+        localUpdated = _mergeDeliveryPayloadIntoRestaurant(
+          localUpdated,
+          dsMap,
+          outletLocation: locMap,
+        );
+      }
+    }
+
+    restaurant = localUpdated;
+    await _saveRestaurantToPrefs();
+    await _firestoreService.saveRestaurant(localUpdated);
+    notifyListeners();
+    return localUpdated;
+  }
+
+  RestaurantModel _mergePaymentPayloadIntoRestaurant(
+    RestaurantModel current,
+    Map<String, dynamic> psMap, {
+    String? upiId,
+  }) {
+    final cleanUpi = (upiId ?? '').trim();
+    final effectiveLegacyUpi = cleanUpi.isNotEmpty ? cleanUpi : current.upiId;
+    final parsed = PaymentSettingsModel.fromJson(
+      psMap,
+      legacyUpiId: effectiveLegacyUpi,
+    );
+    final resolvedPrimaryUpi = parsed.profile.upiId.isNotEmpty
+        ? parsed.profile.upiId
+        : (parsed.tableQr.upiId.isNotEmpty
+            ? parsed.tableQr.upiId
+            : effectiveLegacyUpi);
+
+    return current.copyWith(
+      upiId: resolvedPrimaryUpi,
+      paymentSettings: parsed,
+    );
+  }
+
+  Future<void> applyRealtimePaymentSettings(Map<String, dynamic> data) async {
+    final psRaw = data['paymentSettings'];
+    if (psRaw is! Map) return;
+    final psMap = Map<String, dynamic>.from(psRaw);
+    final current = restaurant;
+    if (current == null) return;
+    restaurant = _mergePaymentPayloadIntoRestaurant(
+      current,
+      psMap,
+      upiId: data['upiId']?.toString(),
+    );
+    await _saveRestaurantToPrefs();
+    notifyListeners();
+  }
+
+  Future<RestaurantModel?> fetchPaymentSettings() async {
+    try {
+      if (!await _authService.isAuthenticated()) return restaurant;
+      final res = await ApiClient().get(ApiEndpoints.paymentSettings);
+      final data = res is Map && res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : null;
+      if (data != null && data['paymentSettings'] is Map && restaurant != null) {
+        final psMap = Map<String, dynamic>.from(data['paymentSettings'] as Map);
+        restaurant = _mergePaymentPayloadIntoRestaurant(
+          restaurant!,
+          psMap,
+          upiId: data['upiId']?.toString(),
+        );
+        await _saveRestaurantToPrefs();
+        notifyListeners();
+      }
+      return restaurant;
+    } catch (e) {
+      debugPrint('[DatabaseService.fetchPaymentSettings] error: $e');
+      return restaurant;
+    }
+  }
+
+  Future<RestaurantModel> updatePaymentSettings(
+    PaymentSettingsModel settings,
+  ) async {
+    final baseRest = restaurant ??
+        RestaurantModel(
+          id: currentBusinessId.isNotEmpty ? currentBusinessId : 'rest_001',
+          name: 'Apna POS Store',
+          tagline: '',
+          phone: '',
+          address: '',
+          cuisineType: 'Indian',
+        );
+
+    final nextPrimaryUpi = settings.profile.upiId.trim().isNotEmpty
+        ? settings.profile.upiId.trim()
+        : (settings.tableQr.upiId.trim().isNotEmpty
+            ? settings.tableQr.upiId.trim()
+            : baseRest.upiId);
+
+    var localUpdated = baseRest.copyWith(
+      upiId: nextPrimaryUpi,
+      paymentSettings: settings.copyWith(configured: true),
+    );
+
+    if (await _authService.isAuthenticated()) {
+      final res = await ApiClient().put(
+        ApiEndpoints.paymentSettings,
+        data: settings.copyWith(configured: true).toJson(),
+      );
+      final data = res is Map && res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : null;
+      if (data != null && data['paymentSettings'] is Map) {
+        final psMap = Map<String, dynamic>.from(data['paymentSettings'] as Map);
+        localUpdated = _mergePaymentPayloadIntoRestaurant(
+          localUpdated,
+          psMap,
+          upiId: data['upiId']?.toString(),
+        );
+      }
+    }
+
+    restaurant = localUpdated;
+    await _saveRestaurantToPrefs();
+    await _firestoreService.saveRestaurant(localUpdated);
+    notifyListeners();
+    return localUpdated;
   }
 
   bool? _isStorefrontOnlineMemory;
@@ -8330,15 +8687,43 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  double? _liveWalletBalance;
+
   double get walletBalance =>
+      _liveWalletBalance ??
       _prefs?.getDouble(_businessKey('wallet_balance')) ??
       _prefs?.getDouble('apna_pos_wallet_balance') ??
       0.0;
 
   Future<void> setWalletBalance(double balance) async {
+    _liveWalletBalance = balance;
+    notifyListeners();
     await _prefs?.setDouble(_businessKey('wallet_balance'), balance);
     await _prefs?.setDouble('apna_pos_wallet_balance', balance);
-    notifyListeners();
+  }
+
+  /// Silently refreshes the business messaging wallet balance from the backend API.
+  Future<void> syncWalletBalanceSilently() async {
+    try {
+      final response = await ApiClient()
+          .get(ApiEndpoints.walletBalance)
+          .timeout(const Duration(seconds: 3));
+      if (response != null && response is Map<String, dynamic>) {
+        final data = response['data'];
+        if (data is Map) {
+          final rawBalance = data['balance'] ?? data['walletBalance'];
+          double? parsedBalance;
+          if (rawBalance is num) {
+            parsedBalance = rawBalance.toDouble();
+          } else if (rawBalance != null) {
+            parsedBalance = double.tryParse(rawBalance.toString());
+          }
+          if (parsedBalance != null) {
+            await setWalletBalance(parsedBalance);
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   // ============================================================

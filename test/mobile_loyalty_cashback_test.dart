@@ -448,5 +448,49 @@ void main() {
       expect(find.textContaining('OTP generated:'), findsNothing);
       expect(find.text('OTP sent to customer mobile/WhatsApp'), findsOneWidget);
     });
+
+    testWidgets('All 4 Loyalty metric boxes render equal width and height at both 360px and 412px widths', (tester) async {
+      for (final width in const [360.0, 412.0]) {
+        tester.view.physicalSize = Size(width, 915);
+        tester.view.devicePixelRatio = 1.0;
+
+        final branding = LoyaltyBrandingModel(
+          companyName: 'Pizza 47',
+          companyLogo: '',
+          members: 7,
+          totalCashback: 623,
+          redemptions: 5,
+          revenue: 64518,
+          revenueGrowthPercent: 433,
+          programs: const [],
+        );
+
+        await tester.pumpWidget(
+          buildTestWidget(
+            LoyaltyLandingScreen(
+              showHeader: false,
+              initialBranding: branding,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final membersSize = tester.getSize(find.byKey(const ValueKey('loyalty_metric_members')));
+        final cashbackSize = tester.getSize(find.byKey(const ValueKey('loyalty_metric_cashback')));
+        final redemptionsSize = tester.getSize(find.byKey(const ValueKey('loyalty_metric_redemptions')));
+        final revenueSize = tester.getSize(find.byKey(const ValueKey('loyalty_metric_revenue')));
+
+        expect(cashbackSize.width, closeTo(membersSize.width, 0.5));
+        expect(redemptionsSize.width, closeTo(membersSize.width, 0.5));
+        expect(revenueSize.width, closeTo(membersSize.width, 0.5));
+        expect(cashbackSize.height, closeTo(membersSize.height, 0.5));
+        expect(redemptionsSize.height, closeTo(membersSize.height, 0.5));
+        expect(revenueSize.height, closeTo(membersSize.height, 0.5));
+        expect(tester.takeException(), isNull);
+      }
+
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
   });
 }

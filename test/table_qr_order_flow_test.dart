@@ -4,6 +4,7 @@ import 'package:apna_pos/core/network/api_client.dart';
 import 'package:apna_pos/features/storefront/models/storefront_model.dart';
 import 'package:apna_pos/features/storefront/models/table_qr_bill.dart';
 import 'package:apna_pos/features/storefront/screens/table_qr_order_screen.dart';
+import 'package:apna_pos/features/storefront/widgets/online_order_flow_widgets.dart';
 import 'package:apna_pos/features/storefront/widgets/storefront_product_detail_sheet.dart';
 import 'package:apna_pos/core/models/extra_model.dart';
 import 'package:apna_pos/core/services/socket_service.dart';
@@ -214,7 +215,8 @@ void main() {
       await open(tester);
       expect(find.text('Welcome to Table T01'), findsOneWidget);
       await tap(tester, find.text('Explore menu'));
-      expect(find.text('Our menu'), findsOneWidget);
+      expect(find.text('Our menu'), findsNothing);
+      expect(find.text('Search pizzas, sides & drinks'), findsOneWidget);
       await tap(tester, find.byType(Switch));
       expect(find.text(side.name), findsNothing);
       await tap(tester, find.byType(Switch));
@@ -317,12 +319,12 @@ void main() {
       await tap(tester, find.text('+ ADD').first);
       expect(find.byType(StorefrontProductDetailSheet), findsNothing);
       expect(find.text('View cart'), findsOneWidget);
-      final button = tester.widget<IconButton>(
+      expect(
         find.byWidgetPredicate(
           (widget) => widget is IconButton && widget.tooltip == 'Back',
         ),
+        findsNothing,
       );
-      expect(button.style, isNotNull);
     },
   );
 
@@ -385,6 +387,90 @@ void main() {
         keys.keys,
         containsAll(['remote-1', 'remote-2', 'ORD-1', 'ORD-2']),
       );
+    },
+  );
+
+  testWidgets(
+    'table menu card hides description and shows compact variants count badge only',
+    (tester) async {
+      final biryani = MenuItemModel(
+        id: 'biryani',
+        name: 'Chicken Biryani',
+        category: 'Main Course',
+        price: 160,
+        description:
+            'Aromatic basmati rice layered with marinated chicken and herbs.',
+        itemType: 'Non-Veg',
+        variants: const [
+          ProductVariant(name: 'Half', price: 160),
+          ProductVariant(name: 'Full', price: 280),
+        ],
+      );
+      final singleVarItem = MenuItemModel(
+        id: 'curry',
+        name: 'Chicken Curry',
+        category: 'Main Course',
+        price: 205,
+        description: 'Tender chicken in a traditional Indian onion tomato curry.',
+        itemType: 'Non-Veg',
+        variants: const [ProductVariant(name: 'Regular', price: 205)],
+      );
+
+      await open(tester, products: [biryani, singleVarItem, pizza]);
+      await tap(tester, find.text('Explore menu'));
+
+      expect(find.text('Chicken Biryani'), findsOneWidget);
+      expect(find.text('Chicken Curry'), findsOneWidget);
+
+      // Descriptions are removed from table menu cards.
+      expect(find.textContaining('Aromatic basmati rice'), findsNothing);
+      expect(find.textContaining('Tender chicken'), findsNothing);
+      expect(find.textContaining('House-special pizza'), findsNothing);
+
+      // Variant names & "Variants:" label are replaced by a single badge.
+      expect(find.text('2 Variants'), findsOneWidget);
+      expect(find.text('1 Variant'), findsOneWidget);
+      expect(find.text('Variants:'), findsNothing);
+      expect(find.text('Variant:'), findsNothing);
+      expect(find.text('Half'), findsNothing);
+      expect(find.text('Full'), findsNothing);
+      expect(find.text('Regular'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'table QR screen uses online storefront bottom navigation bar with Orders tab',
+    (tester) async {
+      await open(tester);
+
+      final barFinder = find.byType(OnlineStorefrontBottomBar);
+      expect(barFinder, findsOneWidget);
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Menu'), findsOneWidget);
+      expect(find.text('Orders'), findsOneWidget);
+      expect(find.text('Account'), findsOneWidget);
+
+      // Switch to Menu via bottom bar and add an item so cart badge updates.
+      await tap(tester, find.text('Menu'));
+      expect(find.text('Our menu'), findsNothing);
+      expect(find.text('Search pizzas, sides & drinks'), findsOneWidget);
+      await tap(tester, find.text('+ ADD').first);
+      expect(
+        find.descendant(of: barFinder, matching: find.text('1')),
+        findsOneWidget,
+      );
+
+      // Switch to Orders tab and confirm persistent bottom bar without header.
+      await tap(tester, find.text('Orders'));
+      expect(find.text('My orders'), findsNothing);
+      expect(find.text('No orders yet'), findsOneWidget);
+      expect(barFinder, findsOneWidget);
+
+      // Tap Explore menu button inside empty Orders state to return to Menu.
+      await tap(tester, find.text('Explore menu'));
+      expect(find.text('Search pizzas, sides & drinks'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

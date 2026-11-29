@@ -55,8 +55,13 @@ class RazorpayService {
 
     // Fetch business details for UPI fallback
     const business = await Business.findById(businessId);
-    const businessName = business?.name || 'Apna POS';
-    const businessUpi = business?.upiId || business?.settings?.upiId || 'apnapos@razorpay';
+    const businessName = business?.profile?.name || business?.name || 'Apna POS';
+    const businessUpi =
+      business?.orderSettings?.upiId ||
+      business?.orderSettings?.paymentSettings?.channels?.profile?.onlinePayment?.upiId ||
+      business?.upiId ||
+      business?.settings?.upiId ||
+      'apnapos@razorpay';
 
     const amountInPaise = Math.round(Number(amount) * 100);
     const orderNum = orderNumber || order?.orderNumber || `ORD-${Date.now()}`;

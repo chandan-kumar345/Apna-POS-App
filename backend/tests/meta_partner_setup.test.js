@@ -26,6 +26,7 @@ beforeEach(() => {
   delete process.env.WHATSAPP_APP_SECRET;
   delete process.env.META_PUBLIC_BASE_URL;
   delete process.env.RENDER_EXTERNAL_URL;
+  delete process.env.RENDER_EXTERNAL_HOSTNAME;
 });
 test('an unconfigured business has no fabricated channel or verified metrics', async () => {
   const result = await service.getChannels(tenant);
@@ -105,7 +106,7 @@ test('a phone outside the selected WABA cannot be linked', async () => {
   expect(Business.findByIdAndUpdate).not.toHaveBeenCalled();
 });
 test('missing server configuration blocks signup instead of connecting a shared demo account', async () => {
-  await expect(service.startEmbeddedSignup(tenant, { userId: tenant })).rejects.toThrow('not configured');
+  await expect(service.startEmbeddedSignup(tenant, { userId: tenant })).rejects.toThrow('Missing: META_APP_SECRET (or WHATSAPP_APP_SECRET) and META_PUBLIC_BASE_URL');
   expect(Signup.create).not.toHaveBeenCalled();
 
   const status = await service.getPartnerStatus(tenant);

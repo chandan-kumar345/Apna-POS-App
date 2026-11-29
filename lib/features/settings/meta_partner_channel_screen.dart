@@ -390,11 +390,6 @@ class _MetaPartnerChannelScreenState extends State<MetaPartnerChannelScreen>
                     if (_error != null) _message(_error!, error: true),
                     if (_notice != null) _message(_notice!),
                     if (isAndroidUi) ...[
-                      _buildAndroidCapabilityStrip(
-                        width: width,
-                        textScale: textScale,
-                      ),
-                      const SizedBox(height: 16),
                       if (_status != null)
                         _buildAndroidStatusBanner(
                           _status!,
@@ -560,136 +555,6 @@ class _MetaPartnerChannelScreenState extends State<MetaPartnerChannelScreen>
     );
   }
 
-  Widget _buildAndroidCapabilityStrip({
-    required double width,
-    required double textScale,
-  }) {
-    final items = [
-      (
-        icon: Icons.campaign_rounded,
-        label: 'Campaigns',
-        color: const Color(0xFF7C3AED),
-        bg: const Color(0xFFF3EEFF),
-        tab: 1,
-      ),
-      (
-        icon: Icons.mark_chat_read_rounded,
-        label: 'Bulk Messages',
-        color: const Color(0xFF16A34A),
-        bg: const Color(0xFFEBFBF1),
-        tab: 0,
-      ),
-      (
-        icon: Icons.smart_toy_rounded,
-        label: 'Automation',
-        color: const Color(0xFF6366F1),
-        bg: const Color(0xFFEEF2FF),
-        tab: 0,
-      ),
-      (
-        icon: Icons.bar_chart_rounded,
-        label: 'Reports',
-        color: const Color(0xFF0866FF),
-        bg: const Color(0xFFECF3FF),
-        tab: 0,
-      ),
-    ];
-
-    final compactWrap = width < 350 || textScale > 1.25;
-    if (compactWrap) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final item in items)
-            SizedBox(
-              width: math.max(120, (width - 42) / 2),
-              child: _capabilityTile(item),
-            ),
-        ],
-      );
-    }
-
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (int i = 0; i < items.length; i++) ...[
-            Expanded(child: _capabilityTile(items[i])),
-            if (i < items.length - 1) const SizedBox(width: 8),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _capabilityTile(
-    ({IconData icon, String label, Color color, Color bg, int tab}) item,
-  ) =>
-      Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: _busy
-              ? null
-              : () async {
-                  if (item.tab == 1 && _status != null) {
-                    setState(() {
-                      _tab = 1;
-                      _error = null;
-                    });
-                    try {
-                      await _loadTemplates();
-                    } catch (error) {
-                      if (mounted) setState(() => _error = error.toString());
-                    }
-                  }
-                },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE6EDF7)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x0A0F172A),
-                  blurRadius: 10,
-                  offset: Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: item.bg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(item.icon, color: item.color, size: 20),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  item.label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _ink,
-                    fontSize: 11.5,
-                    height: 1.2,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-
   Widget _buildAndroidStatusBanner(
     MetaPartnerStatus status,
     String label,
@@ -827,13 +692,14 @@ class _MetaPartnerChannelScreenState extends State<MetaPartnerChannelScreen>
         children: [
           for (int i = 0; i < labels.length; i++)
             Expanded(
+              flex: i == 2 ? 14 : 10,
               child: GestureDetector(
                 onTap: _busy ? null : () => _selectTab(i),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
                   padding: const EdgeInsets.symmetric(
                     vertical: 9,
-                    horizontal: 6,
+                    horizontal: 4,
                   ),
                   decoration: BoxDecoration(
                     color: _tab == i ? Colors.white : Colors.transparent,
@@ -848,15 +714,19 @@ class _MetaPartnerChannelScreenState extends State<MetaPartnerChannelScreen>
                           ]
                         : null,
                   ),
-                  child: Text(
-                    labels[i],
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _tab == i ? _ink : _muted,
-                      fontWeight: _tab == i ? FontWeight.w700 : FontWeight.w600,
-                      fontSize: 12.5,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      labels[i],
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: _tab == i ? _ink : _muted,
+                        fontWeight: _tab == i
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        fontSize: 12.5,
+                      ),
                     ),
                   ),
                 ),

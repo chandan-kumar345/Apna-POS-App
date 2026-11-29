@@ -196,12 +196,22 @@ class OnboardingController {
       const userId = req.user._id;
 
       const business = await this._getOrCreateBusiness(userId);
+      const existingOrderSettings =
+        business.orderSettings && typeof business.orderSettings.toObject === 'function'
+          ? business.orderSettings.toObject()
+          : business.orderSettings || {};
+      const deliveryServiceEnabled =
+        services?.delivery !== undefined
+          ? Boolean(services.delivery)
+          : existingOrderSettings.services?.delivery ?? false;
+      const existingDeliverySettings = existingOrderSettings.deliverySettings || {};
 
       business.orderSettings = {
+        ...existingOrderSettings,
         services: {
           dineIn: services?.dineIn ?? true,
           takeaway: services?.takeaway ?? false,
-          delivery: services?.delivery ?? false,
+          delivery: deliveryServiceEnabled,
         },
         tax: {
           type: tax.type,
@@ -216,6 +226,13 @@ class OnboardingController {
         },
         upiId: (upiId || '').trim(),
         tableCount: Math.max(0, Number(tableCount) || 0),
+        deliverySettings: {
+          ...existingDeliverySettings,
+          enabled:
+            services?.delivery !== undefined
+              ? deliveryServiceEnabled
+              : existingDeliverySettings.enabled,
+        },
       };
 
       await business.save();
