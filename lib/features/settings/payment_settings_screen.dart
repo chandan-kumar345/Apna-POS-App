@@ -6,6 +6,7 @@ import '../../core/database/database_service.dart';
 import '../../core/models/payment_settings_model.dart';
 import '../../core/models/restaurant_model.dart';
 import '../../core/utils/payment_settings_resolver.dart';
+import '../../core/widgets/pos_screen_top_header.dart';
 
 /// Multi-channel Payment Settings configuration screen for Profile Ordering
 /// (Online Ordering / Website) and Table Ordering (QR) (Dine-in Table QR).
@@ -565,93 +566,142 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final storeTitle = _db.restaurant?.name;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
     return Scaffold(
-      backgroundColor: const Color(0xFF061842),
-      body: Column(
-        children: [
-          _buildNavyHeader(),
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xFFEEF4FD),
-                    Color(0xFFF5F8FF),
-                    Color(0xFFF9FBFF),
-                  ],
-                ),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor: const Color(0xFF031024),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF031024),
+              Color(0xFF072146),
+              Color(0xFF0A2E5C),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              PosScreenTopHeader(
+                storeTitle: storeTitle,
+                onLogoTap: () => Navigator.maybePop(context),
+                onStoreTap: () => Navigator.maybePop(context),
               ),
-              child: Column(
-                children: [
-                  if (_isLoadingRemote)
-                    const LinearProgressIndicator(
-                      minHeight: 2,
-                      color: Color(0xFF4F46E5),
-                      backgroundColor: Colors.transparent,
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFF3F7FD),
+                      ],
                     ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (_errorMessage != null) ...[
-                            _buildErrorBanner(_errorMessage!),
-                            const SizedBox(height: 12),
-                          ],
-                          _buildScopeSectionCard(),
-                          const SizedBox(height: 12),
-                          _buildPaymentMethodsCard(),
-                          const SizedBox(height: 12),
-                          _buildAdditionalSettingsCard(),
-                        ],
-                      ),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(28),
                     ),
                   ),
-                  _buildSaveBottomBar(),
-                ],
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      _buildSheetSubHeader(),
+                      if (_isLoadingRemote)
+                        const LinearProgressIndicator(
+                          minHeight: 2,
+                          color: Color(0xFF2563EB),
+                          backgroundColor: Colors.transparent,
+                        ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            8,
+                            12,
+                            10 + bottomInset,
+                          ),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 600),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (_errorMessage != null) ...[
+                                    _buildErrorBanner(_errorMessage!),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  _buildScopeSectionCard(),
+                                  const SizedBox(height: 8),
+                                  _buildPaymentMethodsCard(),
+                                  const SizedBox(height: 8),
+                                  _buildAdditionalSettingsCard(),
+                                  const SizedBox(height: 10),
+                                  _buildSaveButton(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildNavyHeader() {
+  Widget _buildSheetSubHeader() {
     return Container(
+      width: double.infinity,
       decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF05163B),
-            Color(0xFF08245C),
-            Color(0xFF0B397A),
-          ],
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFE6EEF8), width: 1),
         ),
       ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 12, 14),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              IconButton(
-                onPressed: () => Navigator.maybePop(context),
-                tooltip: 'Back',
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: Colors.white,
-                  size: 24,
+              Tooltip(
+                message: 'Back',
+                child: Material(
+                  color: const Color(0xFFF8FAFC),
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: () => Navigator.maybePop(context),
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: Color(0xFF0F172A),
+                        size: 18,
+                      ),
+                    ),
+                  ),
                 ),
               ),
+              const SizedBox(width: 10),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -660,20 +710,21 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                     Text(
                       'Payment Settings',
                       style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF0F172A),
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: -0.3,
                         height: 1.15,
                       ),
                     ),
-                    SizedBox(height: 3),
+                    SizedBox(height: 1),
                     Text(
                       'Configure payment methods for your ordering profiles.',
                       style: TextStyle(
-                        color: Color(0xFFCBD5E1),
-                        fontSize: 11.5,
+                        color: Color(0xFF64748B),
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w500,
+                        height: 1.2,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -681,8 +732,26 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              const PaymentSettingsHeaderGraphic(size: Size(102, 68)),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF041434), Color(0xFF0A326E)],
+                  ),
+                  borderRadius: BorderRadius.circular(11),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF05163B).withValues(alpha: 0.16),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const PaymentSettingsHeaderGraphic(size: Size(60, 40)),
+              ),
             ],
           ),
         ),
@@ -692,7 +761,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
 
   Widget _buildErrorBanner(String message) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: const Color(0xFFFEF2F2),
         borderRadius: BorderRadius.circular(12),
@@ -700,14 +769,17 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 18, color: Color(0xFFDC2626)),
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 16,
+            color: Color(0xFFDC2626),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               style: const TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFFB91C1C),
               ),
@@ -720,16 +792,16 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
 
   Widget _buildSectionContainer({required Widget child}) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFDCE6F7), width: 1.0),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -748,15 +820,15 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          width: 34,
-          height: 34,
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
             color: iconBg,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, size: 19, color: iconColor),
+          child: Icon(icon, size: 16, color: iconColor),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -765,10 +837,11 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 15,
+                  fontSize: 13.8,
                   fontWeight: FontWeight.w800,
                   color: Color(0xFF0F172A),
                   letterSpacing: -0.2,
+                  height: 1.15,
                 ),
               ),
               if (subtitle != null && subtitle.isNotEmpty) ...[
@@ -776,9 +849,10 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    fontSize: 11.2,
+                    fontSize: 10.3,
                     fontWeight: FontWeight.w500,
                     color: Color(0xFF64748B),
+                    height: 1.2,
                   ),
                 ),
               ],
@@ -801,33 +875,43 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
             title: 'Apply Settings For',
             subtitle: 'Choose where these payment methods will be available.',
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _buildScopeOptionTile(
-                  scopeKey: 'profile',
-                  icon: Icons.shopping_cart_outlined,
-                  iconBg: const Color(0xFFF3EEFF),
-                  iconColor: const Color(0xFF7C3AED),
-                  title: 'Profile Ordering',
-                  subtitle: '(Online Ordering / Website)',
-                  isSelected: _activeScope == 'profile',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _buildScopeOptionTile(
-                  scopeKey: 'table_qr',
-                  icon: Icons.qr_code_scanner_rounded,
-                  iconBg: const Color(0xFFE0F2FE),
-                  iconColor: const Color(0xFF0284C7),
-                  title: 'Table Ordering (QR)',
-                  subtitle: '(Dine-in Table QR)',
-                  isSelected: _activeScope == 'table_qr',
-                ),
-              ),
-            ],
+          const SizedBox(height: 7),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final profileTile = _buildScopeOptionTile(
+                scopeKey: 'profile',
+                icon: Icons.shopping_cart_outlined,
+                iconBg: const Color(0xFFF3EEFF),
+                iconColor: const Color(0xFF7C3AED),
+                title: 'Profile Ordering',
+                subtitle: '(Online Ordering / Website)',
+                isSelected: _activeScope == 'profile',
+              );
+              final qrTile = _buildScopeOptionTile(
+                scopeKey: 'table_qr',
+                icon: Icons.qr_code_scanner_rounded,
+                iconBg: const Color(0xFFE0F2FE),
+                iconColor: const Color(0xFF0284C7),
+                title: 'Table Ordering (QR)',
+                subtitle: '(Dine-in Table QR)',
+                isSelected: _activeScope == 'table_qr',
+              );
+
+              if (constraints.maxWidth >= 300) {
+                return Row(
+                  children: [
+                    Expanded(child: profileTile),
+                    const SizedBox(width: 8),
+                    Expanded(child: qrTile),
+                  ],
+                );
+              }
+              return Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [profileTile, qrTile],
+              );
+            },
           ),
         ],
       ),
@@ -845,29 +929,29 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
   }) {
     return InkWell(
       onTap: () => _switchScope(scopeKey),
-      borderRadius: BorderRadius.circular(13),
+      borderRadius: BorderRadius.circular(11),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6.5),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFFAF7FF) : Colors.white,
-          borderRadius: BorderRadius.circular(13),
+          color: isSelected ? const Color(0xFFF5F3FF) : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(11),
           border: Border.all(
             color:
-                isSelected ? const Color(0xFF8B5CF6) : const Color(0xFFE2E8F0),
+                isSelected ? const Color(0xFF7C3AED) : const Color(0xFFE2E8F0),
             width: isSelected ? 1.4 : 1.0,
           ),
         ),
         child: Row(
           children: [
             Container(
-              width: 26,
-              height: 26,
+              width: 24,
+              height: 24,
               decoration: BoxDecoration(
                 color: iconBg,
                 borderRadius: BorderRadius.circular(7),
               ),
-              child: Icon(icon, size: 15, color: iconColor),
+              child: Icon(icon, size: 14, color: iconColor),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -881,9 +965,10 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       color: Color(0xFF0F172A),
-                      letterSpacing: -0.25,
+                      letterSpacing: -0.2,
+                      height: 1.15,
                     ),
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
@@ -892,20 +977,21 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                       fontSize: 9.2,
                       color: Color(0xFF64748B),
                       fontWeight: FontWeight.w500,
-                      letterSpacing: -0.15,
+                      letterSpacing: -0.1,
+                      height: 1.2,
                     ),
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 3),
+            const SizedBox(width: 4),
             Icon(
               isSelected
                   ? Icons.check_circle_rounded
                   : Icons.radio_button_unchecked_rounded,
-              size: 16,
+              size: 15,
               color: isSelected
                   ? const Color(0xFF6D28D9)
                   : const Color(0xFF94A3B8),
@@ -930,99 +1016,82 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
             title: 'Payment Methods',
             subtitle: 'Enable and configure the payment options for customers.',
           ),
-          const SizedBox(height: 12),
-          _buildMethodSubCard(
-            child: _buildMethodToggleHeader(
-              icon: Icons.storefront_rounded,
-              iconBg: const Color(0xFFE2FBE9),
-              iconColor: const Color(0xFF16A34A),
-              title: 'Pay at Store',
-              subtitle:
-                  'Customer will pay at the outlet (e.g., Cash, Card, UPI).',
-              value: cfg.payAtStoreEnabled,
-              onChanged: (v) =>
-                  _toggleTopMethod(methodKey: 'pay_at_store', nextValue: v),
-            ),
+          const SizedBox(height: 8),
+          _buildMethodToggleHeader(
+            icon: Icons.storefront_rounded,
+            iconBg: const Color(0xFFE2FBE9),
+            iconColor: const Color(0xFF16A34A),
+            title: 'Pay at Store',
+            subtitle:
+                'Customer will pay at the outlet (e.g., Cash, Card, UPI).',
+            value: cfg.payAtStoreEnabled,
+            onChanged: (v) =>
+                _toggleTopMethod(methodKey: 'pay_at_store', nextValue: v),
           ),
-          const SizedBox(height: 10),
-          _buildMethodSubCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildMethodToggleHeader(
-                  icon: Icons.phone_android_rounded,
-                  iconBg: const Color(0xFFF1EAFF),
-                  iconColor: const Color(0xFF7C3AED),
-                  title: 'Online Payment',
-                  subtitle:
-                      'Allow customers to pay online (UPI, Cards, Net Banking, Wallets).',
-                  value: cfg.onlinePaymentEnabled,
-                  onChanged: (v) => _toggleTopMethod(
-                    methodKey: 'online_payment',
-                    nextValue: v,
-                  ),
-                  trailingExtra: InkWell(
-                    onTap: () =>
-                        setState(() => _onlineExpanded = !_onlineExpanded),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Icon(
-                        _onlineExpanded
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        color: const Color(0xFF475569),
-                        size: 22,
-                      ),
-                    ),
-                  ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 7),
+            child: Divider(color: Color(0xFFE7EEF8), height: 1, thickness: 1),
+          ),
+          _buildMethodToggleHeader(
+            icon: Icons.phone_android_rounded,
+            iconBg: const Color(0xFFF1EAFF),
+            iconColor: const Color(0xFF7C3AED),
+            title: 'Online Payment',
+            subtitle:
+                'Allow customers to pay online (UPI, Cards, Net Banking, Wallets).',
+            value: cfg.onlinePaymentEnabled,
+            onChanged: (v) => _toggleTopMethod(
+              methodKey: 'online_payment',
+              nextValue: v,
+            ),
+            trailingExtra: InkWell(
+              onTap: () => setState(() => _onlineExpanded = !_onlineExpanded),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 2),
+                child: Icon(
+                  _onlineExpanded
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  color: const Color(0xFF475569),
+                  size: 20,
                 ),
-                if (_onlineExpanded) ...[
-                  const SizedBox(height: 10),
-                  const Divider(color: Color(0xFFEBF0F7), height: 1),
-                  const SizedBox(height: 10),
-                  _buildOnlinePaymentDetails(cfg),
-                ],
-              ],
+              ),
             ),
           ),
-          const SizedBox(height: 10),
-          _buildMethodSubCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildMethodToggleHeader(
-                  icon: Icons.local_shipping_outlined,
-                  iconBg: const Color(0xFFFFF3DE),
-                  iconColor: const Color(0xFFD97706),
-                  title: 'Cash on Delivery (COD)',
-                  subtitle:
-                      'Allow customers to pay when the order is delivered.',
-                  value: cfg.codEnabled,
-                  onChanged: (v) =>
-                      _toggleTopMethod(methodKey: 'cod', nextValue: v),
-                ),
-                if (cfg.codEnabled) ...[
-                  const SizedBox(height: 10),
-                  const Divider(color: Color(0xFFEBF0F7), height: 1),
-                  const SizedBox(height: 10),
-                  _buildCodConfigRow(cfg),
-                ],
-              ],
-            ),
+          if (_onlineExpanded) ...[
+            const SizedBox(height: 6),
+            _buildMethodInsetBox(child: _buildOnlinePaymentDetails(cfg)),
+          ],
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 7),
+            child: Divider(color: Color(0xFFE7EEF8), height: 1, thickness: 1),
           ),
+          _buildMethodToggleHeader(
+            icon: Icons.local_shipping_outlined,
+            iconBg: const Color(0xFFFFF3DE),
+            iconColor: const Color(0xFFD97706),
+            title: 'Cash on Delivery (COD)',
+            subtitle: 'Allow customers to pay when the order is delivered.',
+            value: cfg.codEnabled,
+            onChanged: (v) => _toggleTopMethod(methodKey: 'cod', nextValue: v),
+          ),
+          if (cfg.codEnabled) ...[
+            const SizedBox(height: 6),
+            _buildMethodInsetBox(child: _buildCodConfigRow(cfg)),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildMethodSubCard({required Widget child}) {
+  Widget _buildMethodInsetBox({required Widget child}) {
     return Container(
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFBFD),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE5ECF6)),
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: const Color(0xFFE6EEF8)),
       ),
       child: child,
     );
@@ -1042,15 +1111,15 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          width: 34,
-          height: 34,
+          width: 30,
+          height: 30,
           decoration: BoxDecoration(
             color: iconBg,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(9),
           ),
-          child: Icon(icon, size: 19, color: iconColor),
+          child: Icon(icon, size: 17, color: iconColor),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1059,26 +1128,28 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 14,
+                  fontSize: 13.2,
                   fontWeight: FontWeight.w800,
                   color: Color(0xFF0F172A),
+                  height: 1.15,
                 ),
               ),
               const SizedBox(height: 1),
               Text(
                 subtitle,
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: 10.3,
                   color: Color(0xFF64748B),
                   fontWeight: FontWeight.w500,
+                  height: 1.2,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 4),
         Transform.scale(
-          scale: 0.85,
+          scale: 0.78,
           child: Switch(
             value: value,
             onChanged: onChanged,
@@ -1112,21 +1183,21 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
               const Text(
                 'UPI / Payment Gateway',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF1E293B),
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               InkWell(
                 onTap: _openGatewayPickerSheet,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(9),
                 child: Container(
-                  height: 38,
+                  height: 34,
                   padding: const EdgeInsets.symmetric(horizontal: 7),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(9),
                     border: Border.all(color: const Color(0xFFDCE4F2)),
                   ),
                   child: Row(
@@ -1141,7 +1212,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                         child: Text(
                           gatewayText,
                           style: const TextStyle(
-                            fontSize: 10.6,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             color: Color(0xFF0F172A),
                             letterSpacing: -0.2,
@@ -1171,7 +1242,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                     child: Text(
                       'Accepted Payment Methods',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         color: Color(0xFF1E293B),
                       ),
@@ -1185,16 +1256,16 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                         'Customers see only these checked online options during checkout.',
                     child: Icon(
                       Icons.info_outline_rounded,
-                      size: 14,
+                      size: 13,
                       color: const Color(0xFF64748B).withValues(alpha: 0.9),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 5),
               Wrap(
                 spacing: 8,
-                runSpacing: 6,
+                runSpacing: 4,
                 children: [
                   _buildCheckPill(
                     label: 'UPI',
@@ -1237,10 +1308,10 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(flex: 11, child: gatewayColumn),
+                Expanded(flex: 10, child: gatewayColumn),
                 Container(
                   width: 1,
-                  height: 62,
+                  height: 52,
                   margin: const EdgeInsets.symmetric(horizontal: 7),
                   color: const Color(0xFFE5ECF6),
                 ),
@@ -1253,7 +1324,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               gatewayColumn,
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               acceptedColumn,
             ],
           );
@@ -1276,8 +1347,8 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 15,
-              height: 15,
+              width: 14,
+              height: 14,
               decoration: BoxDecoration(
                 color: checked ? const Color(0xFF6D28D9) : Colors.white,
                 borderRadius: BorderRadius.circular(4),
@@ -1289,14 +1360,14 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                 ),
               ),
               child: checked
-                  ? const Icon(Icons.check_rounded, size: 11, color: Colors.white)
+                  ? const Icon(Icons.check_rounded, size: 10, color: Colors.white)
                   : null,
             ),
             const SizedBox(width: 4),
             Text(
               label,
               style: const TextStyle(
-                fontSize: 10.5,
+                fontSize: 10.2,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF1E293B),
               ),
@@ -1308,127 +1379,141 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
   }
 
   Widget _buildCodConfigRow(ChannelPaymentConfig cfg) {
-    return Row(
+    final codLimitSection = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Text(
-                    'COD Limit',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF1E293B),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message:
-                        'Maximum order amount allowed for Cash on Delivery. Set 0 for unlimited.',
-                    child: Icon(
-                      Icons.info_outline_rounded,
-                      size: 13.5,
-                      color: const Color(0xFF64748B).withValues(alpha: 0.9),
-                    ),
-                  ),
-                ],
+        Row(
+          children: [
+            const Text(
+              'COD Limit',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1E293B),
               ),
-              const SizedBox(height: 6),
-              _buildCurrencyInputBox(
-                controller: _codLimitCtrl,
-                enabled: cfg.codEnabled,
-                onChanged: (_) => _commitCurrentControllers(),
+            ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message:
+                  'Maximum order amount allowed for Cash on Delivery. Set 0 for unlimited.',
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 13,
+                color: const Color(0xFF64748B).withValues(alpha: 0.9),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: InkWell(
-                      onTap: () {
-                        _commitCurrentControllers();
-                        setState(() {
-                          _updateCurrentChannel(
-                            cfg.copyWith(applyCodCharges: !cfg.applyCodCharges),
-                          );
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(5),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 15,
-                            height: 15,
-                            decoration: BoxDecoration(
-                              color: cfg.applyCodCharges
-                                  ? const Color(0xFF6D28D9)
-                                  : Colors.white,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: cfg.applyCodCharges
-                                    ? const Color(0xFF6D28D9)
-                                    : const Color(0xFF94A3B8),
-                                width: 1.2,
-                              ),
-                            ),
-                            child: cfg.applyCodCharges
-                                ? const Icon(
-                                    Icons.check_rounded,
-                                    size: 11,
-                                    color: Colors.white,
-                                  )
-                                : null,
-                          ),
-                          const SizedBox(width: 5),
-                          const Flexible(
-                            child: Text(
-                              'Apply COD Charges',
-                              style: TextStyle(
-                                fontSize: 10.8,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF1E293B),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                  Tooltip(
-                    message:
-                        'Optional handling fee added when customer chooses Cash on Delivery.',
-                    child: Icon(
-                      Icons.info_outline_rounded,
-                      size: 13.5,
-                      color: const Color(0xFF64748B).withValues(alpha: 0.9),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              _buildCurrencyInputBox(
-                controller: _codChargeCtrl,
-                enabled: cfg.codEnabled && cfg.applyCodCharges,
-                onChanged: (_) => _commitCurrentControllers(),
-              ),
-            ],
-          ),
+        const SizedBox(height: 4),
+        _buildCurrencyInputBox(
+          controller: _codLimitCtrl,
+          enabled: cfg.codEnabled,
+          onChanged: (_) => _commitCurrentControllers(),
         ),
       ],
+    );
+
+    final codChargesSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(
+              child: InkWell(
+                onTap: () {
+                  _commitCurrentControllers();
+                  setState(() {
+                    _updateCurrentChannel(
+                      cfg.copyWith(applyCodCharges: !cfg.applyCodCharges),
+                    );
+                  });
+                },
+                borderRadius: BorderRadius.circular(5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: cfg.applyCodCharges
+                            ? const Color(0xFF6D28D9)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: cfg.applyCodCharges
+                              ? const Color(0xFF6D28D9)
+                              : const Color(0xFF94A3B8),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: cfg.applyCodCharges
+                          ? const Icon(
+                              Icons.check_rounded,
+                              size: 10,
+                              color: Colors.white,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 4),
+                    const Flexible(
+                      child: Text(
+                        'Apply COD Charges',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1E293B),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 3),
+            Tooltip(
+              message:
+                  'Optional handling fee added when customer chooses Cash on Delivery.',
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 13,
+                color: const Color(0xFF64748B).withValues(alpha: 0.9),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        _buildCurrencyInputBox(
+          controller: _codChargeCtrl,
+          enabled: cfg.codEnabled && cfg.applyCodCharges,
+          onChanged: (_) => _commitCurrentControllers(),
+        ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 280) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: codLimitSection),
+              const SizedBox(width: 8),
+              Expanded(child: codChargesSection),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            codLimitSection,
+            const SizedBox(height: 8),
+            codChargesSection,
+          ],
+        );
+      },
     );
   }
 
@@ -1440,27 +1525,27 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
     final currency = _db.restaurant?.currencySymbol ?? '₹';
 
     return Container(
-      height: 38,
+      height: 34,
       decoration: BoxDecoration(
         color: enabled ? Colors.white : const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(9),
         border: Border.all(color: const Color(0xFFDCE4F2)),
       ),
       child: Row(
         children: [
           Container(
-            width: 34,
+            width: 30,
             height: double.infinity,
             decoration: const BoxDecoration(
               color: Color(0xFFF1F5FA),
-              borderRadius: BorderRadius.horizontal(left: Radius.circular(9)),
+              borderRadius: BorderRadius.horizontal(left: Radius.circular(8)),
               border: Border(right: BorderSide(color: Color(0xFFDCE4F2))),
             ),
             alignment: Alignment.center,
             child: Text(
               currency,
               style: const TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w700,
                 color: Color(0xFF475569),
               ),
@@ -1477,7 +1562,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
               ],
               onChanged: onChanged,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w700,
                 color: enabled
                     ? const Color(0xFF0F172A)
@@ -1487,7 +1572,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                 isDense: true,
                 border: InputBorder.none,
                 contentPadding:
-                    EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               ),
             ),
           ),
@@ -1503,6 +1588,51 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
         ? cfg.resolvedDefaultMethod
         : enabledKeys.first;
 
+    final defaultMethodPicker = Container(
+      height: 34,
+      constraints: const BoxConstraints(minWidth: 128, maxWidth: 148),
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFDCE4F2)),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: currentDefault,
+          isDense: true,
+          isExpanded: true,
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 16,
+            color: Color(0xFF334155),
+          ),
+          style: const TextStyle(
+            fontSize: 11.2,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF0F172A),
+          ),
+          items: enabledKeys.map((key) {
+            return DropdownMenuItem<String>(
+              value: key,
+              child: Text(
+                PaymentSettingsResolver.methodLabel(key),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }).toList(),
+          onChanged: (next) {
+            if (next == null) return;
+            _commitCurrentControllers();
+            setState(() {
+              _updateCurrentChannel(cfg.copyWith(defaultMethod: next));
+            });
+          },
+        ),
+      ),
+    );
+
     return _buildSectionContainer(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1513,183 +1643,187 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
             iconColor: const Color(0xFF2563EB),
             title: 'Additional Settings',
           ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFBFD),
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0xFFE5ECF6)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE2FBE9),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: const Icon(
-                    Icons.check_circle_outline_rounded,
-                    size: 18,
-                    color: Color(0xFF16A34A),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Default Payment Method',
-                        style: TextStyle(
-                          fontSize: 12.8,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
-                        ),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const defaultLabel = Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color(0xFFE2FBE9),
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
                       ),
-                      Text(
-                        'Select the preferred payment method at checkout.',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: Color(0xFF64748B),
-                        ),
+                      child: Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 16,
+                        color: Color(0xFF16A34A),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  height: 36,
-                  constraints: const BoxConstraints(maxWidth: 146),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFDCE4F2)),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: currentDefault,
-                      isDense: true,
-                      isExpanded: true,
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 18,
-                        color: Color(0xFF334155),
-                      ),
-                      style: const TextStyle(
-                        fontSize: 11.8,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F172A),
-                      ),
-                      items: enabledKeys.map((key) {
-                        return DropdownMenuItem<String>(
-                          value: key,
-                          child: Text(
-                            PaymentSettingsResolver.methodLabel(key),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Default Payment Method',
+                          style: TextStyle(
+                            fontSize: 12.2,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F172A),
+                            height: 1.15,
                           ),
-                        );
-                      }).toList(),
-                      onChanged: (next) {
-                        if (next == null) return;
-                        _commitCurrentControllers();
-                        setState(() {
-                          _updateCurrentChannel(
-                            cfg.copyWith(defaultMethod: next),
-                          );
-                        });
-                      },
+                        ),
+                        Text(
+                          'Select the preferred payment method at checkout.',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Color(0xFF64748B),
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFBFD),
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0xFFE5ECF6)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1EAFF),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: const Icon(
-                    Icons.assignment_outlined,
-                    size: 18,
-                    color: Color(0xFF7C3AED),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Show Payment Options',
-                        style: TextStyle(
-                          fontSize: 12.8,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                      Text(
-                        'Choose how to display payment options to customers.',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                ],
+              );
+
+              if (constraints.maxWidth >= 290) {
+                return Row(
                   children: [
-                    _buildRadioChoice(
-                      label: 'Show All Enabled',
-                      selected: cfg.showOptionsMode == 'all_enabled',
-                      onTap: () {
-                        _commitCurrentControllers();
-                        setState(() {
-                          _updateCurrentChannel(
-                            cfg.copyWith(showOptionsMode: 'all_enabled'),
-                          );
-                        });
-                      },
+                    const Expanded(child: defaultLabel),
+                    const SizedBox(width: 8),
+                    defaultMethodPicker,
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  defaultLabel,
+                  const SizedBox(height: 6),
+                  defaultMethodPicker,
+                ],
+              );
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 7),
+            child: Divider(color: Color(0xFFE7EEF8), height: 1, thickness: 1),
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const showLabel = Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color(0xFFF1EAFF),
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                      ),
+                      child: Icon(
+                        Icons.assignment_outlined,
+                        size: 16,
+                        color: Color(0xFF7C3AED),
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    _buildRadioChoice(
-                      label: 'Show Selected Only',
-                      selected: cfg.showOptionsMode == 'selected_only',
-                      onTap: () {
-                        _commitCurrentControllers();
-                        setState(() {
-                          _updateCurrentChannel(
-                            cfg.copyWith(showOptionsMode: 'selected_only'),
-                          );
-                        });
-                      },
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Show Payment Options',
+                          style: TextStyle(
+                            fontSize: 12.2,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F172A),
+                            height: 1.15,
+                          ),
+                        ),
+                        Text(
+                          'Choose how to display payment options to customers.',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Color(0xFF64748B),
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+
+              final radioChoices = <Widget>[
+                _buildRadioChoice(
+                  label: 'Show All Enabled',
+                  selected: cfg.showOptionsMode == 'all_enabled',
+                  onTap: () {
+                    _commitCurrentControllers();
+                    setState(() {
+                      _updateCurrentChannel(
+                        cfg.copyWith(showOptionsMode: 'all_enabled'),
+                      );
+                    });
+                  },
+                ),
+                _buildRadioChoice(
+                  label: 'Show Selected Only',
+                  selected: cfg.showOptionsMode == 'selected_only',
+                  onTap: () {
+                    _commitCurrentControllers();
+                    setState(() {
+                      _updateCurrentChannel(
+                        cfg.copyWith(showOptionsMode: 'selected_only'),
+                      );
+                    });
+                  },
+                ),
+              ];
+
+              if (constraints.maxWidth >= 310) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Expanded(child: showLabel),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        radioChoices[0],
+                        const SizedBox(height: 4),
+                        radioChoices[1],
+                      ],
                     ),
                   ],
-                ),
-              ],
-            ),
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  showLabel,
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    children: radioChoices,
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -1708,8 +1842,8 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 16,
-            height: 16,
+            width: 15,
+            height: 15,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: Colors.white,
@@ -1717,14 +1851,14 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                 color: selected
                     ? const Color(0xFF6D28D9)
                     : const Color(0xFF94A3B8),
-                width: selected ? 1.6 : 1.3,
+                width: selected ? 1.6 : 1.2,
               ),
             ),
             child: selected
                 ? Center(
                     child: Container(
-                      width: 8,
-                      height: 8,
+                      width: 7.5,
+                      height: 7.5,
                       decoration: const BoxDecoration(
                         shape: BoxShape.circle,
                         color: Color(0xFF6D28D9),
@@ -1733,11 +1867,11 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                   )
                 : null,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Text(
             label,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 10.8,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
               color: const Color(0xFF0F172A),
             ),
@@ -1747,69 +1881,57 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
     );
   }
 
-  Widget _buildSaveBottomBar() {
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        14,
-        10,
-        14,
-        12 + MediaQuery.paddingOf(context).bottom,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.96),
-        border: const Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-      ),
-      child: InkWell(
-        onTap: _isSaving ? null : _handleSave,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          height: 50,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            gradient: const LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [
-                Color(0xFF051842),
-                Color(0xFF072969),
-                Color(0xFF051842),
-              ],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF051842).withValues(alpha: 0.28),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
+  Widget _buildSaveButton() {
+    return InkWell(
+      onTap: _isSaving ? null : _handleSave,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: 46,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: const LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Color(0xFF031024),
+              Color(0xFF072146),
+              Color(0xFF0A2E5C),
             ],
           ),
-          child: Center(
-            child: _isSaving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.check_rounded, color: Colors.white, size: 20),
-                      SizedBox(width: 8),
-                      Text(
-                        'Save Payment Settings',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.1,
-                        ),
-                      ),
-                    ],
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF051842).withValues(alpha: 0.24),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Center(
+          child: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: Colors.white,
                   ),
-          ),
+                )
+              : const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.check_rounded, color: Colors.white, size: 18),
+                    SizedBox(width: 7),
+                    Text(
+                      'Save Payment Settings',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:apna_pos/core/utils/delivery_calculator.dart';
 import 'package:apna_pos/features/settings/business_settings_hub_screen.dart';
 import 'package:apna_pos/features/settings/delivery_settings_screen.dart';
 import 'package:apna_pos/features/storefront/models/customer_storefront_flow_models.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -195,8 +196,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Delivery Settings'), findsOneWidget);
+      expect(
+        find.text('Configure delivery options, charges and coverage for online orders.'),
+        findsOneWidget,
+      );
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('Enable Delivery'), findsOneWidget);
+      expect(find.text('Delivery Charges Type'), findsOneWidget);
+      expect(find.text('Delivery Charges'), findsOneWidget);
       expect(find.text('Standard Delivery'), findsOneWidget);
       expect(find.text('Free Delivery on All Orders'), findsOneWidget);
       expect(find.text('Base Fee'), findsOneWidget);
@@ -206,6 +213,7 @@ void main() {
       expect(find.text('Order Time'), findsOneWidget);
       expect(find.text('Delivery Availability'), findsOneWidget);
       expect(find.text('Save Settings'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       // Edit base fee & switch to Custom Days & Time
       await tester.enterText(
@@ -225,6 +233,7 @@ void main() {
 
       expect(find.text('Select Delivery Days'), findsOneWidget);
       expect(find.byKey(const ValueKey('delivery_day_Mon')), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       // Save settings
       await tester.ensureVisible(
@@ -237,6 +246,48 @@ void main() {
       expect(saved.deliveryBaseCharge, 45.0);
       expect(saved.deliveryChargePerKm, 12.0);
       expect(saved.deliveryAvailabilityMode, 'custom');
+    });
+
+    testWidgets('renders cleanly across narrow 360px and wide 1024px viewports without overflow or mouse tracker errors', (tester) async {
+      for (final size in const [Size(360, 800), Size(1024, 900)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey(size),
+            home: const DeliverySettingsScreen(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Delivery Settings'), findsOneWidget);
+        expect(find.text('Delivery Charges Type'), findsOneWidget);
+        expect(find.text('Free delivery on orders ≥ ₹499'), findsOneWidget);
+
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        await gesture.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('delivery_base_charge_input'))),
+        );
+        await tester.pump();
+        await gesture.moveTo(
+          tester.getCenter(find.byKey(const ValueKey('delivery_max_distance_slider'))),
+        );
+        await tester.pump();
+        await gesture.removePointer();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('delivery_free_min_input')),
+          '699',
+        );
+        await tester.pump();
+        expect(find.text('Free delivery on orders ≥ ₹699'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     });
 
     testWidgets('switching to Free Delivery on All Orders saves free_all mode', (tester) async {

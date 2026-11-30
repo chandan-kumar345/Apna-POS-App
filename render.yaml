@@ -14,6 +14,10 @@ services:
         value: production
       - key: PORT
         value: 5000
+      - key: META_APP_ID
+        value: "3643190475832679"
+      - key: META_EMBEDDED_SIGNUP_CONFIG_ID
+        value: "1659729462561672"
       - key: META_APP_SECRET
         sync: false
       - key: WHATSAPP_APP_SECRET

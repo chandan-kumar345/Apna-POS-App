@@ -5,6 +5,7 @@ const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 const env = require('./config/env');
 const routes = require('./routes');
+const { renderLegalPage } = require('./utils/legalPages');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -126,7 +127,26 @@ app.get(['/admin', '/admin/*', '/dashboard', '/dashboard/*'], (req, res) => {
   res.sendFile(path.join(adminPublicPath, 'index.html'));
 });
 
-// 7. Mount Versioned APIs under /api/v1 and /api
+// 7. Public legal pages for Meta App Review & merchant onboarding
+app.get(
+  [
+    '/privacy-policy',
+    '/privacy-policy.html',
+    '/terms-of-service',
+    '/terms-of-service.html',
+    '/data-deletion',
+    '/data-deletion.html',
+  ],
+  (req, res, next) => {
+    const slug = req.path.replace(/^\/+/, '').replace(/\.html$/, '');
+    const html = renderLegalPage(slug);
+    if (!html) return next();
+    res.set('Cache-Control', 'public, max-age=300');
+    return res.type('html').send(html);
+  }
+);
+
+// 8. Mount Versioned APIs under /api/v1 and /api
 app.use('/api/v1', routes);
 app.use('/api', routes);
 
