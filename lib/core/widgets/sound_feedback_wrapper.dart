@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import '../services/sound_service.dart';
+import 'field_tap_focus_wrapper.dart';
 
 /// App-wide widget wrapper that plays click sound strictly on genuine button taps,
 /// and guarantees 100% SILENCE during scrolling, dragging, swiping, text editing,
@@ -75,37 +76,49 @@ class _SoundFeedbackWrapperState extends State<SoundFeedbackWrapper> {
             view.viewId,
           );
 
-          bool isInteractiveButton = false;
           bool isTextField = false;
-
           for (final entry in hitTestResult.path) {
             final target = entry.target;
-            // 1. Text input / editable fields should not trigger button click sounds
-            if (target is RenderEditable) {
+            // Check full path first so inner TextSelectionGestureDetector or outer
+            // unfocus GestureDetectors never classify a TextField tap as a button.
+            if (target is RenderEditable ||
+                (target is RenderTapRegion &&
+                    target.groupId == EditableText) ||
+                (target is RenderSemanticsAnnotations &&
+                    target.properties.textField == true) ||
+                (target is RenderMetaData &&
+                    target.metaData == FieldTapFocusWrapper.hitTestMarker)) {
               isTextField = true;
               break;
             }
+          }
 
-            // 2. Standard buttons & InkWell semantics
-            if (target is RenderSemanticsAnnotations) {
-              final semantics = target.properties;
-              // Ignore disabled buttons
-              if (semantics.enabled == false) {
-                continue;
-              }
-              if (semantics.button == true ||
-                  semantics.onTap != null ||
-                  semantics.onLongPress != null) {
-                isInteractiveButton = true;
-                break;
-              }
-            }
+          bool isInteractiveButton = false;
+          if (!isTextField) {
+            for (final entry in hitTestResult.path) {
+              final target = entry.target;
 
-            // 3. Raw gesture handlers with tap or long press
-            if (target is RenderSemanticsGestureHandler) {
-              if (target.onTap != null || target.onLongPress != null) {
-                isInteractiveButton = true;
-                break;
+              // Standard buttons & InkWell semantics
+              if (target is RenderSemanticsAnnotations) {
+                final semantics = target.properties;
+                // Ignore disabled buttons
+                if (semantics.enabled == false) {
+                  continue;
+                }
+                if (semantics.button == true ||
+                    semantics.onTap != null ||
+                    semantics.onLongPress != null) {
+                  isInteractiveButton = true;
+                  break;
+                }
+              }
+
+              // Raw gesture handlers with tap or long press
+              if (target is RenderSemanticsGestureHandler) {
+                if (target.onTap != null || target.onLongPress != null) {
+                  isInteractiveButton = true;
+                  break;
+                }
               }
             }
           }

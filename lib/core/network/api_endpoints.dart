@@ -576,7 +576,7 @@ class ApiEndpoints {
           builder: (modalCtx, setModalState) {
             return AnimatedPadding(
               padding: EdgeInsets.only(
-                bottom: MediaQuery.of(modalCtx).viewInsets.bottom,
+                bottom: MediaQuery.viewInsetsOf(modalCtx).bottom,
               ),
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOutCubic,

@@ -104,6 +104,7 @@ class OrderService {
           existingOrder.couponDiscount = Number(rawData.couponDiscount) || 0;
           if (rawData.discountAmount != null) existingOrder.discountAmount = Number(rawData.discountAmount);
         }
+        this._applySettlementLoyaltyAndCustomerFields(existingOrder, rawData);
         const pm = (rawData.paymentMethod || rawData.paymentMode || existingOrder.paymentMethod || 'Cash').toString();
         existingOrder.status = 'completed';
         existingOrder.paymentStatus = 'paid';
@@ -488,6 +489,10 @@ class OrderService {
       roundOff: Number(rawData.roundOff) || 0,
       couponCode: (rawData.couponCode || rawData.coupon || '').toString().trim().toUpperCase(),
       couponDiscount: Number(rawData.couponDiscount) || 0,
+      loyaltyDiscountAmount: Number(rawData.loyaltyDiscountAmount) || 0,
+      loyaltyPointsRedeemed: Number(rawData.loyaltyPointsRedeemed) || 0,
+      loyaltyStageId: (rawData.loyaltyStageId || '').toString().trim(),
+      loyaltyRedeemed: Boolean(rawData.loyaltyRedeemed || Number(rawData.loyaltyDiscountAmount) > 0 || Number(rawData.loyaltyPointsRedeemed) > 0),
       totalAmount,
       paymentMethod,
       paymentStatus,
@@ -990,6 +995,10 @@ class OrderService {
     }
 
     await order.save();
+
+    if (status === 'completed' && order.customerPhone) {
+      loyaltyService.awardPointsForCompletedOrder(businessId, order).catch(err => console.warn('[OrderService.updateOrderStatus] awardPointsForCompletedOrder error:', err.message));
+    }
 
     try {
       if (status === 'completed') {
@@ -1715,6 +1724,22 @@ class OrderService {
     };
   }
 
+  _applySettlementLoyaltyAndCustomerFields(order, source = {}) {
+    if (!order || !source) return;
+    const phone = (source.customerPhone || '').toString().trim();
+    const name = (source.customerName || '').toString().trim();
+    if (phone) order.customerPhone = phone;
+    if (name) order.customerName = name;
+    if (source.loyaltyDiscountAmount != null || source.loyaltyPointsRedeemed != null) {
+      const lDisc = Number(source.loyaltyDiscountAmount) || 0;
+      const lPts = Number(source.loyaltyPointsRedeemed) || 0;
+      if (lDisc > 0) order.loyaltyDiscountAmount = lDisc;
+      if (lPts > 0) order.loyaltyPointsRedeemed = lPts;
+      if (source.loyaltyStageId) order.loyaltyStageId = String(source.loyaltyStageId).trim();
+      order.loyaltyRedeemed = lDisc > 0 || lPts > 0;
+    }
+  }
+
   async settleOrder(businessId, orderId, paymentData = {}) {
     const bId = mongoose.Types.ObjectId.isValid(businessId) ? new mongoose.Types.ObjectId(businessId) : businessId;
     let order = null;
@@ -1819,6 +1844,16 @@ class OrderService {
     if (paymentData.totalAmount !== undefined) {
       order.totalAmount = Number(paymentData.totalAmount);
     }
+    if (paymentData.couponCode != null) {
+      order.couponCode = String(paymentData.couponCode).trim().toUpperCase();
+    }
+    if (paymentData.couponDiscount != null) {
+      order.couponDiscount = Number(paymentData.couponDiscount) || 0;
+    }
+    if (paymentData.discountAmount != null) {
+      order.discountAmount = Number(paymentData.discountAmount) || 0;
+    }
+    this._applySettlementLoyaltyAndCustomerFields(order, paymentData);
     await order.save();
 
     // 1. Create or Upsert Sale record (ensures exactly 1 sale record per settled order!)
@@ -1961,6 +1996,9 @@ class OrderService {
         },
         { upsert: true }
       );
+
+      // Settle cashback redemption / earn award & send appropriate Utility WhatsApp template
+      loyaltyService.awardPointsForCompletedOrder(bId, order).catch(err => console.warn('[OrderService.settleOrder] awardPointsForCompletedOrder error:', err.message));
     }
 
     // 5. Create final paid receipt PrintLog

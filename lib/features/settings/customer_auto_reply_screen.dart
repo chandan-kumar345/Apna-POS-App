@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/database/database_service.dart';
 import '../../core/services/whatsapp_chat_service.dart';
+import '../../core/widgets/neumorphic_top_header.dart';
 
 /// Clean Modern Theme for Customer Text Auto-Reply Screen matching AI settings design
 class _AutoReplyTheme {
-  static const Color headerNavyStart = Color(0xFF031024); // Deep Midnight Navy
-  static const Color headerNavyMid = Color(0xFF072146);   // Rich Royal Navy
-  static const Color headerNavyEnd = Color(0xFF0A2E5C);   // Deep Indigo Blue
+  static const Color headerNavyStart = Color(0xFF031024); // Deep Midnight Navy (CTA accent)
   static const Color pageBackground = Color(0xFFF1F5F9);
   static const Color cardBg = Colors.white;
   static const Color cardBorder = Color(0xFFE2E8F0);
@@ -274,48 +273,26 @@ class _CustomerAutoReplyScreenState extends State<CustomerAutoReplyScreen> {
     final restaurantName = _db.restaurant?.name ?? 'Pizza 47';
 
     return Scaffold(
-      backgroundColor: _AutoReplyTheme.pageBackground,
+      backgroundColor: NeumorphicHeaderColors.pageBackground,
       resizeToAvoidBottomInset: false,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
+          statusBarColor: NeumorphicHeaderColors.pageBackground,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
         ),
-        child: Stack(
-          children: [
-            // 1. Continuous Top Midnight Navy Gradient Header
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 180,
-              child: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      _AutoReplyTheme.headerNavyStart,
-                      _AutoReplyTheme.headerNavyMid,
-                      _AutoReplyTheme.headerNavyEnd,
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _buildTopAppBar(),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: const BoxDecoration(
+                    color: _AutoReplyTheme.pageBackground,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                   ),
-                ),
-              ),
-            ),
-
-            // 2. Foreground: App Bar and Curved Content Sheet
-            Column(
-              children: [
-                _buildTopAppBar(),
-                Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    decoration: const BoxDecoration(
-                      color: _AutoReplyTheme.pageBackground,
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                    ),
                     child: ClipRRect(
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                       child: _isLoadingInitial
@@ -401,68 +378,49 @@ class _CustomerAutoReplyScreenState extends State<CustomerAutoReplyScreen> {
                 ),
               ],
             ),
-          ],
+          ),
         ),
-      ),
-    );
+      );
   }
 
-  // 1. Top Header App Bar
+  // 1. Top Header App Bar (Option 5B curved porcelain capsule)
   Widget _buildTopAppBar() {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Row(
-          children: [
-            InkWell(
-              onTap: () => Navigator.pop(context),
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 20),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Text(
-                    'Customer Text Auto-Reply',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Multi-step replies according to customer messages',
-                    style: TextStyle(fontSize: 11, color: Color(0xFFCBD5E1)),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                color: _enabled ? _AutoReplyTheme.greenLight : const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                _enabled ? 'Active' : 'Disabled',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: _enabled ? _AutoReplyTheme.greenBrand : const Color(0xFF64748B),
-                ),
-              ),
-            ),
-          ],
+    return NeumorphicTopHeaderCapsule(
+      onLogoTap: () => Navigator.pop(context),
+      leadingLogo: const Center(
+        child: Icon(
+          Icons.arrow_back_rounded,
+          color: NeumorphicHeaderColors.navyText,
+          size: 19,
         ),
       ),
+      brandBadge: const NeumorphicHeaderTitlePill(
+        title: 'Customer Text Auto-Reply',
+        subtitle: 'Multi-step replies according to customer messages',
+      ),
+      trailingActions: [
+        Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _enabled ? _AutoReplyTheme.greenLight : const Color(0xFFF1F5F9),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: Colors.white,
+              width: 1.0,
+            ),
+          ),
+          child: Text(
+            _enabled ? 'Active' : 'Disabled',
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: _enabled ? _AutoReplyTheme.greenBrand : const Color(0xFF64748B),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -793,7 +751,7 @@ class _CustomerAutoReplyScreenState extends State<CustomerAutoReplyScreen> {
   }
 
   Widget _buildChatBubble(String text, {required bool isUser}) {
-    final screenW = MediaQuery.of(context).size.width;
+    final screenW = MediaQuery.sizeOf(context).width;
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(

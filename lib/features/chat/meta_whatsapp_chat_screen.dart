@@ -10,7 +10,9 @@ import '../../core/network/api_endpoints.dart';
 import '../../core/services/upload_service.dart';
 import '../../core/services/whatsapp_chat_service.dart';
 import '../../core/services/sound_service.dart';
+import '../../core/widgets/field_tap_focus_wrapper.dart';
 import '../../core/widgets/glass_company_name_badge.dart';
+import '../../core/widgets/neumorphic_top_header.dart';
 import 'widgets/whatsapp_template_picker_dialog.dart';
 import '../../core/services/order_alert_permission_service.dart';
 
@@ -213,7 +215,7 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
         // If an initial phone was passed, open or create it
         if (widget.initialPhone != null && widget.initialPhone!.isNotEmpty) {
           _handleInitialPhone(widget.initialPhone!, widget.initialCustomerName);
-        } else if (chats.isNotEmpty && _selectedChat == null && MediaQuery.of(context).size.width >= 680) {
+        } else if (chats.isNotEmpty && _selectedChat == null && MediaQuery.sizeOf(context).width >= 680) {
           // Auto-select first chat on tablet/desktop
           _selectChat(chats.first);
         }
@@ -725,7 +727,7 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
       barrierColor: Colors.black.withValues(alpha: 0.45),
       builder: (sheetCtx) => StatefulBuilder(
         builder: (context, setSheetState) {
-          final bottomInset = MediaQuery.of(sheetCtx).viewInsets.bottom;
+          final bottomInset = MediaQuery.viewInsetsOf(sheetCtx).bottom;
           return Align(
             alignment: Alignment.bottomCenter,
             child: AnimatedPadding(
@@ -1906,25 +1908,15 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
       },
       child: Scaffold(
         resizeToAvoidBottomInset: false,
-        backgroundColor: const Color(0xFF031024), // Deep Midnight Navy (matching POS screen)
+        backgroundColor: NeumorphicHeaderColors.pageBackground,
         body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                Color(0xFF031024), // Deep Midnight Navy
-                Color(0xFF072146), // Rich Royal Navy
-                Color(0xFF0A2E5C), // Deep Indigo Blue
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
+          color: NeumorphicHeaderColors.pageBackground,
           child: SafeArea(
             top: true,
             bottom: false,
             child: Column(
               children: [
-                // 1. TOP HEADER BAR (Identical to POS Screen)
+                // 1. TOP HEADER BAR (Option 5B curved neumorphic capsule)
                 _buildPosStyleTopHeader(),
 
                 // 2. ACTIVE SCREEN WORKSPACE (Curved Top Container wrapping the screen like POS)
@@ -1932,15 +1924,8 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
                   child: Container(
                     width: double.infinity,
                     decoration: const BoxDecoration(
-                      color: Color(0xFFEDF3FA), // Signature Apna POS workspace background
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x33000000),
-                          blurRadius: 16,
-                          offset: Offset(0, -4),
-                        ),
-                      ],
+                      color: NeumorphicHeaderColors.pageBackground,
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                     ),
                     child: ClipRRect(
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
@@ -1967,99 +1952,34 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
   Widget _buildPosStyleTopHeader() {
     final companyTitle = _db.restaurant?.name ?? _db.currentUser?.companyName ?? 'Apna POS';
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      color: Colors.transparent,
-      child: Row(
-        children: [
-          // Circular Back / Home Button
-          InkWell(
-            onTap: () {
-              MetaWhatsAppChatScreen.activeChatId = null;
-              if (_selectedChat != null) {
-                setState(() => _selectedChat = null);
-              } else {
-                Navigator.of(context).pop();
-              }
-            },
-            borderRadius: BorderRadius.circular(24),
-            child: Container(
-              width: 38,
-              height: 38,
-              padding: const EdgeInsets.all(2),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2)),
-                ],
-              ),
-              child: const ClipOval(
-                child: Center(
-                  child: Icon(Icons.arrow_back_rounded, color: Color(0xFF0F172A), size: 19),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-
-          // COMPANY NAME BADGE
-          Expanded(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: GlassCompanyNameBadge(
-                    name: companyTitle,
-                    hasDropdown: false,
-                    isNeumorphic: false,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          // Glass circular action button: Refresh Chats
-          _buildGlassHeaderButton(
-            icon: Icons.refresh_rounded,
-            tooltip: 'Refresh Chats',
-            onTap: _loadConnectionAndChats,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGlassHeaderButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.28),
-                width: 1.1,
-              ),
-            ),
-            child: Icon(icon, color: Colors.white, size: 18),
-          ),
+    return NeumorphicTopHeaderCapsule(
+      onLogoTap: () {
+        MetaWhatsAppChatScreen.activeChatId = null;
+        if (_selectedChat != null) {
+          setState(() => _selectedChat = null);
+        } else {
+          Navigator.of(context).pop();
+        }
+      },
+      leadingLogo: const Center(
+        child: Icon(
+          Icons.arrow_back_rounded,
+          color: NeumorphicHeaderColors.navyText,
+          size: 19,
         ),
       ),
+      brandBadge: GlassCompanyNameBadge(
+        name: companyTitle,
+        hasDropdown: false,
+        isNeumorphic: true,
+      ),
+      trailingActions: [
+        NeumorphicHeaderCircleButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Refresh Chats',
+          onTap: _loadConnectionAndChats,
+        ),
+      ],
     );
   }
 
@@ -2320,21 +2240,25 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
 
   /// Android Gesture Navigation Bar pill
   Widget _buildAndroidNavigationBar() {
-    final hasKeyboard = MediaQuery.of(context).viewInsets.bottom > 0;
-    if (hasKeyboard) return const SizedBox.shrink();
+    return Builder(
+      builder: (barContext) {
+        final hasKeyboard = MediaQuery.viewInsetsOf(barContext).bottom > 0;
+        if (hasKeyboard) return const SizedBox.shrink();
 
-    return Container(
-      color: const Color(0xFFEFEAE2),
-      height: 14,
-      alignment: Alignment.center,
-      child: Container(
-        width: 76,
-        height: 3.5,
-        decoration: BoxDecoration(
-          color: const Color(0xFF94A3B8),
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
+        return Container(
+          color: const Color(0xFFEFEAE2),
+          height: 14,
+          alignment: Alignment.center,
+          child: Container(
+            width: 76,
+            height: 3.5,
+            decoration: BoxDecoration(
+              color: const Color(0xFF94A3B8),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -2497,73 +2421,75 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
         // 2. Search Bar: Clean WhatsApp Web search input on Desktop, iridescent Meta AI on Mobile
         Padding(
           padding: EdgeInsets.symmetric(horizontal: _isWebOrDesktop ? 12 : 16, vertical: _isWebOrDesktop ? 6 : 4),
-          child: Container(
-            height: _isWebOrDesktop ? 38 : 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: _isWebOrDesktop ? const Color(0xFFF0F2F5) : Colors.white,
-              borderRadius: BorderRadius.circular(_isWebOrDesktop ? 8 : 24),
-              boxShadow: _isWebOrDesktop
-                  ? null
-                  : const [
-                      BoxShadow(
-                        color: Color(0x0C000000),
-                        blurRadius: 12,
-                        offset: Offset(0, 3),
-                      ),
-                      BoxShadow(
-                        color: Color(0x80FFFFFF),
-                        blurRadius: 4,
-                        offset: Offset(0, -1),
-                      ),
-                    ],
-              border: Border.all(
-                color: _isWebOrDesktop ? const Color(0xFFE9EDEF) : const Color(0xFFE2E8F0).withValues(alpha: 0.7),
-                width: 1,
+          child: FieldTapFocusWrapper(
+            child: Container(
+              height: _isWebOrDesktop ? 38 : 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: _isWebOrDesktop ? const Color(0xFFF0F2F5) : Colors.white,
+                borderRadius: BorderRadius.circular(_isWebOrDesktop ? 8 : 24),
+                boxShadow: _isWebOrDesktop
+                    ? null
+                    : const [
+                        BoxShadow(
+                          color: Color(0x0C000000),
+                          blurRadius: 12,
+                          offset: Offset(0, 3),
+                        ),
+                        BoxShadow(
+                          color: Color(0x80FFFFFF),
+                          blurRadius: 4,
+                          offset: Offset(0, -1),
+                        ),
+                      ],
+                border: Border.all(
+                  color: _isWebOrDesktop ? const Color(0xFFE9EDEF) : const Color(0xFFE2E8F0).withValues(alpha: 0.7),
+                  width: 1,
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                if (_isWebOrDesktop)
-                  const Icon(Icons.search_rounded, size: 18, color: Color(0xFF54656F))
-                else
-                  _buildMetaAiRing(),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    style: TextStyle(fontSize: 13, color: _isWebOrDesktop ? const Color(0xFF111B21) : const Color(0xFF0F172A)),
-                    onChanged: (val) {
-                      setState(() => _searchQuery = val);
-                      _searchDebounce?.cancel();
-                      _searchDebounce = Timer(const Duration(milliseconds: 300), () {
-                        _chatService.getChats(search: val).then((chats) {
-                          if (mounted) setState(() => _chats = chats);
+              child: Row(
+                children: [
+                  if (_isWebOrDesktop)
+                    const Icon(Icons.search_rounded, size: 18, color: Color(0xFF54656F))
+                  else
+                    _buildMetaAiRing(),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      style: TextStyle(fontSize: 13, color: _isWebOrDesktop ? const Color(0xFF111B21) : const Color(0xFF0F172A)),
+                      onChanged: (val) {
+                        setState(() => _searchQuery = val);
+                        _searchDebounce?.cancel();
+                        _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+                          _chatService.getChats(search: val).then((chats) {
+                            if (mounted) setState(() => _chats = chats);
+                          });
                         });
-                      });
-                    },
-                    decoration: InputDecoration(
-                      hintText: _isWebOrDesktop ? 'Search or start new chat' : 'Ask Meta AI or Search',
-                      hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.normal),
-                      isDense: true,
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 15, color: Color(0xFF64748B)),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                                _loadConnectionAndChats();
-                              },
-                            )
-                          : null,
+                      },
+                      decoration: InputDecoration(
+                        hintText: _isWebOrDesktop ? 'Search or start new chat' : 'Ask Meta AI or Search',
+                        hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.normal),
+                        isDense: true,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear_rounded, size: 15, color: Color(0xFF64748B)),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                  _loadConnectionAndChats();
+                                },
+                              )
+                            : null,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -2610,8 +2536,12 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
         ),
 
         // 5. WhatsApp Bottom Navigation Bar (Chats, Updates, Communities, Calls) - Hidden on Web/Windows or when keyboard is open
-        if (!isEmbedded && !_isWebOrDesktop && MediaQuery.of(context).viewInsets.bottom == 0)
-          _buildWhatsAppBottomNavBar(unreadTotal),
+        if (!isEmbedded && !_isWebOrDesktop)
+          Builder(
+            builder: (navContext) => MediaQuery.viewInsetsOf(navContext).bottom == 0
+                ? _buildWhatsAppBottomNavBar(unreadTotal)
+                : const SizedBox.shrink(),
+          ),
       ],
     );
   }
@@ -2900,8 +2830,8 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
 
   /// WhatsApp 4-Tab Bottom Navigation Bar (Elevated curved container matching reference UI)
   Widget _buildWhatsAppBottomNavBar(int unreadCount) {
-    final bottomNavPad = MediaQuery.of(context).padding.bottom > 6.0
-        ? MediaQuery.of(context).padding.bottom
+    final bottomNavPad = MediaQuery.paddingOf(context).bottom > 6.0
+        ? MediaQuery.paddingOf(context).bottom
         : 6.0;
     return Container(
       margin: EdgeInsets.fromLTRB(12, 0, 12, bottomNavPad),
@@ -3040,14 +2970,18 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
       return _buildEmptyChatList();
     }
 
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return ListView.builder(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.only(top: 4, bottom: bottomInset > 0 ? (bottomInset + 16) : 80),
-      itemCount: filtered.length,
-      itemBuilder: (context, index) {
-        final chat = filtered[index];
-        return _buildChatCard(chat);
+    return Builder(
+      builder: (listContext) {
+        final bottomInset = MediaQuery.viewInsetsOf(listContext).bottom;
+        return ListView.builder(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.only(top: 4, bottom: bottomInset > 0 ? (bottomInset + 16) : 80),
+          itemCount: filtered.length,
+          itemBuilder: (context, index) {
+            final chat = filtered[index];
+            return _buildChatCard(chat);
+          },
+        );
       },
     );
   }
@@ -4039,26 +3973,31 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
 
   Widget _buildChatConversationView({bool isMobile = false}) {
     if (_selectedChat == null) return const SizedBox();
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-
-    if (bottomInset > 0 && _previousBottomInset == 0) {
-      // Keyboard just opened! Animate smoothly to bottom once without disrupting manual scrolling
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollController.hasClients) {
-          _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent + 20,
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    }
-    _previousBottomInset = bottomInset;
 
     return Container(
       color: const Color(0xFFEFEAE2), // Authentic WhatsApp Wallpaper background color
       child: Column(
         children: [
+          // Scope keyboard-open scroll sync so viewInsets animation frames do not
+          // rebuild the message list or background wallpaper painter.
+          Builder(
+            builder: (insetContext) {
+              final bottomInset = MediaQuery.viewInsetsOf(insetContext).bottom;
+              if (bottomInset > 0 && _previousBottomInset == 0) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (_scrollController.hasClients) {
+                    _scrollController.animateTo(
+                      _scrollController.position.maxScrollExtent + 20,
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                    );
+                  }
+                });
+              }
+              _previousBottomInset = bottomInset;
+              return const SizedBox.shrink();
+            },
+          ),
           // 1. WhatsApp Conversation Header (Adapts to WhatsApp Web when !isMobile)
           _buildConversationHeader(isMobile: isMobile),
 
@@ -4138,8 +4077,14 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
           _buildConversationInputBar(isMobile: isMobile),
 
           // 4. Keyboard Spacer: Smoothly moves input bar up with keyboard while keeping the white screen stationary
-          if (bottomInset > 0)
-            SizedBox(height: bottomInset),
+          Builder(
+            builder: (spacerContext) {
+              final bottomInset = MediaQuery.viewInsetsOf(spacerContext).bottom;
+              return bottomInset > 0
+                  ? SizedBox(height: bottomInset)
+                  : const SizedBox.shrink();
+            },
+          ),
         ],
       ),
     );
@@ -4682,27 +4627,30 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
 
             // White Rounded Input Pill
             Expanded(
-              child: Container(
-                height: 42,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFE9EDEF), width: 1),
-                ),
-                alignment: Alignment.center,
-                child: TextField(
-                  controller: _messageController,
-                  focusNode: _messageFocusNode,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _sendMessage(),
-                  style: const TextStyle(fontSize: 14.5, color: Color(0xFF111B21), fontWeight: FontWeight.normal),
-                  decoration: const InputDecoration(
-                    hintText: 'Type a message',
-                    hintStyle: TextStyle(fontSize: 14, color: Color(0xFF667781), fontWeight: FontWeight.normal),
-                    isDense: true,
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
+              child: FieldTapFocusWrapper(
+                focusNode: _messageFocusNode,
+                child: Container(
+                  height: 42,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE9EDEF), width: 1),
+                  ),
+                  alignment: Alignment.center,
+                  child: TextField(
+                    controller: _messageController,
+                    focusNode: _messageFocusNode,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _sendMessage(),
+                    style: const TextStyle(fontSize: 14.5, color: Color(0xFF111B21), fontWeight: FontWeight.normal),
+                    decoration: const InputDecoration(
+                      hintText: 'Type a message',
+                      hintStyle: TextStyle(fontSize: 14, color: Color(0xFF667781), fontWeight: FontWeight.normal),
+                      isDense: true,
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(vertical: 8),
+                    ),
                   ),
                 ),
               ),
@@ -4735,17 +4683,7 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
       );
     }
 
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final safeBottom = bottomInset > 0
-        ? 6.0
-        : (MediaQuery.of(context).padding.bottom > 8.0
-            ? MediaQuery.of(context).padding.bottom
-            : 8.0);
-
-    return Container(
-      color: const Color(0xFFEFEAE2), // Authentic WhatsApp Wallpaper background color
-      padding: EdgeInsets.fromLTRB(10, 6, 10, safeBottom),
-      child: Row(
+    final composerRow = Row(
       children: [
         // Plus (+) Attachment Button
         GestureDetector(
@@ -4782,76 +4720,79 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
 
         // Elongated White Pill Input Container with Smiley and Paperclip inside
         Expanded(
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x0C000000),
-                  blurRadius: 10,
-                  offset: Offset(0, 3),
+          child: FieldTapFocusWrapper(
+            focusNode: _messageFocusNode,
+            child: Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x0C000000),
+                    blurRadius: 10,
+                    offset: Offset(0, 3),
+                  ),
+                  BoxShadow(
+                    color: Color(0x80FFFFFF),
+                    blurRadius: 4,
+                    offset: Offset(0, -1),
+                  ),
+                ],
+                border: Border.all(
+                  color: const Color(0xFFCBD5E1),
+                  width: 1,
                 ),
-                BoxShadow(
-                  color: Color(0x80FFFFFF),
-                  blurRadius: 4,
-                  offset: Offset(0, -1),
-                ),
-              ],
-              border: Border.all(
-                color: const Color(0xFFCBD5E1),
-                width: 1,
               ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _messageController,
-                    focusNode: _messageFocusNode,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _sendMessage(),
-                    style: const TextStyle(fontSize: 14.5, color: Color(0xFF0F172A), fontWeight: FontWeight.w500),
-                    decoration: const InputDecoration(
-                      hintText: 'Type a message...',
-                      hintStyle: TextStyle(fontSize: 14, color: Color(0xFF94A3B8), fontWeight: FontWeight.normal),
-                      isDense: true,
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () {},
-                  child: const Icon(Icons.sentiment_satisfied_rounded, size: 20, color: Color(0xFF64748B)),
-                ),
-                const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: _showAttachmentSheet,
-                  child: const Icon(Icons.attach_file_rounded, size: 20, color: Color(0xFF64748B)),
-                ),
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: 'Send Approved Template',
-                  child: GestureDetector(
-                    onTap: _openTemplatePicker,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: _is24HourWindowClosed ? const Color(0xFFFEF3C7) : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Icon(
-                        Icons.dashboard_customize_rounded,
-                        size: 19,
-                        color: _is24HourWindowClosed ? const Color(0xFFD97706) : const Color(0xFF059669),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _messageController,
+                      focusNode: _messageFocusNode,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendMessage(),
+                      style: const TextStyle(fontSize: 14.5, color: Color(0xFF0F172A), fontWeight: FontWeight.w500),
+                      decoration: const InputDecoration(
+                        hintText: 'Type a message...',
+                        hintStyle: TextStyle(fontSize: 14, color: Color(0xFF94A3B8), fontWeight: FontWeight.normal),
+                        isDense: true,
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(vertical: 8),
                       ),
                     ),
                   ),
-                ),
-              ],
+                  GestureDetector(
+                    onTap: () {},
+                    child: const Icon(Icons.sentiment_satisfied_rounded, size: 20, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: _showAttachmentSheet,
+                    child: const Icon(Icons.attach_file_rounded, size: 20, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Send Approved Template',
+                    child: GestureDetector(
+                      onTap: _openTemplatePicker,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: _is24HourWindowClosed ? const Color(0xFFFEF3C7) : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Icon(
+                          Icons.dashboard_customize_rounded,
+                          size: 19,
+                          color: _is24HourWindowClosed ? const Color(0xFFD97706) : const Color(0xFF059669),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -4890,9 +4831,25 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
           ),
         ),
       ],
-    ),
-  );
-}
+    );
+
+    return Builder(
+      builder: (composerContext) {
+        final bottomInset = MediaQuery.viewInsetsOf(composerContext).bottom;
+        final safeBottom = bottomInset > 0
+            ? 6.0
+            : (MediaQuery.paddingOf(composerContext).bottom > 8.0
+                ? MediaQuery.paddingOf(composerContext).bottom
+                : 8.0);
+
+        return Container(
+          color: const Color(0xFFEFEAE2), // Authentic WhatsApp Wallpaper background color
+          padding: EdgeInsets.fromLTRB(10, 6, 10, safeBottom),
+          child: composerRow,
+        );
+      },
+    );
+  }
 
   void _showAttachmentSheet() {
     if (_selectedChat == null) return;
@@ -5523,7 +5480,7 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
   /// Authentic WhatsApp message bubble with speech tails, compact time, and blue double ticks
   Widget _buildMessageBubble(WhatsAppMessageModel msg) {
     final isOutgoing = msg.isOutgoing;
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final hasMedia = msg.messageType == 'image' || msg.mediaUrl.isNotEmpty;
     final isSingleShortLine = !hasMedia && !msg.text.contains('\n') && msg.text.length <= 26;
     final hasError = msg.status.toUpperCase() == 'FAILED' || (msg.error != null && msg.error!.isNotEmpty);

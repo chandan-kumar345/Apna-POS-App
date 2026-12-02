@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:apna_pos/features/settings/business_settings_hub_screen.dart';
+import 'package:apna_pos/features/wallet/wallet_screen.dart';
 import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/core/models/restaurant_model.dart';
 import 'package:apna_pos/core/models/user_model.dart';
@@ -229,12 +230,12 @@ void main() {
 
     expect(find.text('Payment Settings'), findsOneWidget);
     expect(find.text('Apply Settings For'), findsOneWidget);
-    expect(find.text('Save Payment Settings'), findsOneWidget);
+    expect(find.text('Save Settings'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Save Payment Settings'), findsNothing);
+    expect(find.text('Save Settings'), findsNothing);
   });
 
   testWidgets('Tapping Security PIN card opens PIN modal and closes cleanly', (tester) async {
@@ -406,7 +407,7 @@ void main() {
     expect(find.text('Live 2-Way Customer Inbox'), findsNothing);
   });
 
-  testWidgets('Tapping Wallet card opens Wallet settings modal and saves', (tester) async {
+  testWidgets('Tapping Wallet card opens WalletScreen directly and saves rules from inside WalletScreen', (tester) async {
     tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -420,12 +421,15 @@ void main() {
     await tester.tap(walletCard);
     await tester.pumpAndSettle();
 
-    // Opens WalletScreen directly
-    expect(find.text('Payments Khazana'), findsOneWidget);
+    // Opens WalletScreen directly (not the removed intermediate Customer & Outlet Wallet popup)
+    expect(find.byType(WalletScreen), findsOneWidget);
+    expect(find.text('AVAILABLE NOW'), findsOneWidget);
+    expect(find.text('Customer & Outlet Wallet'), findsNothing);
 
-    // Tap wallet settings / rules button in top bar to configure Customer & Outlet Wallet
+    // Scroll to Wallet Rules & Cashback Settings tile inside WalletScreen and tap it
     final settingsBtn = find.byIcon(Icons.tune_rounded);
     expect(settingsBtn, findsOneWidget);
+    await tester.ensureVisible(settingsBtn);
     await tester.tap(settingsBtn);
     await tester.pumpAndSettle();
 
@@ -444,5 +448,63 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Customer & Outlet Wallet'), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('Setting boxes have equal sizes, Likes badge is removed, and background matches app porcelain theme', (tester) async {
+    for (final viewportSize in const [Size(360, 740), Size(1200, 1000)]) {
+      tester.view.physicalSize = viewportSize;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pumpAndSettle();
+
+      // 1. Likes pill is completely removed from hero header
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+      expect(find.textContaining('Likes'), findsNothing);
+
+      // 2. Inner Scaffold background matches app porcelain color (0xFFEDF3FA)
+      final innerScaffoldFinder = find.descendant(
+        of: find.byType(BusinessSettingsHubScreen),
+        matching: find.byType(Scaffold),
+      );
+      expect(innerScaffoldFinder, findsOneWidget);
+      final innerScaffold = tester.widget<Scaffold>(innerScaffoldFinder);
+      expect(innerScaffold.backgroundColor, const Color(0xFFEDF3FA));
+
+      // 3. Every setting tile shares identical rendered width and height
+      final cardFinder = find.byWidgetPredicate(
+        (widget) =>
+            widget is SizedBox &&
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith('setting_card_'),
+      );
+      final cardElements = cardFinder.evaluate().toList();
+      expect(cardElements.length, greaterThanOrEqualTo(15));
+
+      final Size referenceSize = tester.getSize(find.byWidget(cardElements.first.widget));
+      expect(referenceSize.width, greaterThan(0));
+      expect(referenceSize.height, greaterThan(0));
+
+      for (final element in cardElements) {
+        final Size tileSize = tester.getSize(find.byWidget(element.widget));
+        expect(
+          tileSize.width,
+          closeTo(referenceSize.width, 0.01),
+          reason: 'Width mismatch for ${element.widget.key} at $viewportSize',
+        );
+        expect(
+          tileSize.height,
+          closeTo(referenceSize.height, 0.01),
+          reason: 'Height mismatch for ${element.widget.key} at $viewportSize',
+        );
+      }
+
+      // Spot-check single-line vs multi-line cards specifically
+      final tableQrSize = tester.getSize(find.byKey(const ValueKey<String>('setting_card_Table QR Ordering')));
+      final orderSettingSize = tester.getSize(find.byKey(const ValueKey<String>('setting_card_Order Setting')));
+      expect(tableQrSize, orderSettingSize);
+    }
   });
 }

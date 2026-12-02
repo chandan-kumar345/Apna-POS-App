@@ -4,59 +4,74 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../../core/database/database_service.dart';
 import '../../../core/models/coupon_model.dart';
-import '../../../core/navigation/storefront_route.dart';
 import '../../../core/services/coupon_service.dart';
 import '../../storefront/models/storefront_model.dart';
 import '../../storefront/screens/customer_storefront_screen.dart';
-import '../dialogs/promotional_banner_dialog.dart';
-import 'coupon_form_screen.dart';
+import '../domain/banner_templates.dart';
+import '../domain/coupon_engine.dart';
+import '../widgets/offer_graphics.dart';
 import 'coupon_redemption_report_screen.dart';
+import 'create_banner_wizard_screen.dart';
+import 'create_coupon_wizard_screen.dart';
 
 class CouponManagementScreen extends StatefulWidget {
-  const CouponManagementScreen({super.key});
+  final int initialTab;
+
+  const CouponManagementScreen({super.key, this.initialTab = 0});
 
   @override
   State<CouponManagementScreen> createState() => _CouponManagementScreenState();
 }
 
 class _CouponManagementScreenState extends State<CouponManagementScreen> {
+  static const Color _primaryBlue = OfferUiTokens.primaryBlue;
+  static const Color _inkDark = OfferUiTokens.inkDark;
+  static const Color _inkMuted = OfferUiTokens.inkMuted;
+  static const Color _cardBorder = OfferUiTokens.pillBorder;
+
+  static final DateFormat _shortDate = DateFormat('dd MMM');
+
   final _couponService = CouponService();
   final _db = DatabaseService();
-  final _searchController = TextEditingController();
-  final _bannerSearchController = TextEditingController();
+  final _couponSearchCtrl = TextEditingController();
+  final _bannerSearchCtrl = TextEditingController();
 
-  int _selectedMainTab = 0; // 0: Coupons & Codes, 1: Promotional Banners
+  late int _selectedMainTab; // 0: Coupons & Offers, 1: Profile Banners
   bool _isLoading = true;
   List<CouponModel> _coupons = [];
-  String _selectedStatusFilter = 'all'; // 'all', 'active', 'inactive', 'expired'
-  String _searchQuery = '';
 
-  String _bannerFilter = 'all'; // 'all', 'active', 'draft', 'linked'
+  // Coupons filters & sorting
+  String _couponStatusFilter = 'all'; // 'all' | 'active' | 'scheduled' | 'expired' | 'paused'
+  String _offerTypeFilter = 'all';
+  String _channelFilter = 'all'; // 'all' | 'online' | 'table_qr' | 'pos'
+  String _sortBy = 'newest'; // 'newest' | 'most_used' | 'highest_value'
+  String _couponSearch = '';
+
+  // Banner filters
+  String _bannerStatusFilter = 'all'; // 'all' | 'active' | 'scheduled' | 'expired' | 'draft'
   String _bannerSearch = '';
 
   @override
   void initState() {
     super.initState();
-    // Instant 0ms cached load from memory
+    _selectedMainTab = widget.initialTab.clamp(0, 1);
     _coupons = List.from(_couponService.cachedCoupons);
     _isLoading = _coupons.isEmpty;
-    _loadCoupons();
+    _loadData();
   }
 
   @override
   void dispose() {
-    _searchController.dispose();
-    _bannerSearchController.dispose();
+    _couponSearchCtrl.dispose();
+    _bannerSearchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadCoupons() async {
-    // Only show full loading spinner if we don't have any cached coupons
+  Future<void> _loadData() async {
     if (_coupons.isEmpty) {
       setState(() => _isLoading = true);
     }
     try {
-      // Sync promotional banners & storefront settings from Cloud Firestore across devices
       _db.syncBannersFromCloud().then((_) {
         if (mounted) setState(() {});
       }).catchError((_) {});
@@ -64,12 +79,7 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
         if (mounted) setState(() {});
       }).catchError((_) {});
 
-      final res = await _couponService.getCoupons(
-        search: _searchQuery,
-        status: _selectedStatusFilter != 'all' && _selectedStatusFilter != 'expired'
-            ? _selectedStatusFilter
-            : null,
-      );
+      final res = await _couponService.getCoupons(limit: 100);
       if (mounted) {
         setState(() {
           _coupons = res.coupons;
@@ -79,124 +89,119 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        if (_coupons.isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to load coupons: $e'), backgroundColor: Colors.red.shade700),
-          );
-        }
       }
     }
   }
 
-  static final DateFormat _dateFormat = DateFormat('dd MMM yyyy');
+  OfferLifecycleStats get _couponStats =>
+      CouponEngine.computeCouponStats(_coupons);
+
+  OfferLifecycleStats get _bannerStats =>
+      CouponEngine.computeBannerStats(_db.storefrontBanners);
 
   List<CouponModel> get _filteredCoupons {
-    final query = _searchQuery.toLowerCase();
-    return _coupons.where((c) {
-      if (_selectedStatusFilter == 'active') {
-        if (!c.isActive || c.isExpired) return false;
-      } else if (_selectedStatusFilter == 'inactive') {
-        if (c.isActive) return false;
-      } else if (_selectedStatusFilter == 'expired') {
-        if (!c.isExpired) return false;
+    final q = _couponSearch.trim().toLowerCase();
+    final filtered = _coupons.where((c) {
+      final status = c.lifecycleStatus;
+      if (_couponStatusFilter == 'active' && status != CouponLifecycleStatus.active) {
+        return false;
       }
-      if (query.isNotEmpty) {
-        final inCode = c.code.toLowerCase().contains(query);
-        final inTitle = c.title.toLowerCase().contains(query);
-        final inDesc = c.description.toLowerCase().contains(query);
-        if (!inCode && !inTitle && !inDesc) return false;
+      if (_couponStatusFilter == 'scheduled' && status != CouponLifecycleStatus.scheduled) {
+        return false;
+      }
+      if (_couponStatusFilter == 'expired' && status != CouponLifecycleStatus.expired) {
+        return false;
+      }
+      if (_couponStatusFilter == 'paused' && status != CouponLifecycleStatus.paused) {
+        return false;
+      }
+
+      if (_offerTypeFilter != 'all' && c.normalizedType != _offerTypeFilter) {
+        return false;
+      }
+      if (_channelFilter == 'online' && !c.allowOnlineOrders) return false;
+      if (_channelFilter == 'table_qr' && !c.allowTableQrOrders) return false;
+      if (_channelFilter == 'pos' && !c.allowPosOrders) return false;
+
+      if (q.isNotEmpty) {
+        final matchCode = c.code.toLowerCase().contains(q);
+        final matchTitle = c.title.toLowerCase().contains(q);
+        final matchDesc = c.description.toLowerCase().contains(q);
+        if (!matchCode && !matchTitle && !matchDesc) return false;
       }
       return true;
     }).toList();
-  }
 
-  int get _totalActive => _coupons.where((c) => c.isActive && !c.isExpired).length;
-  int get _totalRedemptions => _coupons.fold(0, (sum, c) => sum + c.totalTimesUsed);
+    if (_sortBy == 'most_used') {
+      filtered.sort((a, b) => b.totalTimesUsed.compareTo(a.totalTimesUsed));
+    } else if (_sortBy == 'highest_value') {
+      filtered.sort((a, b) => b.discountValue.compareTo(a.discountValue));
+    }
+    return filtered;
+  }
 
   List<StorefrontBanner> get _filteredBanners {
-    final all = _db.storefrontBanners;
-    return all.where((b) {
-      if (_bannerFilter == 'active' && !b.isActive) return false;
-      if (_bannerFilter == 'draft' && b.isActive) return false;
-      if (_bannerFilter == 'linked' && (b.couponCode == null || b.couponCode!.isEmpty)) return false;
-      if (_bannerSearch.isNotEmpty) {
-        final q = _bannerSearch.toLowerCase();
-        final inTag = b.tag.toLowerCase().contains(q);
-        final inHeadline = b.headline.toLowerCase().contains(q);
-        final inSubtitle = b.subtitle.toLowerCase().contains(q);
-        final inCoupon = (b.couponCode ?? '').toLowerCase().contains(q);
-        if (!inTag && !inHeadline && !inSubtitle && !inCoupon) return false;
+    final q = _bannerSearch.trim().toLowerCase();
+    return _db.storefrontBanners.where((b) {
+      final status = b.lifecycleStatus;
+      if (_bannerStatusFilter == 'active' && status != BannerLifecycleStatus.active) {
+        return false;
+      }
+      if (_bannerStatusFilter == 'scheduled' && status != BannerLifecycleStatus.scheduled) {
+        return false;
+      }
+      if (_bannerStatusFilter == 'expired' && status != BannerLifecycleStatus.expired) {
+        return false;
+      }
+      if (_bannerStatusFilter == 'draft' && status != BannerLifecycleStatus.draft) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final inHead = b.headline.toLowerCase().contains(q);
+        final inSub = b.subtitle.toLowerCase().contains(q);
+        final inDisc = (b.discountText ?? '').toLowerCase().contains(q);
+        final inCode = (b.couponCode ?? '').toLowerCase().contains(q);
+        if (!inHead && !inSub && !inDisc && !inCode) return false;
       }
       return true;
     }).toList();
   }
 
-  int get _totalActiveBanners => _db.storefrontBanners.where((b) => b.isActive).length;
-  int get _totalLinkedBanners => _db.storefrontBanners.where((b) => b.couponCode != null && b.couponCode!.isNotEmpty).length;
-
-  void _openCreateBannerDialog([StorefrontBanner? banner]) {
-    PromotionalBannerDialog.show(
-      context: context,
-      existingBanner: banner,
-      availableCoupons: _coupons.where((c) => c.isActive && !c.isExpired).toList(),
-      onSave: (savedBanner) async {
-        await _db.saveStorefrontBanner(savedBanner);
-        if (mounted) {
-          setState(() {});
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Banner "${savedBanner.headline}" saved and live!'),
-              backgroundColor: const Color(0xFF051C48),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      },
-    );
-  }
-
-  Future<void> _toggleBannerStatus(StorefrontBanner banner) async {
-    await _db.toggleStorefrontBanner(banner.id);
-    if (mounted) {
-      setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(banner.isActive ? 'Banner moved to Draft' : 'Banner Published to Storefront'),
-          backgroundColor: const Color(0xFF051C48),
-          duration: const Duration(seconds: 1),
-          behavior: SnackBarBehavior.floating,
+  void _openCouponWizard([CouponModel? coupon]) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CreateCouponWizardScreen(
+          existingCoupon: coupon,
+          onSaved: _loadData,
         ),
-      );
-    }
-  }
-
-  Future<void> _confirmDeleteBanner(StorefrontBanner banner) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Banner', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-        content: Text('Are you sure you want to delete banner "${banner.headline}"?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-        ],
       ),
     );
+  }
 
-    if (confirm == true) {
-      await _db.deleteStorefrontBanner(banner.id);
-      if (mounted) {
-        setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Banner deleted successfully'), backgroundColor: Color(0xFF051C48)),
-        );
-      }
-    }
+  void _openBannerWizard([StorefrontBanner? banner]) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CreateBannerWizardScreen(
+          existingBanner: banner,
+          availableCoupons: _coupons.where((c) => c.isCurrentlyActive).toList(),
+          onSave: (savedBanner) async {
+            await _db.saveStorefrontBanner(savedBanner);
+            if (mounted) {
+              setState(() {});
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Banner "${savedBanner.headline}" published!'),
+                  backgroundColor: _primaryBlue,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            }
+          },
+        ),
+      ),
+    );
   }
 
   void _openStorefrontPreview() {
@@ -211,474 +216,241 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
     );
   }
 
-  void _openCreateCouponScreen([CouponModel? coupon]) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => CouponFormScreen(
-          existingCoupon: coupon,
-          onSaved: _loadCoupons,
-        ),
-      ),
-    );
-  }
-
-  Future<void> _toggleStatus(CouponModel coupon) async {
-    final oldStatus = coupon.isActive;
-    // Fast optimistic update for immediate feedback without lag
+  Future<void> _toggleCouponStatus(CouponModel coupon) async {
+    final prev = coupon.isActive;
     setState(() {
       final idx = _coupons.indexWhere((c) => c.id == coupon.id);
       if (idx != -1) {
-        _coupons[idx] = _coupons[idx].copyWith(isActive: !oldStatus);
+        _coupons[idx] = _coupons[idx].copyWith(isActive: !prev);
       }
     });
-
     try {
       await _couponService.toggleCoupon(coupon.id);
     } catch (e) {
       if (mounted) {
-        // Revert on error
         setState(() {
           final idx = _coupons.indexWhere((c) => c.id == coupon.id);
           if (idx != -1) {
-            _coupons[idx] = _coupons[idx].copyWith(isActive: oldStatus);
+            _coupons[idx] = _coupons[idx].copyWith(isActive: prev);
           }
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error toggling coupon: $e'), backgroundColor: Colors.red.shade700),
+          SnackBar(content: Text('Error updating status: $e'), backgroundColor: Colors.red.shade700),
         );
       }
     }
   }
 
-  Future<void> _confirmDelete(CouponModel coupon) async {
-    final confirm = await showDialog<bool>(
+  Future<void> _deleteCoupon(CouponModel coupon) async {
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete Coupon', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        content: Text('Are you sure you want to delete coupon "${coupon.code}"?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      builder: (ctx) => OfferThemeScope(
+        child: AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            'Delete Coupon',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _inkDark),
           ),
-        ],
+          content: Text(
+            'Delete coupon "${coupon.code}" permanently?',
+            style: const TextStyle(fontSize: 13, color: _inkMuted),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
       ),
     );
+    if (ok != true) return;
 
-    if (confirm == true) {
-      final oldList = List<CouponModel>.from(_coupons);
-      // Fast optimistic removal
-      setState(() {
-        _coupons.removeWhere((c) => c.id == coupon.id);
-      });
-
-      try {
-        await _couponService.deleteCoupon(coupon.id);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Coupon deleted successfully'), backgroundColor: Color(0xFF051C48)),
-          );
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() => _coupons = oldList);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error deleting coupon: $e'), backgroundColor: Colors.red.shade700),
-          );
-        }
+    final prev = List<CouponModel>.from(_coupons);
+    setState(() => _coupons.removeWhere((c) => c.id == coupon.id));
+    try {
+      await _couponService.deleteCoupon(coupon.id);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _coupons = prev);
       }
     }
   }
 
-  Widget _buildSummaryCard({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 5,
-              offset: Offset(0, 1.5),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: Icon(icon, color: color, size: 13.5),
-                ),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF0F172A),
-                    letterSpacing: -0.2,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 5),
-            Text(
-              title,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.visible,
-              style: const TextStyle(
-                fontSize: 9.5,
-                color: Color(0xFF64748B),
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.1,
+  Future<void> _deleteBanner(StorefrontBanner banner) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => OfferThemeScope(
+        child: AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            'Delete Banner',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _inkDark),
+          ),
+          content: Text(
+            'Remove banner "${banner.headline}"?',
+            style: const TextStyle(fontSize: 13, color: _inkMuted),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
       ),
     );
+    if (ok == true) {
+      await _db.deleteStorefrontBanner(banner.id);
+      if (mounted) setState(() {});
+    }
   }
 
-  Widget _buildCouponCard(CouponModel coupon) {
-    final isExpired = coupon.isExpired;
-    final statusColor = !coupon.isActive
-        ? const Color(0xFF64748B)
-        : isExpired
-            ? const Color(0xFFDC2626)
-            : const Color(0xFF059669);
-    final statusBgColor = !coupon.isActive
-        ? const Color(0xFFF1F5F9)
-        : isExpired
-            ? const Color(0xFFFEF2F2)
-            : const Color(0xFFECFDF5);
-    final statusBorderColor = !coupon.isActive
-        ? const Color(0xFFCBD5E1)
-        : isExpired
-            ? const Color(0xFFFECACA)
-            : const Color(0xFFA7F3D0);
-    final statusText = !coupon.isActive
-        ? 'Disabled'
-        : isExpired
-            ? 'Expired'
-            : 'Active';
+  @override
+  Widget build(BuildContext context) {
+    final isBannersTab = _selectedMainTab == 1;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: coupon.isActive && !isExpired ? const Color(0xFFE2E8F0) : const Color(0xFFCBD5E1),
-          width: 1.0,
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0xFFE2E8F0),
-            blurRadius: 4,
-            offset: Offset(0, 1.5),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Row: Code Badge, Status Badge wrapped, Switch on right
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+    return OfferThemeScope(
+      child: Scaffold(
+        backgroundColor: OfferUiTokens.pageBgTop,
+        body: OfferResponsiveBody(
+          maxWidth: 540,
+          child: SafeArea(
+            child: Column(
               children: [
+                _buildTopBar(isBannersTab),
                 Expanded(
-                  child: Wrap(
-                    spacing: 5,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      // Code Badge
-                      InkWell(
-                        onTap: () {
-                          Clipboard.setData(ClipboardData(text: coupon.code));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Copied ${coupon.code}'),
-                              duration: const Duration(seconds: 1),
-                              behavior: SnackBarBehavior.floating,
+                  child: RefreshIndicator(
+                    onRefresh: _loadData,
+                    color: _primaryBlue,
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                            child: Column(
+                              children: [
+                                _buildBoostSalesHeroBanner(),
+                                const SizedBox(height: 11),
+                                _buildSegmentedSwitcher(),
+                                const SizedBox(height: 11),
+                              ],
                             ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF021B54).withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFF021B54).withValues(alpha: 0.2)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.confirmation_number_rounded, size: 11, color: Color(0xFF021B54)),
-                              const SizedBox(width: 3.5),
-                              Text(
-                                coupon.code,
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF021B54),
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                              const SizedBox(width: 3.5),
-                              const Icon(Icons.copy_rounded, size: 9, color: Color(0xFF64748B)),
-                            ],
                           ),
                         ),
-                      ),
-
-                      // Status Badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: statusBgColor,
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: statusBorderColor),
-                        ),
-                        child: Text(
-                          statusText,
-                          style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: statusColor),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Switch Toggle (Lightweight & Smooth)
-                SizedBox(
-                  height: 22,
-                  child: Transform.scale(
-                    scale: 0.65,
-                    child: CupertinoSwitch(
-                      value: coupon.isActive,
-                      activeTrackColor: const Color(0xFF021B54),
-                      onChanged: (val) => _toggleStatus(coupon),
+                        if (!isBannersTab)
+                          ..._buildCouponsSlivers()
+                        else
+                          ..._buildBannersSlivers(),
+                        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                      ],
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+          ),
+        ),
+      ),
+    );
+  }
 
-            // Middle Row: Discount Value & Title with visible text
-            Row(
+  // ===========================================================================
+  // TOP HEADER BAR (Shared across Coupons & Offers + Profile Banners tabs)
+  // ===========================================================================
+  Widget _buildTopBar(bool isBannersTab) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      child: Row(
+        children: [
+          OfferCircleHeaderButton(
+            icon: Icons.arrow_back_rounded,
+            onTap: () => Navigator.pop(context),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        coupon.formattedDiscount,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                      if (coupon.title.isNotEmpty) ...[
-                        const SizedBox(height: 1),
-                        Text(
-                          coupon.title,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                      ],
-                      if (coupon.description.isNotEmpty) ...[
-                        const SizedBox(height: 1),
-                        Text(
-                          coupon.description,
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF475569),
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ],
+                Text(
+                  'Coupons & Banners',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: _inkDark,
+                    letterSpacing: -0.3,
                   ),
                 ),
-                const SizedBox(width: 8),
-                // Usage Counter Pill
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text('Usage', style: TextStyle(fontSize: 7.5, color: Color(0xFF475569), fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 1),
-                      Text(
-                        '${coupon.totalTimesUsed} / ${coupon.totalUsageLimit > 0 ? coupon.totalUsageLimit : "∞"}',
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
-                      ),
-                    ],
+                Text(
+                  'Manage offers & profile banners',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w500,
+                    color: _inkMuted,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-
-            // Metadata Chips: Product Applicability, Min Cart, Dates, Order Types (Wrapped)
-            Wrap(
-              spacing: 5,
-              runSpacing: 4,
-              children: [
-                if (coupon.applicableProducts.isNotEmpty)
-                  _buildMetaChip(
-                    Icons.restaurant_menu_rounded,
-                    '${coupon.applicableProducts.length} Product(s)',
-                    textColor: const Color(0xFF0052FF),
-                    iconColor: const Color(0xFF0052FF),
-                    bgColor: const Color(0xFFEFF6FF),
-                    borderColor: const Color(0xFFBFDBFE),
-                  )
-                else
-                  _buildMetaChip(
-                    Icons.all_inbox_rounded,
-                    'All Products',
-                    textColor: const Color(0xFF475569),
-                    iconColor: const Color(0xFF475569),
-                    bgColor: const Color(0xFFF8FAFD),
-                    borderColor: const Color(0xFFE2E8F0),
+          ),
+          Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              onTap: () {
+                if (isBannersTab) {
+                  _openBannerWizard();
+                } else {
+                  _openCouponWizard();
+                }
+              },
+              customBorder: const CircleBorder(),
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const RadialGradient(
+                    center: Alignment(-0.3, -0.35),
+                    radius: 0.9,
+                    colors: [
+                      Color(0xFF4CA1FF),
+                      Color(0xFF1472FF),
+                      Color(0xFF064ED6),
+                    ],
                   ),
-                if (coupon.minCartAmount > 0)
-                  _buildMetaChip(Icons.shopping_bag_outlined, 'Min Cart: ₹${coupon.minCartAmount.toStringAsFixed(0)}'),
-                if (coupon.endDate != null)
-                  _buildMetaChip(Icons.event_rounded, 'Till ${_dateFormat.format(coupon.endDate!)}')
-                else
-                  _buildMetaChip(Icons.all_inclusive_rounded, 'No Expiry'),
-                _buildMetaChip(
-                  Icons.delivery_dining_rounded,
-                  coupon.orderTypes.map((t) => t == 'dineIn' ? 'Dine-In' : t == 'takeaway' ? 'Takeaway' : 'Delivery').join(', '),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-
-            const Divider(height: 1, color: Color(0xFFF1F5F9)),
-            const SizedBox(height: 3),
-
-            // Bottom Actions: Redemptions Log, Edit, Delete
-            Row(
-              children: [
-                InkWell(
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (ctx) => CouponRedemptionReportScreen(coupon: coupon),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(6),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.history_rounded, size: 12, color: Color(0xFF0052FF)),
-                        SizedBox(width: 3.5),
-                        Text(
-                          'Redemptions',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF0052FF),
-                          ),
-                        ),
-                      ],
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    width: 1,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: _primaryBlue.withValues(alpha: 0.38),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
                     ),
-                  ),
+                  ],
                 ),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 14, color: Color(0xFF334155)),
-                  padding: const EdgeInsets.all(4),
-                  constraints: const BoxConstraints(),
-                  tooltip: 'Edit Coupon',
-                  onPressed: () => _openCreateCouponScreen(coupon),
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Colors.redAccent),
-                  padding: const EdgeInsets.all(4),
-                  constraints: const BoxConstraints(),
-                  tooltip: 'Delete Coupon',
-                  onPressed: () => _confirmDelete(coupon),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMetaChip(
-    IconData icon,
-    String text, {
-    Color? textColor,
-    Color? iconColor,
-    Color? bgColor,
-    Color? borderColor,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
-      decoration: BoxDecoration(
-        color: bgColor ?? const Color(0xFFF8FAFD),
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: borderColor ?? const Color(0xFFE2E8F0)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 9.5, color: iconColor ?? textColor ?? const Color(0xFF475569)),
-          const SizedBox(width: 3.5),
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 9,
-              color: textColor ?? const Color(0xFF334155),
-              fontWeight: FontWeight.w600,
+                child: const Icon(Icons.add_rounded, color: Colors.white, size: 22),
+              ),
             ),
           ),
         ],
@@ -686,135 +458,33 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
     );
   }
 
-  Widget _buildTopHeader() {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Row(
-          children: [
-            // Circular glass back button (matches other app screens)
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-              ),
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 18),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _selectedMainTab == 0 ? 'Coupons & Offers' : 'Promotional Banners',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                  Text(
-                    _selectedMainTab == 0
-                        ? 'Discounts, promo codes & deals'
-                        : 'Dynamic customer storefront offers',
-                    style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.7)),
-                  ),
-                ],
-              ),
-            ),
-            // Circular glass refresh button
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-              ),
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 16),
-                tooltip: _selectedMainTab == 0 ? 'Refresh Coupons' : 'Refresh Banners',
-                onPressed: () {
-                  _loadCoupons();
-                  setState(() {});
-                },
-              ),
-            ),
-            const SizedBox(width: 8),
-            // PLUS ICON TO CREATE COUPON OR BANNER
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF0052FF), Color(0xFF0038E0)],
-                ),
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF0052FF).withValues(alpha: 0.35),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
-                tooltip: _selectedMainTab == 0 ? 'Create Coupon' : 'Create Promotional Banner',
-                onPressed: () {
-                  if (_selectedMainTab == 0) {
-                    _openCreateCouponScreen();
-                  } else {
-                    _openCreateBannerDialog();
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  // ===========================================================================
+  // HERO BANNER CARD ("Boost Your Sales")
+  // ===========================================================================
+  Widget _buildBoostSalesHeroBanner() => const OfferHeroSalesBanner();
 
-  Widget _buildSectionSwitcher() {
+  // ===========================================================================
+  // TOP SEGMENTED TABS (Coupons & Offers | Profile Banners)
+  // ===========================================================================
+  Widget _buildSegmentedSwitcher() {
     return Container(
-      height: 38,
-      margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE2E8F0),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      padding: const EdgeInsets.all(4),
+      decoration: OfferUiTokens.pillDecoration(radius: 28),
       child: Row(
         children: [
           Expanded(
-            child: _buildSwitcherTab(
+            child: _buildTabPill(
               index: 0,
-              title: 'Coupons & Codes',
-              count: _coupons.length,
-              icon: Icons.confirmation_number_outlined,
+              icon: Icons.local_offer_outlined,
+              label: 'Coupons & Offers',
             ),
           ),
           const SizedBox(width: 4),
           Expanded(
-            child: _buildSwitcherTab(
+            child: _buildTabPill(
               index: 1,
-              title: 'Promotional Banners',
-              count: _db.storefrontBanners.length,
-              icon: Icons.view_carousel_rounded,
-              badgeText: '$_totalActiveBanners Live',
+              icon: Icons.photo_library_outlined,
+              label: 'Profile Banners',
             ),
           ),
         ],
@@ -822,63 +492,50 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
     );
   }
 
-  Widget _buildSwitcherTab({
+  Widget _buildTabPill({
     required int index,
-    required String title,
-    required int count,
     required IconData icon,
-    String? badgeText,
+    required String label,
   }) {
-    final isSelected = _selectedMainTab == index;
+    final selected = _selectedMainTab == index;
     return InkWell(
       onTap: () => setState(() => _selectedMainTab = index),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(24),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 9.5, horizontal: 8),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: isSelected
-              ? const [BoxShadow(color: Color(0x10000000), blurRadius: 4, offset: Offset(0, 1))]
+          borderRadius: BorderRadius.circular(24),
+          gradient: selected ? OfferUiTokens.primaryCtaGradient : null,
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: _primaryBlue.withValues(alpha: 0.25),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
               : null,
+          color: selected ? null : Colors.transparent,
         ),
-        child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                size: 13,
-                color: isSelected ? const Color(0xFF021B54) : const Color(0xFF64748B),
+                size: 15,
+                color: selected ? Colors.white : const Color(0xFF475569),
               ),
               const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                    color: isSelected ? const Color(0xFF021B54) : const Color(0xFF64748B),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: isSelected ? const Color(0xFF021B54).withValues(alpha: 0.1) : const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  badgeText ?? '$count',
-                  style: TextStyle(
-                    fontSize: 8,
-                    fontWeight: FontWeight.w800,
-                    color: isSelected ? const Color(0xFF021B54) : const Color(0xFF475569),
-                  ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? Colors.white : const Color(0xFF334155),
                 ),
               ),
             ],
@@ -888,845 +545,67 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
     );
   }
 
-  Widget _buildCouponsSection(List<CouponModel> filtered) {
-    return Column(
-      children: [
-        // Top Summary Cards (Responsive & Wrapped)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-          child: Row(
-            children: [
-              _buildSummaryCard(
-                title: 'Total Coupons',
-                value: '${_coupons.length}',
-                icon: Icons.confirmation_number_outlined,
-                color: const Color(0xFF0052FF),
-              ),
-              const SizedBox(width: 7),
-              _buildSummaryCard(
-                title: 'Active Offers',
-                value: '$_totalActive',
-                icon: Icons.check_circle_outline_rounded,
-                color: const Color(0xFF10B981),
-              ),
-              const SizedBox(width: 7),
-              _buildSummaryCard(
-                title: 'Redemptions',
-                value: '$_totalRedemptions',
-                icon: Icons.redeem_rounded,
-                color: const Color(0xFFD97706),
-              ),
-            ],
-          ),
-        ),
-
-        // Search Bar & Filter Chips (Neumorphic & Wrapped)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: const [
-                BoxShadow(color: Color(0x08000000), blurRadius: 4, offset: Offset(0, 1.5)),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 32,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (val) {
-                      setState(() => _searchQuery = val.trim());
-                    },
-                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
-                    decoration: InputDecoration(
-                      hintText: 'Search by coupon code or title...',
-                      hintStyle: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
-                      prefixIcon: const Icon(Icons.search_rounded, size: 14, color: Color(0xFF475569)),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 12),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFD),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 8),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFF0052FF))),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    {'key': 'all', 'label': 'All', 'count': _coupons.length},
-                    {'key': 'active', 'label': 'Active', 'count': _totalActive},
-                    {'key': 'inactive', 'label': 'Inactive', 'count': _coupons.where((c) => !c.isActive).length},
-                    {'key': 'expired', 'label': 'Expired', 'count': _coupons.where((c) => c.isExpired).length},
-                  ].map((tab) {
-                    final key = tab['key'] as String;
-                    final label = tab['label'] as String;
-                    final count = tab['count'] as int;
-                    final isSelected = _selectedStatusFilter == key;
-
-                    return InkWell(
-                      onTap: () => setState(() => _selectedStatusFilter = key),
-                      borderRadius: BorderRadius.circular(6),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: isSelected ? const Color(0xFF021B54) : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: isSelected ? const Color(0xFF021B54) : const Color(0xFFE2E8F0),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                color: isSelected ? Colors.white : const Color(0xFF334155),
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 0.5),
-                              decoration: BoxDecoration(
-                                color: isSelected ? Colors.white.withValues(alpha: 0.2) : const Color(0xFFE2E8F0),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              child: Text(
-                                '$count',
-                                style: TextStyle(
-                                  fontSize: 8,
-                                  fontWeight: FontWeight.w800,
-                                  color: isSelected ? Colors.white : const Color(0xFF475569),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-
-        // Coupon List or Redesigned Empty State
-        Expanded(
-          child: _isLoading
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFF0052FF)))
-              : filtered.isEmpty
-                  ? Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 68,
-                              height: 68,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white,
-                                border: Border.all(color: const Color(0xFFE2E8F0), width: 1.5),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0x180052FF),
-                                    blurRadius: 16,
-                                    offset: Offset(0, 5),
-                                  ),
-                                ],
-                              ),
-                              child: const Center(
-                                child: Icon(
-                                  Icons.confirmation_number_outlined,
-                                  size: 30,
-                                  color: Color(0xFF0052FF),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'No coupons yet',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF0F172A),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 260),
-                              child: const Text(
-                                'Create your first offer to boost sales, retain customers, and reward loyalty.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Color(0xFF64748B),
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            ElevatedButton.icon(
-                              onPressed: () => _openCreateCouponScreen(),
-                              icon: const Icon(Icons.add_rounded, size: 14, color: Colors.white),
-                              label: const Text(
-                                'Create First Coupon',
-                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10.5),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0052FF),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _loadCoupons,
-                      color: const Color(0xFF0052FF),
-                      child: ListView.builder(
-                        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final coupon = filtered[index];
-                          return RepaintBoundary(
-                            key: ValueKey('coupon_${coupon.id}'),
-                            child: _buildCouponCard(coupon),
-                          );
-                        },
-                      ),
-                    ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPromotionalBannersSection() {
-    final banners = _filteredBanners;
-    final storeSlug = _db.restaurant?.storefrontSlug.isNotEmpty == true
-        ? _db.restaurant!.storefrontSlug
-        : 'pizza-47';
-
-    return Column(
-      children: [
-        // 1. Summary Cards (Total Banners, Active on Web, Linked Coupons)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-          child: Row(
-            children: [
-              _buildSummaryCard(
-                title: 'Total Banners',
-                value: '${_db.storefrontBanners.length}',
-                icon: Icons.view_carousel_rounded,
-                color: const Color(0xFF0052FF),
-              ),
-              const SizedBox(width: 7),
-              _buildSummaryCard(
-                title: 'Live on Web',
-                value: '$_totalActiveBanners',
-                icon: Icons.visibility_rounded,
-                color: const Color(0xFF10B981),
-              ),
-              const SizedBox(width: 7),
-              _buildSummaryCard(
-                title: 'With Coupons',
-                value: '$_totalLinkedBanners',
-                icon: Icons.discount_rounded,
-                color: const Color(0xFFD97706),
-              ),
-            ],
-          ),
-        ),
-
-        // 2. Dynamic Customer Storefront Banner Tip Card
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF051C48), Color(0xFF0B2B6D)],
-              ),
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: const [
-                BoxShadow(color: Color(0x12000000), blurRadius: 4, offset: Offset(0, 1.5)),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.language_rounded, color: Colors.white, size: 14),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Live Customer Profile Header',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white),
-                      ),
-                      Text(
-                        buildPublicStorefrontUri(storeSlug).toString().replaceFirst('https://', ''),
-                        style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: 0.8), fontWeight: FontWeight.w500),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                InkWell(
-                  onTap: _openStorefrontPreview,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.remove_red_eye_rounded, size: 11, color: Color(0xFF021B54)),
-                        SizedBox(width: 3),
-                        Text(
-                          'Preview',
-                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF021B54)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                InkWell(
-                  onTap: () => _openCreateBannerDialog(),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0052FF),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.add_rounded, size: 12, color: Colors.white),
-                        SizedBox(width: 2),
-                        Text(
-                          'Add',
-                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-
-        // 3. Search Bar & Filter Chips (Neumorphic & Wrapped)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: const [
-                BoxShadow(color: Color(0x08000000), blurRadius: 4, offset: Offset(0, 1.5)),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 32,
-                  child: TextField(
-                    controller: _bannerSearchController,
-                    onChanged: (val) {
-                      setState(() => _bannerSearch = val.trim());
-                    },
-                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
-                    decoration: InputDecoration(
-                      hintText: 'Search banners by headline, tag or coupon...',
-                      hintStyle: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
-                      prefixIcon: const Icon(Icons.search_rounded, size: 14, color: Color(0xFF475569)),
-                      suffixIcon: _bannerSearch.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, size: 12),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              onPressed: () {
-                                _bannerSearchController.clear();
-                                setState(() => _bannerSearch = '');
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: const Color(0xFFF8FAFD),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 8),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFF0052FF))),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    {'key': 'all', 'label': 'All Banners', 'count': _db.storefrontBanners.length},
-                    {'key': 'active', 'label': 'Live on Web', 'count': _totalActiveBanners},
-                    {'key': 'draft', 'label': 'Drafts', 'count': _db.storefrontBanners.where((b) => !b.isActive).length},
-                    {'key': 'linked', 'label': 'Has Coupon', 'count': _totalLinkedBanners},
-                  ].map((tab) {
-                    final key = tab['key'] as String;
-                    final label = tab['label'] as String;
-                    final count = tab['count'] as int;
-                    final isSelected = _bannerFilter == key;
-
-                    return InkWell(
-                      onTap: () => setState(() => _bannerFilter = key),
-                      borderRadius: BorderRadius.circular(6),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: isSelected ? const Color(0xFF021B54) : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: isSelected ? const Color(0xFF021B54) : const Color(0xFFE2E8F0),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                color: isSelected ? Colors.white : const Color(0xFF334155),
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 0.5),
-                              decoration: BoxDecoration(
-                                color: isSelected ? Colors.white.withValues(alpha: 0.2) : const Color(0xFFE2E8F0),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              child: Text(
-                                '$count',
-                                style: TextStyle(
-                                  fontSize: 8,
-                                  fontWeight: FontWeight.w800,
-                                  color: isSelected ? Colors.white : const Color(0xFF475569),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-
-        // 4. Banner List or Empty State
-        Expanded(
-          child: banners.isEmpty
-              ? _buildBannersEmptyState()
-              : RefreshIndicator(
-                  onRefresh: () async => setState(() {}),
-                  color: const Color(0xFF0052FF),
-                  child: ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                    itemCount: banners.length,
-                    itemBuilder: (context, index) {
-                      final banner = banners[index];
-                      return RepaintBoundary(
-                        key: ValueKey('banner_${banner.id}'),
-                        child: _buildPromotionalBannerCard(banner),
-                      );
-                    },
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPromotionalBannerCard(StorefrontBanner banner) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 9),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(
-          color: banner.isActive ? const Color(0xFFE2E8F0) : const Color(0xFFCBD5E1),
-          width: 1.0,
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 4,
-            offset: Offset(0, 1.5),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Visual Banner Preview Thumbnail
-          ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-            child: Container(
-              height: 84,
-              width: double.infinity,
-              color: Color(banner.accentColorHex),
-              child: Stack(
-                children: [
-                  if (banner.imageUrl.isNotEmpty)
-                    Positioned.fill(
-                      child: Image.network(
-                        banner.imageUrl,
-                        fit: BoxFit.cover,
-                        cacheWidth: 600,
-                        cacheHeight: 300,
-                        errorBuilder: (_, _, _) => Container(color: Color(banner.accentColorHex)),
-                      ),
-                    ),
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.black.withValues(alpha: 0.78),
-                            Colors.black.withValues(alpha: 0.4),
-                            Colors.transparent,
-                          ],
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFB74D),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                banner.tag,
-                                style: const TextStyle(
-                                  color: Color(0xFF7C2D12),
-                                  fontSize: 7.5,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ),
-                            if (banner.discountText != null && banner.discountText!.isNotEmpty) ...[
-                              const SizedBox(width: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEF4444),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  banner.discountText!,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 7.5,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          banner.headline,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                            height: 1.15,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 1.5),
-                        Text(
-                          banner.subtitle,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        banner.ctaText,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 7.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // Metadata & Controls Row (Neumorphic wrapped layout & compact typography)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 5,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      // Live status indicator
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: banner.isActive ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(
-                            color: banner.isActive ? const Color(0xFFA7F3D0) : const Color(0xFFCBD5E1),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 4.5,
-                              height: 4.5,
-                              decoration: BoxDecoration(
-                                color: banner.isActive ? const Color(0xFF059669) : const Color(0xFF94A3B8),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              banner.isActive ? 'Live on Storefront' : 'Draft (Hidden)',
-                              style: TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.w800,
-                                color: banner.isActive ? const Color(0xFF059669) : const Color(0xFF64748B),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Linked Coupon Pill if available
-                      if (banner.couponCode != null && banner.couponCode!.isNotEmpty)
-                        InkWell(
-                          onTap: () {
-                            Clipboard.setData(ClipboardData(text: banner.couponCode!));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Copied coupon: ${banner.couponCode}'),
-                                duration: const Duration(seconds: 1),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          },
-                          borderRadius: BorderRadius.circular(5),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(5),
-                              border: Border.all(color: const Color(0xFFBFDBFE)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.confirmation_number_rounded, size: 8.5, color: Color(0xFF0052FF)),
-                                const SizedBox(width: 2.5),
-                                Text(
-                                  banner.couponCode!,
-                                  style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w800, color: Color(0xFF0052FF)),
-                                ),
-                                const SizedBox(width: 2),
-                                const Icon(Icons.copy_rounded, size: 7.5, color: Color(0xFF3B82F6)),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-
-                // Controls: Toggle Switch, Edit, Delete
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      height: 20,
-                      child: Transform.scale(
-                        scale: 0.65,
-                        child: CupertinoSwitch(
-                          value: banner.isActive,
-                          activeTrackColor: const Color(0xFF059669),
-                          onChanged: (_) => _toggleBannerStatus(banner),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-
-                    // Edit Button
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 14, color: Color(0xFF0052FF)),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      tooltip: 'Edit Banner',
-                      onPressed: () => _openCreateBannerDialog(banner),
-                    ),
-                    const SizedBox(width: 6),
-
-                    // Delete Button
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Color(0xFFDC2626)),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      tooltip: 'Delete Banner',
-                      onPressed: () => _confirmDeleteBanner(banner),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBannersEmptyState() {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildKpiStatsRow({
+    required OfferLifecycleStats stats,
+    required String activeFilter,
+    required ValueChanged<String> onSelect,
+    required IconData totalIcon,
+  }) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
           children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white,
-                border: Border.all(color: const Color(0xFFE2E8F0), width: 1.5),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x180052FF), blurRadius: 16, offset: Offset(0, 5)),
-                ],
-              ),
-              child: const Center(
-                child: Icon(Icons.view_carousel_rounded, size: 30, color: Color(0xFF0052FF)),
-              ),
+            _StatKpiTile(
+              label: 'Total',
+              value: stats.total,
+              icon: totalIcon,
+              haloColor: const Color(0xFFDCEBFF),
+              badgeGradient: const [Color(0xFF2888FF), Color(0xFF0A5BE0)],
+              iconColor: Colors.white,
+              bgTint: Colors.white,
+              borderTint: const Color(0xFFDCE6F5),
+              selected: activeFilter == 'all',
+              onTap: () => onSelect('all'),
             ),
-            const SizedBox(height: 12),
-            const Text(
-              'No promotional banners yet',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+            const SizedBox(width: 8),
+            _StatKpiTile(
+              label: 'Active',
+              value: stats.active,
+              icon: Icons.check_rounded,
+              haloColor: const Color(0xFFD2F5E0),
+              badgeGradient: const [Color(0xFF22C55E), Color(0xFF15803D)],
+              iconColor: Colors.white,
+              bgTint: const Color(0xFFF1FCF5),
+              borderTint: const Color(0xFFD0F4DE),
+              selected: activeFilter == 'active',
+              onTap: () => onSelect('active'),
             ),
-            const SizedBox(height: 4),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 260),
-              child: const Text(
-                'Create dynamic offers with headline, image & coupon codes that appear live in customer storefront header.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 10, color: Color(0xFF64748B), height: 1.35),
-              ),
+            const SizedBox(width: 8),
+            _StatKpiTile(
+              label: 'Scheduled',
+              value: stats.scheduled,
+              icon: Icons.calendar_today_rounded,
+              haloColor: const Color(0xFFFFE6C2),
+              badgeGradient: const [Color(0xFFFB923C), Color(0xFFEA580C)],
+              iconColor: Colors.white,
+              bgTint: const Color(0xFFFFF8ED),
+              borderTint: const Color(0xFFFDE68A),
+              selected: activeFilter == 'scheduled',
+              onTap: () => onSelect('scheduled'),
             ),
-            const SizedBox(height: 14),
-            ElevatedButton.icon(
-              onPressed: () => _openCreateBannerDialog(),
-              icon: const Icon(Icons.add_rounded, size: 14, color: Colors.white),
-              label: const Text('Create First Banner Offer', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0052FF),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-              ),
+            const SizedBox(width: 8),
+            _StatKpiTile(
+              label: 'Expired',
+              value: stats.expired,
+              icon: Icons.schedule_rounded,
+              haloColor: const Color(0xFFFFD6DF),
+              badgeGradient: const [Color(0xFFFB4D6A), Color(0xFFE11D48)],
+              iconColor: Colors.white,
+              bgTint: const Color(0xFFFFF2F5),
+              borderTint: const Color(0xFFFECACA),
+              selected: activeFilter == 'expired',
+              onTap: () => onSelect('expired'),
             ),
           ],
         ),
@@ -1734,45 +613,1224 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  // ===========================================================================
+  // TAB 0: COUPONS & OFFERS SLIVERS (Panel 1)
+  // ===========================================================================
+  List<Widget> _buildCouponsSlivers() {
+    final stats = _couponStats;
     final filtered = _filteredCoupons;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF021B54),
-      body: Column(
-        children: [
-          // Top Header Bar (Matching Apna POS Signature Theme)
-          _buildTopHeader(),
+    return [
+      _buildKpiStatsRow(
+        stats: stats,
+        activeFilter: _couponStatusFilter,
+        onSelect: (val) => setState(() => _couponStatusFilter = val),
+        totalIcon: Icons.local_offer_rounded,
+      ),
 
-          // Curved Neumorphic Sheet Container
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: Color(0xFFF0F4F8),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Color(0x30001C55),
-                    blurRadius: 18,
-                    offset: Offset(0, -4),
-                  ),
-                ],
-              ),
-              child: Column(
+      // Search Bar + Filter Button + Filter Chips
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  // Section Switcher: Coupons vs Promotional Banners
-                  _buildSectionSwitcher(),
-
-                  // Active View
                   Expanded(
-                    child: _selectedMainTab == 0
-                        ? _buildCouponsSection(filtered)
-                        : _buildPromotionalBannersSection(),
+                    child: _SearchInputBar(
+                      controller: _couponSearchCtrl,
+                      hintText: 'Search by coupon code or title...',
+                      onChanged: (v) => setState(() => _couponSearch = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterIconButton(
+                    hasActiveFilters: _offerTypeFilter != 'all' ||
+                        _channelFilter != 'all' ||
+                        _sortBy != 'newest',
+                    onTap: _openCouponFilterSheet,
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
+              _buildStatusFilterBar([
+                _FilterCountChip(
+                  label: 'All (${stats.total})',
+                  selected: _couponStatusFilter == 'all',
+                  onTap: () => setState(() => _couponStatusFilter = 'all'),
+                ),
+                _FilterCountChip(
+                  label: 'Active (${stats.active})',
+                  selected: _couponStatusFilter == 'active',
+                  onTap: () => setState(() => _couponStatusFilter = 'active'),
+                ),
+                _FilterCountChip(
+                  label: 'Scheduled (${stats.scheduled})',
+                  selected: _couponStatusFilter == 'scheduled',
+                  onTap: () => setState(() => _couponStatusFilter = 'scheduled'),
+                ),
+                _FilterCountChip(
+                  label: 'Expired (${stats.expired})',
+                  selected: _couponStatusFilter == 'expired',
+                  onTap: () => setState(() => _couponStatusFilter = 'expired'),
+                ),
+                if (stats.paused > 0)
+                  _FilterCountChip(
+                    label: 'Paused (${stats.paused})',
+                    selected: _couponStatusFilter == 'paused',
+                    onTap: () => setState(() => _couponStatusFilter = 'paused'),
+                  ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+
+      // Coupon Cards List / Empty State
+      if (_isLoading)
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: CircularProgressIndicator(color: _primaryBlue)),
+        )
+      else if (filtered.isEmpty)
+        SliverToBoxAdapter(
+          child: _buildEmptyCouponsState(),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverList.separated(
+            itemCount: filtered.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) => _buildCouponRowCard(filtered[index]),
+          ),
+        ),
+    ];
+  }
+
+  Widget _buildCouponRowCard(CouponModel coupon) {
+    final status = coupon.lifecycleStatus;
+    final titleText = coupon.title.trim().isNotEmpty
+        ? coupon.title.trim()
+        : coupon.formattedDiscount;
+    final subtitleText = coupon.description.trim().isNotEmpty
+        ? coupon.description.trim()
+        : 'Use code ${coupon.code}';
+    final dateText = _formatDateRange(coupon.startDate, coupon.endDate);
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: () => _openCouponDetailSheet(coupon),
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: OfferUiTokens.pillDecoration(radius: 18),
+          child: Row(
+            children: [
+              OfferListIconBadge(
+                offerType: coupon.discountType,
+                size: 52,
+              ),
+              const SizedBox(width: 12),
+
+              // Details Column
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            titleText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: _inkDark,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        OfferStatusPill.fromCoupon(status),
+                      ],
+                    ),
+                    const SizedBox(height: 2.5),
+                    Text(
+                      subtitleText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: _inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.calendar_today_rounded,
+                              size: 11.5,
+                              color: _inkMuted,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              dateText,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: _inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        InkWell(
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: coupon.code));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Copied code ${coupon.code}'),
+                                duration: const Duration(seconds: 1),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          },
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEEF4FF),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              coupon.code,
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: _primaryBlue,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 3),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8), size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Renders status filter pills on one non-wrapping horizontal row.
+  Widget _buildStatusFilterBar(List<Widget> chips) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < chips.length; i++) ...[
+              if (i > 0) const SizedBox(width: 5),
+              chips[i],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyOfferState({
+    required String assetPath,
+    required double assetHeight,
+    required IconData fallbackIcon,
+    required String title,
+    required String subtitle,
+    required String ctaLabel,
+    required VoidCallback onCtaTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 6, 24, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          Image.asset(
+            assetPath,
+            height: assetHeight,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => Icon(
+              fallbackIcon,
+              size: 46,
+              color: _primaryBlue,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _inkDark),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11.5, color: _inkMuted),
+          ),
+          const SizedBox(height: 11),
+          ElevatedButton.icon(
+            onPressed: onCtaTap,
+            icon: const Icon(Icons.add_rounded, size: 16, color: Colors.white),
+            label: Text(
+              ctaLabel,
+              style: const TextStyle(fontSize: 12.5, color: Colors.white, fontWeight: FontWeight.w800),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _primaryBlue,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyCouponsState() {
+    return _buildEmptyOfferState(
+      assetPath: BannerTemplateCatalog.storefront3dAsset,
+      assetHeight: 74,
+      fallbackIcon: Icons.local_offer_outlined,
+      title: 'No coupons matching this filter',
+      subtitle: 'Create percentage, flat, BOGO, free gift, or custom offers to boost sales.',
+      ctaLabel: 'Create First Coupon',
+      onCtaTap: () => _openCouponWizard(),
+    );
+  }
+
+  // ===========================================================================
+  // TAB 1: PROFILE BANNERS SLIVERS (Shown inline in lower section)
+  // ===========================================================================
+  List<Widget> _buildBannersSlivers() {
+    final stats = _bannerStats;
+    final banners = _filteredBanners;
+
+    return [
+      _buildKpiStatsRow(
+        stats: stats,
+        activeFilter: _bannerStatusFilter,
+        onSelect: (val) => setState(() => _bannerStatusFilter = val),
+        totalIcon: Icons.photo_library_rounded,
+      ),
+
+      // Search + Inline Preview + Status Filter Chips
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _SearchInputBar(
+                      controller: _bannerSearchCtrl,
+                      hintText: 'Search banners by title or coupon...',
+                      onChanged: (v) => setState(() => _bannerSearch = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Preview Profile',
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        onTap: _openStorefrontPreview,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: OfferUiTokens.pillDecoration(radius: 14),
+                          child: const Icon(
+                            Icons.remove_red_eye_rounded,
+                            size: 19,
+                            color: _primaryBlue,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _buildStatusFilterBar([
+                _FilterCountChip(
+                  label: 'All (${stats.total})',
+                  selected: _bannerStatusFilter == 'all',
+                  onTap: () => setState(() => _bannerStatusFilter = 'all'),
+                ),
+                _FilterCountChip(
+                  label: 'Active (${stats.active})',
+                  selected: _bannerStatusFilter == 'active',
+                  onTap: () => setState(() => _bannerStatusFilter = 'active'),
+                ),
+                _FilterCountChip(
+                  label: 'Scheduled (${stats.scheduled})',
+                  selected: _bannerStatusFilter == 'scheduled',
+                  onTap: () => setState(() => _bannerStatusFilter = 'scheduled'),
+                ),
+                _FilterCountChip(
+                  label: 'Expired (${stats.expired})',
+                  selected: _bannerStatusFilter == 'expired',
+                  onTap: () => setState(() => _bannerStatusFilter = 'expired'),
+                ),
+                if (stats.paused > 0)
+                  _FilterCountChip(
+                    label: 'Drafts (${stats.paused})',
+                    selected: _bannerStatusFilter == 'draft',
+                    onTap: () => setState(() => _bannerStatusFilter = 'draft'),
+                  ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+
+      // Banner List
+      if (banners.isEmpty)
+        SliverToBoxAdapter(
+          child: _buildEmptyBannersState(),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverList.separated(
+            itemCount: banners.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) => _buildProfileBannerCard(banners[index]),
+          ),
+        ),
+    ];
+  }
+
+  Widget _buildProfileBannerCard(StorefrontBanner banner) {
+    final status = banner.lifecycleStatus;
+    final dateText = _formatDateRange(banner.startDate, banner.endDate);
+
+    return Container(
+      padding: const EdgeInsets.all(9),
+      decoration: OfferUiTokens.pillDecoration(radius: 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Left: Visual Banner Card with real food graphic
+          Expanded(
+            flex: 12,
+            child: BannerArtworkCard(
+              banner: banner,
+              height: 78,
+              borderRadius: 13,
+              compact: true,
+              onTap: () => _openBannerWizard(banner),
+            ),
+          ),
+          const SizedBox(width: 9),
+
+          // Right: Status + Menu + Date Range
+          Expanded(
+            flex: 8,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(child: OfferStatusPill.fromBanner(status)),
+                    Theme(
+                      data: Theme.of(context).copyWith(
+                        cardColor: Colors.white,
+                        canvasColor: Colors.white,
+                      ),
+                      child: PopupMenuButton<String>(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 150),
+                        color: Colors.white,
+                        elevation: 8,
+                        icon: const Icon(Icons.more_vert_rounded, size: 17, color: _inkMuted),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: const BorderSide(color: _cardBorder),
+                        ),
+                        onSelected: (action) async {
+                          if (action == 'edit') {
+                            _openBannerWizard(banner);
+                          } else if (action == 'preview') {
+                            _openStorefrontPreview();
+                          } else if (action == 'toggle') {
+                            await _db.toggleStorefrontBanner(banner.id);
+                            if (mounted) setState(() {});
+                          } else if (action == 'delete') {
+                            await _deleteBanner(banner);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: Text(
+                              'Edit Banner',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _inkDark),
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'preview',
+                            child: Text(
+                              'Preview on Profile',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _inkDark),
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'toggle',
+                            child: Text(
+                              banner.isActive ? 'Move to Draft' : 'Publish Live',
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _inkDark),
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text(
+                              'Delete',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFDC2626)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(Icons.calendar_today_rounded, size: 11, color: _inkMuted),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        dateText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: _inkMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if ((banner.couponCode ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEEF4FF),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      banner.couponCode!,
+                      style: const TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                        color: _primaryBlue,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyBannersState() {
+    return _buildEmptyOfferState(
+      assetPath: BannerTemplateCatalog.gift3dAsset,
+      assetHeight: 70,
+      fallbackIcon: Icons.view_carousel_rounded,
+      title: 'No promotional banners yet',
+      subtitle: 'Pick a studio template and publish rich visual promotions to your Business Profile.',
+      ctaLabel: 'Create First Banner',
+      onCtaTap: () => _openBannerWizard(),
+    );
+  }
+
+  // ===========================================================================
+  // COUPON DETAIL & FILTER BOTTOM SHEETS
+  // ===========================================================================
+  void _openCouponDetailSheet(CouponModel coupon) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return OfferThemeScope(
+          child: StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final current = _coupons.firstWhere(
+                (c) => c.id == coupon.id,
+                orElse: () => coupon,
+              );
+              return SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFCBD5E1),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          OfferListIconBadge(offerType: current.discountType, size: 46),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        current.title.isNotEmpty
+                                            ? current.title
+                                            : current.formattedDiscount,
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: _inkDark,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    OfferStatusPill.fromCoupon(current.lifecycleStatus),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  current.description.isNotEmpty
+                                      ? current.description
+                                      : current.formattedDiscount,
+                                  style: const TextStyle(fontSize: 11.5, color: _inkMuted),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: [
+                          _DetailBadge(Icons.confirmation_number_rounded, 'Code: ${current.code}'),
+                          _DetailBadge(
+                            Icons.redeem_rounded,
+                            'Used: ${current.totalTimesUsed} / ${current.totalUsageLimit > 0 ? current.totalUsageLimit : "∞"}',
+                          ),
+                          if (current.minCartAmount > 0)
+                            _DetailBadge(
+                              Icons.shopping_bag_outlined,
+                              'Min Cart: ₹${current.minCartAmount.toStringAsFixed(0)}',
+                            ),
+                          _DetailBadge(
+                            Icons.calendar_today_rounded,
+                            _formatDateRange(current.startDate, current.endDate),
+                          ),
+                          if (current.showInProfile)
+                            _DetailBadge(
+                              Icons.visibility_rounded,
+                              current.displayPosition == 'top_banner'
+                                  ? 'Profile: Top Highlight'
+                                  : 'Profile: Offers Section',
+                            ),
+                          if (current.allowOnlineOrders)
+                            const _DetailBadge(Icons.shopping_cart_outlined, 'Online Orders'),
+                          if (current.allowTableQrOrders)
+                            const _DetailBadge(Icons.qr_code_2_rounded, 'Table QR'),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFE),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: _cardBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Coupon Enabled',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _inkDark),
+                              ),
+                            ),
+                            CupertinoSwitch(
+                              value: current.isActive,
+                              activeTrackColor: _primaryBlue,
+                              onChanged: (_) async {
+                                await _toggleCouponStatus(current);
+                                setSheetState(() {});
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => CouponRedemptionReportScreen(coupon: current),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.analytics_outlined, size: 16, color: _primaryBlue),
+                              label: const Text(
+                                'Redemptions',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _primaryBlue),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: _cardBorder),
+                                padding: const EdgeInsets.symmetric(vertical: 11),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _openCouponWizard(current);
+                              },
+                              icon: const Icon(Icons.edit_rounded, size: 16, color: Colors.white),
+                              label: const Text(
+                                'Edit',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _primaryBlue,
+                                padding: const EdgeInsets.symmetric(vertical: 11),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Delete Coupon',
+                            icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _deleteCoupon(current);
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  void _openCouponFilterSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return OfferThemeScope(
+          child: StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              Widget chipPill(String label, bool sel, VoidCallback onTap) {
+                return InkWell(
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(20),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: sel ? _primaryBlue : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: sel ? _primaryBlue : _cardBorder),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x080F172A),
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: sel ? Colors.white : _inkDark,
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              return SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFCBD5E1),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Filter & Sort Offers',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _inkDark),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              setState(() {
+                                _offerTypeFilter = 'all';
+                                _channelFilter = 'all';
+                                _sortBy = 'newest';
+                              });
+                              Navigator.pop(ctx);
+                            },
+                            child: const Text(
+                              'Reset',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _primaryBlue),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Offer Type', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _inkMuted)),
+                      const SizedBox(height: 7),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: [
+                          for (final t in const [
+                            ('all', 'All Types'),
+                            ('percentage', 'Percentage'),
+                            ('flat', 'Flat'),
+                            ('free_gift', 'Free Gift'),
+                            ('bogo', 'BOGO'),
+                            ('promotional', 'Promotional'),
+                            ('custom', 'Custom'),
+                          ])
+                            chipPill(t.$2, _offerTypeFilter == t.$1, () {
+                              setState(() => _offerTypeFilter = t.$1);
+                              setSheetState(() {});
+                            }),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Order Channel', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _inkMuted)),
+                      const SizedBox(height: 7),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: [
+                          for (final ch in const [
+                            ('all', 'All Channels'),
+                            ('online', 'Online Orders'),
+                            ('table_qr', 'Table QR'),
+                            ('pos', 'POS Counter'),
+                          ])
+                            chipPill(ch.$2, _channelFilter == ch.$1, () {
+                              setState(() => _channelFilter = ch.$1);
+                              setSheetState(() {});
+                            }),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Text('Sort By', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _inkMuted)),
+                      const SizedBox(height: 7),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: [
+                          for (final s in const [
+                            ('newest', 'Newest'),
+                            ('most_used', 'Most Redeemed'),
+                            ('highest_value', 'Highest Discount'),
+                          ])
+                            chipPill(s.$2, _sortBy == s.$1, () {
+                              setState(() => _sortBy = s.$1);
+                              setSheetState(() {});
+                            }),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  String _formatDateRange(DateTime? start, DateTime? end) {
+    if (start == null && end == null) return 'No Expiry';
+    if (start != null && end != null) {
+      return '${_shortDate.format(start)} - ${_shortDate.format(end)}';
+    }
+    if (end != null) return 'Till ${_shortDate.format(end)}';
+    return 'From ${_shortDate.format(start!)}';
+  }
+}
+
+class _StatKpiTile extends StatelessWidget {
+  final String label;
+  final int value;
+  final IconData icon;
+  final Color haloColor;
+  final List<Color> badgeGradient;
+  final Color iconColor;
+  final Color bgTint;
+  final Color borderTint;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _StatKpiTile({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.haloColor,
+    required this.badgeGradient,
+    required this.iconColor,
+    required this.bgTint,
+    required this.borderTint,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+          decoration: BoxDecoration(
+            color: bgTint,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? OfferUiTokens.primaryBlue : borderTint,
+              width: selected ? 1.6 : 1.0,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0B0F172A),
+                blurRadius: 10,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Double-ring glossy 3D badge matching HD reference
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: haloColor,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: badgeGradient,
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.45),
+                        width: 0.9,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: badgeGradient.last.withValues(alpha: 0.30),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Icon(icon, color: iconColor, size: 14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '$value',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: OfferUiTokens.inkDark,
+                  height: 1.0,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: OfferUiTokens.inkMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchInputBar extends StatelessWidget {
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String> onChanged;
+
+  const _SearchInputBar({
+    required this.controller,
+    required this.hintText,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 44,
+      decoration: OfferUiTokens.pillDecoration(radius: 22),
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        style: OfferUiTokens.inputTextStyle(fontSize: 12),
+        decoration: InputDecoration(
+          hintText: hintText,
+          hintStyle: const TextStyle(
+            fontSize: 12,
+            color: Color(0xFF94A3B8),
+            fontWeight: FontWeight.w500,
+          ),
+          prefixIcon: const Icon(Icons.search_rounded, size: 19, color: Color(0xFF475569)),
+          suffixIcon: controller.text.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 16, color: Color(0xFF64748B)),
+                  onPressed: () {
+                    controller.clear();
+                    onChanged('');
+                  },
+                )
+              : null,
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterIconButton extends StatelessWidget {
+  final bool hasActiveFilters;
+  final VoidCallback onTap;
+
+  const _FilterIconButton({required this.hasActiveFilters, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: OfferUiTokens.pillDecoration(
+            radius: 14,
+            borderColor: hasActiveFilters ? OfferUiTokens.primaryBlue : OfferUiTokens.pillBorder,
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              const Icon(Icons.filter_alt_outlined, size: 18, color: OfferUiTokens.primaryBlue),
+              if (hasActiveFilters)
+                Positioned(
+                  top: 7,
+                  right: 7,
+                  child: Container(
+                    width: 6.5,
+                    height: 6.5,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFEF4444),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterCountChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterCountChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 9.5, vertical: 5.5),
+        decoration: BoxDecoration(
+          color: selected ? OfferUiTokens.primaryBlue : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? OfferUiTokens.primaryBlue : OfferUiTokens.pillBorder,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x060F172A),
+              blurRadius: 6,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: 10.0,
+            fontWeight: FontWeight.w800,
+            color: selected ? Colors.white : const Color(0xFF334155),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailBadge extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _DetailBadge(this.icon, this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12.5, color: const Color(0xFF475569)),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF334155),
             ),
           ),
         ],

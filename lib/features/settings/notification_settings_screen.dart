@@ -10,11 +10,12 @@ import '../../core/services/sound_service.dart';
 import '../../core/services/order_alert_permission_service.dart';
 import '../../core/services/fcm_service.dart';
 import '../../core/theme/notification_screen_theme.dart';
+import '../../core/widgets/neumorphic_top_header.dart';
 import '../notifications/services/notification_permission_helper.dart';
 
 /// Clean Neumorphic Theme styling
 class _NeumorphicStyle {
-  static const Color background = Color(0xFFF3F7F8);
+  static const Color background = NeumorphicHeaderColors.pageBackground;
   static const Color sunken = Color(0xFFF8FAFC);
   static const Color border = Color(0xFFE2E8F0);
 
@@ -615,25 +616,6 @@ class _NotificationSettingsScreenState
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: _NeumorphicStyle.background,
-    appBar: AppBar(
-      backgroundColor: const Color(0xFF031024),
-      foregroundColor: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      leading: IconButton(
-        tooltip: 'Back',
-        onPressed: () => Navigator.maybePop(context),
-        icon: const Icon(Icons.arrow_back_rounded),
-      ),
-      title: const Text(
-        'Notification settings',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 20,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    ),
     body: SafeArea(
       bottom: false,
       child: Center(
@@ -641,6 +623,22 @@ class _NotificationSettingsScreenState
           constraints: const BoxConstraints(maxWidth: 760),
           child: Column(
             children: [
+              NeumorphicTopHeaderCapsule(
+                onLogoTap: () => Navigator.maybePop(context),
+                leadingLogo: const Tooltip(
+                  message: 'Back',
+                  child: Center(
+                    child: Icon(
+                      Icons.arrow_back_rounded,
+                      color: NeumorphicHeaderColors.navyText,
+                      size: 19,
+                    ),
+                  ),
+                ),
+                brandBadge: const NeumorphicHeaderTitlePill(
+                  title: 'Notification settings',
+                ),
+              ),
               if (_isLoading)
                 const LinearProgressIndicator(
                   minHeight: 2,

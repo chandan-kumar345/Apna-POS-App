@@ -176,7 +176,7 @@ class _ItemCustomizationSheetState extends State<ItemCustomizationSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenHeight = MediaQuery.sizeOf(context).height;
     final sheetHeight = screenHeight * 0.65;
 
     return Container(

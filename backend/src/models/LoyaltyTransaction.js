@@ -27,6 +27,9 @@ const loyaltyTransactionSchema = new mongoose.Schema(
     earnKey: {
       type: String,
     },
+    redeemKey: {
+      type: String,
+    },
     type: {
       type: String,
       enum: ['earn', 'redeem', 'adjustment'],
@@ -126,6 +129,10 @@ loyaltyTransactionSchema.index({ whatsappMessageId: 1 }, { sparse: true });
 loyaltyTransactionSchema.index(
   { businessId: 1, earnKey: 1 },
   { unique: true, partialFilterExpression: { earnKey: { $exists: true } } }
+);
+loyaltyTransactionSchema.index(
+  { businessId: 1, redeemKey: 1 },
+  { unique: true, partialFilterExpression: { redeemKey: { $exists: true } } }
 );
 loyaltyTransactionSchema.index(
   { whatsappStatus: 1, 'whatsappMetadata.nextRetryAt': 1 },

@@ -4,7 +4,6 @@ import 'package:apna_pos/core/models/table_model.dart';
 import 'package:apna_pos/core/models/user_model.dart';
 import 'package:apna_pos/core/services/network_service.dart';
 import 'package:apna_pos/core/services/sound_service.dart';
-import 'package:apna_pos/core/widgets/pos_screen_top_header.dart';
 import 'package:apna_pos/features/settings/table_qr_download_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,20 +72,25 @@ void main() {
     NetworkService().dispose();
   });
 
-  testWidgets('TableQrDownloadScreen renders blue POS header, curved white sheet, equal buttons, and exact standee texts', (tester) async {
+  testWidgets('TableQrDownloadScreen renders curved white sheet without top header, equal buttons, and exact standee texts', (tester) async {
     await tester.runAsync(() async {
       for (final width in const [360.0, 412.0]) {
         tester.view.physicalSize = Size(width, 915);
         tester.view.devicePixelRatio = 1.0;
 
         await tester.pumpWidget(
-          const MaterialApp(home: TableQrDownloadScreen()),
+          MaterialApp(
+            home: TableQrDownloadScreen(
+              key: ValueKey('table_qr_screen_$width'),
+            ),
+          ),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        // 1. Blue top header with PosScreenTopHeader above curved white sheet
-        expect(find.byType(PosScreenTopHeader), findsOneWidget);
+        // 1. Top PosScreenTopHeader removed, curved white sheet retained cleanly
+        expect(find.byTooltip('Notifications'), findsNothing);
+        expect(find.byTooltip('Khazana Wallet'), findsNothing);
         final sheetContainer = tester.widget<Container>(
           find.byKey(const ValueKey('table_qr_curved_sheet')),
         );
@@ -95,17 +99,48 @@ void main() {
           sheetDeco.borderRadius,
           const BorderRadius.vertical(top: Radius.circular(32)),
         );
-        expect(
-          tester.getTopLeft(find.byKey(const ValueKey('table_qr_curved_sheet'))).dy,
-          greaterThanOrEqualTo(
-            tester.getBottomLeft(find.byType(PosScreenTopHeader)).dy - 1,
-          ),
-        );
 
-        // 2. Exact labels and texts matching mockup
-        expect(find.text('Table QR Standee'), findsOneWidget);
+        // 2. Exact labels, graphics, and texts matching mockup
+        expect(find.text('Table QR'), findsOneWidget);
         expect(find.text('Download All'), findsOneWidget);
-        expect(find.text('Search table (e.g. 01, Table 5)...'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Image &&
+                w.image is AssetImage &&
+                (w.image as AssetImage).assetName ==
+                    'assets/images/table_qr_cafe_cluster.png',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Image &&
+                w.image is AssetImage &&
+                (w.image as AssetImage).assetName ==
+                    'assets/images/table_qr_left_leaves.png',
+          ),
+          findsNothing,
+        );
+        expect(find.text('Search table (01, T5)...'), findsOneWidget);
+
+        final artRect = tester.getRect(
+          find.byKey(const ValueKey('table_qr_header_art_box')),
+        );
+        final searchRect = tester.getRect(
+          find.byKey(const ValueKey('table_qr_search_field_box')),
+        );
+        final downloadAllRect = tester.getRect(
+          find.byKey(const ValueKey('table_qr_download_all_btn')),
+        );
+        expect(artRect.bottom, lessThanOrEqualTo(searchRect.top));
+        expect(artRect.bottom, lessThanOrEqualTo(downloadAllRect.top));
+        expect(downloadAllRect.left, greaterThan(searchRect.right));
+        expect(
+          (downloadAllRect.center.dy - searchRect.center.dy).abs(),
+          lessThan(4),
+        );
         expect(find.text('Standee Background'), findsOneWidget);
         expect(find.text('Ocean Sapphire'), findsOneWidget);
         expect(find.text('All Tables (2)'), findsOneWidget);
@@ -127,6 +162,27 @@ void main() {
         final previewSize = tester.getSize(find.byKey(const ValueKey('table_qr_preview_btn_1')));
         expect(shareSize.width, closeTo(previewSize.width, 0.5));
         expect(shareSize.height, closeTo(previewSize.height, 0.5));
+
+        // 4. Scrolling keeps Table QR + cafe graphic pinned while content scrolls beneath
+        final titleBefore = tester.getRect(find.text('Table QR'));
+        final artBefore = tester.getRect(
+          find.byKey(const ValueKey('table_qr_header_art_box')),
+        );
+        await tester.drag(
+          find.byType(SingleChildScrollView).first,
+          const Offset(0, -180),
+        );
+        await tester.pump();
+        final titleAfter = tester.getRect(find.text('Table QR'));
+        final artAfter = tester.getRect(
+          find.byKey(const ValueKey('table_qr_header_art_box')),
+        );
+        final searchAfter = tester.getRect(
+          find.byKey(const ValueKey('table_qr_search_field_box')),
+        );
+        expect(titleAfter.top, equals(titleBefore.top));
+        expect(artAfter.top, equals(artBefore.top));
+        expect(searchAfter.top, lessThan(searchRect.top));
 
         expect(tester.takeException(), isNull);
       }

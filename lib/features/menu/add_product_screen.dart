@@ -747,7 +747,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
             isCalcVariant = false;
           }
 
-          final screenWidth = MediaQuery.of(context).size.width;
+          final screenWidth = MediaQuery.sizeOf(context).width;
           final dialogWidth = screenWidth > 600 ? 460.0 : (screenWidth * 0.9).clamp(300.0, 460.0);
 
           return AlertDialog(
@@ -1299,7 +1299,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
   // --- Sticky Bottom Save Button ---
   Widget _buildStickyBottomBar() {
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
     return Container(
       padding: EdgeInsets.fromLTRB(

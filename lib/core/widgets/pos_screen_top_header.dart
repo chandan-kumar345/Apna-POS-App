@@ -3,12 +3,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../database/database_service.dart';
-import '../services/sound_service.dart';
 import '../services/wallet_service.dart';
 import '../widgets/glass_company_name_badge.dart';
+import '../widgets/neumorphic_top_header.dart';
 import '../../features/dashboard/main_layout.dart';
 import '../../features/notifications/screens/notifications_screen.dart';
-import '../../features/notifications/services/notification_service.dart';
 
 class SmoothBrandLogoWidget extends StatelessWidget {
   final double size;
@@ -177,76 +176,46 @@ class PosScreenTopHeader extends StatelessWidget {
     final rest = db.restaurant;
     final user = db.currentUser;
     final companyTitle = storeTitle ?? rest?.name ?? user?.companyName ?? 'Pizza 47';
+    final effectiveLogoTap =
+        onLogoTap ?? onStoreTap ?? () => _handleLogoOrStoreTap(context, companyTitle);
+    final effectiveStoreTap =
+        onStoreTap ?? onLogoTap ?? () => _handleLogoOrStoreTap(context, companyTitle);
 
-    return RepaintBoundary(
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8.5),
-        color: Colors.transparent,
-        child: Row(
-          children: [
-            Expanded(
-              child: Row(
-                children: [
-                  // Circular Brand Logo (Opens Sidebar on tap)
-                  InkWell(
-                    onTap: onLogoTap ?? onStoreTap ?? () => _handleLogoOrStoreTap(context, companyTitle),
-                    borderRadius: BorderRadius.circular(22),
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      padding: const EdgeInsets.all(2.0),
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black26,
-                            blurRadius: 4,
-                            offset: Offset(0, 1.5),
-                          ),
-                        ],
-                      ),
-                      child: ClipOval(
-                        child: SmoothBrandLogoWidget(
-                          size: 40,
-                          logoPath: db.companyLogoPath,
-                          companyName: companyTitle,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-
-                  // Glass Company Name Badge (with live status dot, opens Sidebar on tap)
-                  Flexible(
-                    child: GlassCompanyNameBadge(
-                      name: companyTitle,
-                      hasDropdown: false,
-                      isDropdownOpen: false,
-                      isNeumorphic: false,
-                      showConnectionStatus: showStatusBadge,
-                      onTap: onStoreTap ?? onLogoTap ?? () => _handleLogoOrStoreTap(context, companyTitle),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // WALLET KHAZANA BUTTON
-            if (showWallet) ...[
-              const SizedBox(width: 9),
-              _buildWalletButton(context),
-            ],
-
-            // NOTIFICATION BELL BUTTON
-            if (showNotifications) ...[
-              const SizedBox(width: 9),
-              _buildNotificationBellButton(context),
-            ],
-          ],
-        ),
+    return NeumorphicTopHeaderCapsule(
+      onLogoTap: effectiveLogoTap,
+      leadingLogo: SmoothBrandLogoWidget(
+        size: 38,
+        logoPath: db.companyLogoPath,
+        companyName: companyTitle,
       ),
+      brandBadge: GlassCompanyNameBadge(
+        name: companyTitle,
+        hasDropdown: false,
+        isDropdownOpen: false,
+        isNeumorphic: true,
+        showConnectionStatus: showStatusBadge,
+        onTap: effectiveStoreTap,
+      ),
+      trailingActions: [
+        if (showWallet)
+          NeumorphicWalletBalancePill(
+            onTap: () => _showWalletInfo(context),
+          ),
+        if (showNotifications)
+          NeumorphicNotificationBellButton(
+            onTap: () {
+              if (onNotificationTap != null) {
+                onNotificationTap!();
+              } else {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const NotificationsScreen(),
+                  ),
+                );
+              }
+            },
+          ),
+      ],
     );
   }
 
@@ -330,46 +299,6 @@ class PosScreenTopHeader extends StatelessWidget {
     );
   }
 
-  Widget _buildWalletButton(BuildContext context) {
-    return Tooltip(
-      message: 'Khazana Wallet',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            SoundService.playButtonClick();
-            _showWalletInfo(context);
-          },
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.25),
-                width: 1.1,
-              ),
-            ),
-            child: Image.asset(
-              'assets/images/wallet_icon.png',
-              width: 22,
-              height: 22,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Icon(
-                Icons.account_balance_wallet_outlined,
-                color: Colors.white,
-                size: 20,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _showWalletInfo(BuildContext context) {
     WalletService().getWalletDetails().then((_) {}, onError: (_) {});
     final balance = WalletService().balance;
@@ -380,88 +309,6 @@ class PosScreenTopHeader extends StatelessWidget {
         ),
         duration: const Duration(seconds: 2),
       ),
-    );
-  }
-
-  Widget _buildNotificationBellButton(BuildContext context) {
-    return AnimatedBuilder(
-      animation: NotificationService(),
-      builder: (context, _) {
-        final unreadCount = NotificationService().unreadCount;
-        final hasNotification = unreadCount > 0 ||
-            NotificationService().notifications.any((n) => !n.isRead);
-
-        return Tooltip(
-          message: hasNotification
-              ? 'Notifications ($unreadCount unread)'
-              : 'Notifications',
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                if (onNotificationTap != null) {
-                  onNotificationTap!();
-                } else {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const NotificationsScreen(),
-                    ),
-                  );
-                }
-              },
-              borderRadius: BorderRadius.circular(18),
-              child: Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.25),
-                    width: 1.1,
-                  ),
-                ),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    const Icon(
-                      Icons.notifications_none_rounded,
-                      color: Colors.white,
-                      size: 19,
-                    ),
-                    if (hasNotification)
-                      Positioned(
-                        top: 2.5,
-                        right: 2.5,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFF051C48),
-                              width: 1.2,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x66EF4444),
-                                blurRadius: 3,
-                                offset: Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }

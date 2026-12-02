@@ -268,14 +268,14 @@ class _LoyaltyProgramDetailsScreenState
           return SafeArea(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(ctx).size.height * 0.78,
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
               ),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   18,
                   14,
                   18,
-                  MediaQuery.of(ctx).viewInsets.bottom + 18,
+                  MediaQuery.viewInsetsOf(ctx).bottom + 18,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -676,7 +676,7 @@ class _LoyaltyProgramDetailsScreenState
 
           return SafeArea(
             child: SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.78,
+              height: MediaQuery.sizeOf(ctx).height * 0.78,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: Column(

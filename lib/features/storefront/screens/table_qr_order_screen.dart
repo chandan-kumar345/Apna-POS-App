@@ -1397,6 +1397,47 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                     ),
                   ),
                 )
+              else if (_tablePayments.showOptionsMode == 'dropdown')
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: _blue, width: 1.4),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: _effectiveTablePayment,
+                      isExpanded: true,
+                      items: _tablePayments.options
+                          .map(
+                            (opt) => DropdownMenuItem<String>(
+                              value: opt.value,
+                              enabled: opt.eligible,
+                              child: Text(
+                                opt.ineligibleReason ?? opt.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: _busy
+                          ? null
+                          : (next) {
+                              if (next == null) return;
+                              setState(() => _selectedTablePayment = next);
+                            },
+                    ),
+                  ),
+                )
               else
                 Column(
                   children: _tablePayments.options.map((opt) {

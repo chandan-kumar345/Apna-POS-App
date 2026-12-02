@@ -672,4 +672,466 @@ describe('Loyalty Cashback WhatsApp Delivery Tracking, Webhook & Idempotent Retr
       else process.env.WHATSAPP_ACCESS_TOKEN = origWaToken;
     }
   });
+
+  test('6. Order with cashback redemption + earn sends ONLY loyalty_cashback_redeemed Utility template with redeemed, earned, and updated balance', async () => {
+    process.env.NODE_ENV = 'development';
+    await CustomerLoyalty.create({
+      businessId,
+      customerPhone: '9811112222',
+      customerName: 'Karan Mehta',
+      cashbackBalance: 98.81,
+      totalCashbackEarned: 98.81,
+      totalVisits: 2,
+    });
+
+    // Program gives 5% cashback on orders >= ₹100
+    await request(app)
+      .put('/api/v1/loyalty/programs/prog_cashback_wa')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_wa',
+        type: 'cashback',
+        title: '5% Cashback',
+        cashbackType: 'percentage',
+        cashbackPercentage: 5,
+        minimumOrder: 100,
+        maximumCashback: 500,
+        isActive: true,
+        status: 'active',
+      })
+      .expect(200);
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        messaging_product: 'whatsapp',
+        messages: [{ id: 'wamid.redeem_combined_1' }],
+      }),
+    });
+
+    // Order payable ₹400 after ₹60 cashback redemption => earns 5% = ₹20; final balance = 98.81 - 60 + 20 = 58.81
+    const order = await Order.create({
+      businessId,
+      orderNumber: 'ORD-REDEEM-EARN-1',
+      orderType: 'dineIn',
+      customerName: 'Karan Mehta',
+      customerPhone: '9811112222',
+      items: [{ name: 'Farmhouse Pizza', price: 460, quantity: 1 }],
+      subtotal: 460,
+      discountAmount: 60,
+      loyaltyDiscountAmount: 60,
+      loyaltyPointsRedeemed: 60,
+      loyaltyStageId: 'cashback_custom',
+      loyaltyRedeemed: true,
+      totalAmount: 400,
+      status: 'completed',
+      isPaid: true,
+    });
+
+    const settleRes = await loyaltyService.awardPointsForCompletedOrder(businessId, order);
+    expect(settleRes.earned).toBe(true);
+    expect(settleRes.redeemed).toBe(true);
+    expect(settleRes.cashbackRedeemed).toBe(60);
+    expect(settleRes.cashbackAwarded).toBe(20);
+    expect(settleRes.newCashbackBalance).toBe(58.81);
+    expect(settleRes.whatsappNotification.kind).toBe('redeem');
+    expect(settleRes.whatsappNotification.templateName).toBe('loyalty_cashback_redeemed:en_US');
+
+    // Only ONE WhatsApp template call made (loyalty_cashback_redeemed) — never duplicate earn message
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const sentPayload = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(sentPayload.template.name).toBe('loyalty_cashback_redeemed');
+    expect(sentPayload.template.components[0].parameters.map((p) => p.text)).toEqual([
+      'Pizza 47',
+      '60',
+      '20',
+      '58.81',
+    ]);
+
+    // Legacy fallback redeemLoyaltyPoints call on same order is idempotent (no second deduction, no second WA)
+    const fallbackRedeem = await loyaltyService.redeemLoyaltyPoints(
+      businessId,
+      '9811112222',
+      order._id.toString(),
+      'cashback_custom',
+      60,
+      60,
+      'ORD-REDEEM-EARN-1'
+    );
+    expect(fallbackRedeem.alreadyRedeemed).toBe(true);
+    expect(fallbackRedeem.remainingCashbackBalance).toBe(58.81);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    const cl = await CustomerLoyalty.findOne({ businessId, customerPhone: '9811112222' });
+    expect(cl.cashbackBalance).toBe(58.81);
+
+    // Earn transaction's separate WA must stay suppressed (not_applicable)
+    const earnTx = await LoyaltyTransaction.findOne({ businessId, orderId: order._id, type: 'earn' });
+    const redeemTx = await LoyaltyTransaction.findOne({ businessId, orderId: order._id, type: 'redeem' });
+    expect(earnTx.whatsappStatus).toBe('not_applicable');
+    expect(earnTx.whatsappMetadata.suppressedByRedeemNotification).toBe(true);
+    expect(redeemTx.whatsappTemplateName).toBe('loyalty_cashback_redeemed:en_US');
+    expect(redeemTx.whatsappMetadata.cashbackRedeemed).toBe(60);
+    expect(redeemTx.whatsappMetadata.cashbackEarned).toBe(20);
+    expect(redeemTx.whatsappMetadata.availableBalance).toBe(58.81);
+  });
+
+  test('7. Redeem-only order (earned=0) sends loyalty_cashback_redeemed and retry works without double-deducting', async () => {
+    process.env.NODE_ENV = 'development';
+    await CustomerLoyalty.create({
+      businessId,
+      customerPhone: '9833334444',
+      customerName: 'Pooja Nair',
+      cashbackBalance: 120,
+      totalCashbackEarned: 120,
+      totalVisits: 3,
+    });
+
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      json: async () => ({ error: { code: 131056, message: 'Rate limited' } }),
+    });
+
+    // Order total ₹80 < ₹100 minimumOrder -> earns 0 cashback, redeems ₹60
+    const order = await Order.create({
+      businessId,
+      orderNumber: 'ORD-REDEEM-ONLY-1',
+      orderType: 'takeaway',
+      customerName: 'Pooja Nair',
+      customerPhone: '9833334444',
+      items: [{ name: 'Garlic Bread', price: 140, quantity: 1 }],
+      subtotal: 140,
+      discountAmount: 60,
+      loyaltyDiscountAmount: 60,
+      loyaltyPointsRedeemed: 60,
+      loyaltyStageId: 'cashback_custom',
+      loyaltyRedeemed: true,
+      totalAmount: 80,
+      status: 'completed',
+      isPaid: true,
+    });
+
+    const settleRes = await loyaltyService.awardPointsForCompletedOrder(businessId, order);
+    expect(settleRes.earned).toBe(false);
+    expect(settleRes.redeemed).toBe(true);
+    expect(settleRes.cashbackRedeemed).toBe(60);
+    expect(settleRes.newCashbackBalance).toBe(60);
+    expect(settleRes.whatsappNotification.status).toBe('failed');
+
+    const failSent = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(failSent.template.name).toBe('loyalty_cashback_redeemed');
+    expect(failSent.template.components[0].parameters.map((p) => p.text)).toEqual([
+      'Pizza 47',
+      '60',
+      '0',
+      '60',
+    ]);
+
+    // Retry failed redeem notification without deducting twice
+    global.fetch = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        messaging_product: 'whatsapp',
+        messages: [{ id: 'wamid.redeem_retry_1' }],
+      }),
+    });
+
+    const retryRes = await request(app)
+      .post(`/api/v1/loyalty/transactions/${settleRes.transactionId}/retry-notification`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({});
+
+    expect(retryRes.status).toBe(200);
+    expect(retryRes.body.success).toBe(true);
+    expect(retryRes.body.data.type).toBe('redeem');
+    expect(retryRes.body.data.notification.templateName).toBe('loyalty_cashback_redeemed:en_US');
+
+    const cl = await CustomerLoyalty.findOne({ businessId, customerPhone: '9833334444' });
+    expect(cl.cashbackBalance).toBe(60);
+    expect(cl.totalCashbackRedeemed).toBe(60);
+  });
+
+  test('8. POST /api/v1/orders with loyaltyDiscountAmount settles cashback and sends loyalty_cashback_redeemed; earn-only order sends loyalty_cashback_earned', async () => {
+    process.env.NODE_ENV = 'development';
+    await CustomerLoyalty.create({
+      businessId,
+      customerPhone: '9844445555',
+      customerName: 'Vikram Gill',
+      cashbackBalance: 100,
+      totalCashbackEarned: 100,
+      totalVisits: 2,
+    });
+
+    await request(app)
+      .put('/api/v1/loyalty/programs/prog_cashback_wa')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        id: 'prog_cashback_wa',
+        type: 'cashback',
+        title: '10% Cashback',
+        cashbackType: 'percentage',
+        cashbackPercentage: 10,
+        minimumOrder: 100,
+        maximumCashback: 500,
+        isActive: true,
+        status: 'active',
+      })
+      .expect(200);
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        messaging_product: 'whatsapp',
+        messages: [{ id: 'wamid.order_api_1' }],
+      }),
+    });
+
+    // A) Order with cashback redemption sends loyalty_cashback_redeemed
+    const orderRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        orderNumber: 'ORD-API-REDEEM-1',
+        orderType: 'takeaway',
+        status: 'completed',
+        isPaid: true,
+        paymentStatus: 'paid',
+        paymentMethod: 'Cash',
+        customerName: 'Vikram Gill',
+        customerPhone: '9844445555',
+        items: [{ name: 'Farmhouse Pizza', price: 360, quantity: 1 }],
+        subtotal: 360,
+        discountAmount: 60,
+        loyaltyDiscountAmount: 60,
+        loyaltyPointsRedeemed: 60,
+        loyaltyStageId: 'cashback_custom',
+        totalAmount: 300,
+      });
+
+    expect(orderRes.status).toBe(201);
+    // Allow non-blocking post-order loyalty hook to finish
+    await new Promise((r) => setTimeout(r, 250));
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const redeemSent = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(redeemSent.template.name).toBe('loyalty_cashback_redeemed');
+    // Balance: 100 - 60 redeemed + 30 earned (10% of 300) = 70
+    expect(redeemSent.template.components[0].parameters.map((p) => p.text)).toEqual([
+      'Pizza 47',
+      '60',
+      '30',
+      '70',
+    ]);
+
+    // B) Next earn-only order sends loyalty_cashback_earned (never loyalty_cashback_redeemed)
+    global.fetch.mockClear();
+    const earnOnlyRes = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        orderNumber: 'ORD-API-EARN-2',
+        orderType: 'takeaway',
+        status: 'completed',
+        isPaid: true,
+        paymentStatus: 'paid',
+        paymentMethod: 'UPI',
+        customerName: 'Vikram Gill',
+        customerPhone: '9844445555',
+        items: [{ name: 'Margherita', price: 500, quantity: 1 }],
+        subtotal: 500,
+        totalAmount: 500,
+      });
+
+    expect(earnOnlyRes.status).toBe(201);
+    await new Promise((r) => setTimeout(r, 250));
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const earnSent = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(earnSent.template.name).toBe('loyalty_cashback_earned');
+    // Balance: 70 + 50 earned (10% of 500) = 120
+    expect(earnSent.template.components[0].parameters.map((p) => p.text)).toEqual([
+      'Vikram Gill',
+      '50',
+      'Pizza 47',
+      '120',
+    ]);
+  });
+
+  test('9. Removes legacy order_cashback_update mapping from cashback earn dispatch', async () => {
+    process.env.NODE_ENV = 'development';
+    global.fetch = jest.fn().mockImplementation(async (_url, opts) => {
+      const payload = JSON.parse(opts.body);
+      if (payload.type === 'template') {
+        return {
+          ok: false,
+          status: 400,
+          json: async () => ({
+            error: {
+              message: 'Template name does not exist in the translation',
+              code: 132001,
+            },
+          }),
+        };
+      }
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: {
+            message: 'Re-engagement message: more than 24 hours have passed since customer last replied',
+            code: 131047,
+          },
+        }),
+      };
+    });
+
+    const result = await whatsappService.sendLoyaltyCashbackEarnedMessage({
+      to: '9876543210',
+      customerName: 'Sonia Kapoor',
+      businessName: 'Pizza 47',
+      cashbackEarned: 45,
+      availableBalance: 95,
+      orderNumber: 'ORD-NO-OLD-TPL',
+    });
+
+    expect(result.success).toBe(false);
+    const attemptedTemplates = global.fetch.mock.calls
+      .map(([, opts]) => JSON.parse(opts.body))
+      .filter((b) => b.type === 'template')
+      .map((b) => `${b.template.name}:${b.template.language.code}`);
+
+    expect(attemptedTemplates).toEqual([
+      'loyalty_cashback_earned:en_US',
+      'loyalty_cashback_earned:en',
+    ]);
+    expect(attemptedTemplates.some((t) => t.startsWith('order_cashback_update'))).toBe(false);
+  });
+
+  test('10. Settling KOT with newly entered customerPhone and loyaltyDiscountAmount sends loyalty_cashback_redeemed to that number', async () => {
+    process.env.NODE_ENV = 'development';
+    await CustomerLoyalty.create({
+      businessId,
+      customerPhone: '9855556666',
+      customerName: 'Neha Verma',
+      cashbackBalance: 100,
+      totalCashbackEarned: 100,
+      totalVisits: 1,
+    });
+
+    const kotOrder = await Order.create({
+      businessId,
+      orderNumber: 'ORD-KOT-SETTLE-1',
+      orderType: 'dineIn',
+      tableNumber: 'T3',
+      status: 'preparing',
+      isPaid: false,
+      paymentStatus: 'pending',
+      items: [{ name: 'Paneer Pizza', price: 350, quantity: 1 }],
+      subtotal: 350,
+      totalAmount: 350,
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        messaging_product: 'whatsapp',
+        messages: [{ id: 'wamid.kot_settle_redeem_1' }],
+      }),
+    });
+
+    const settleRes = await request(app)
+      .post(`/api/v1/orders/${kotOrder._id}/settle`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        paymentMethod: 'UPI',
+        customerName: 'Neha Verma',
+        customerPhone: '+91 9855556666',
+        loyaltyDiscountAmount: 50,
+        loyaltyPointsRedeemed: 50,
+        loyaltyStageId: 'cashback_custom',
+        discountAmount: 50,
+        totalAmount: 300,
+      });
+
+    expect(settleRes.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 250));
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(sent.to).toBe('919855556666');
+    expect(sent.template.name).toBe('loyalty_cashback_redeemed');
+    // Balance: 100 - 50 redeemed + 30 earned (10% of 300) = 80
+    expect(sent.template.components[0].parameters.map((p) => p.text)).toEqual([
+      'Pizza 47',
+      '50',
+      '30',
+      '80',
+    ]);
+  });
+
+  test('11. Concurrent awardPointsForCompletedOrder and redeemLoyaltyPoints with local orderId serialize cleanly', async () => {
+    process.env.NODE_ENV = 'development';
+    await CustomerLoyalty.create({
+      businessId,
+      customerPhone: '9866667777',
+      customerName: 'Arjun',
+      cashbackBalance: 120,
+      totalCashbackEarned: 120,
+      totalVisits: 2,
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        messaging_product: 'whatsapp',
+        messages: [{ id: 'wamid.concurrent_redeem_1' }],
+      }),
+    });
+
+    const order = await Order.create({
+      businessId,
+      orderNumber: 'ORD-RACE-SAFE-1',
+      orderType: 'takeaway',
+      customerName: 'Arjun',
+      customerPhone: '9866667777',
+      items: [{ name: 'Pasta', price: 250, quantity: 1 }],
+      subtotal: 250,
+      discountAmount: 50,
+      loyaltyDiscountAmount: 50,
+      loyaltyPointsRedeemed: 50,
+      loyaltyStageId: 'cashback_custom',
+      loyaltyRedeemed: true,
+      totalAmount: 200,
+      status: 'completed',
+      isPaid: true,
+    });
+
+    await Promise.all([
+      loyaltyService.awardPointsForCompletedOrder(businessId, order),
+      loyaltyService.redeemLoyaltyPoints(
+        businessId,
+        '9866667777',
+        'ord_local_temp_123',
+        'cashback_custom',
+        50,
+        50,
+        'ORD-RACE-SAFE-1'
+      ),
+    ]);
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const cl = await CustomerLoyalty.findOne({ businessId, customerPhone: '9866667777' });
+    // Started 120 - 50 redeemed + 20 earned (10% of 200) = 90
+    expect(cl.cashbackBalance).toBe(90);
+    expect(cl.totalCashbackRedeemed).toBe(50);
+
+    const redeemTxs = await LoyaltyTransaction.find({ businessId, orderNumber: 'ORD-RACE-SAFE-1', type: 'redeem' });
+    expect(redeemTxs).toHaveLength(1);
+  });
 });

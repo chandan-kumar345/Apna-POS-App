@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../core/theme/notification_screen_theme.dart';
+import '../../../core/widgets/neumorphic_top_header.dart';
 import '../../../core/services/fcm_service.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
@@ -235,48 +236,29 @@ class _NotificationsScreenState extends State<_NotificationsContent>
     final groupedNotifs = _groupNotificationsChronologically(notifications);
 
     return Scaffold(
-      backgroundColor: const Color(
-        0xFF031024,
-      ), // Signature Midnight Navy matching the app
+      backgroundColor: NeumorphicHeaderColors.pageBackground,
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              Color(0xFF031024), // Deep Midnight Navy
-              Color(0xFF072146), // Rich Royal Navy
-              Color(0xFF0A2E5C), // Deep Indigo Blue
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
+        color: NeumorphicHeaderColors.pageBackground,
         child: SafeArea(
           bottom: true,
           child: Column(
             children: [
-              // 1. Top Header Bar (Signature Apna POS Deep Navy Bar)
+              // 1. Top Header Bar (Option 5B curved porcelain capsule)
               _buildAppHeader(unreadCount, notifications.isNotEmpty),
 
-              // 2. Active Notifications Workspace (Curved Top Container wrapping the screen like POS)
+              // 2. Active Notifications Workspace (Unified light surface below header)
               Expanded(
                 child: Container(
                   width: double.infinity,
                   decoration: const BoxDecoration(
                     color: Color(0xFFEFF2F6), // Neumorphism soft background
                     borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(28),
+                      top: Radius.circular(24),
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Color(0x33000000),
-                        blurRadius: 16,
-                        offset: Offset(0, -4),
-                      ),
-                    ],
                   ),
                   child: ClipRRect(
                     borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(28),
+                      top: Radius.circular(24),
                     ),
                     child: Center(
                       child: ConstrainedBox(
@@ -410,90 +392,86 @@ class _NotificationsScreenState extends State<_NotificationsContent>
     );
   }
 
-  /// Top Header with signature Apna POS dark navy gradient, back button, and actions
-  Widget _buildAppHeader(int unreadCount, bool hasNotifications) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: 'Back',
-              onPressed: () => Navigator.maybePop(context),
-              icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+  /// Top Header matching Option 5B curved light neumorphism capsule
+  Widget _buildAppHeader(int unreadCount, bool hasNotifications) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: NeumorphicTopHeaderCapsule(
+        onLogoTap: () => Navigator.maybePop(context),
+        leadingLogo: const Tooltip(
+          message: 'Back',
+          child: Center(
+            child: Icon(
+              Icons.arrow_back_rounded,
+              color: NeumorphicHeaderColors.navyText,
+              size: 19,
             ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Notifications',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                    ),
+          ),
+        ),
+        brandBadge: NeumorphicHeaderTitlePill(
+          title: 'Notifications',
+          subtitle: unreadCount > 0 ? '$unreadCount unread notifications' : 'All caught up',
+        ),
+        trailingActions: [
+          NeumorphicHeaderCircleButton(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Refresh notifications',
+            onTap: _service.isLoading
+                ? () {}
+                : () => _service.fetchNotifications(
+                    filterType: _selectedFilter,
+                    refresh: true,
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    unreadCount > 0
-                        ? '$unreadCount unread notifications'
-                        : 'All caught up',
-                    style: const TextStyle(
-                      color: Color(0xFFD1DEEC),
-                      fontSize: 13,
-                    ),
+          ),
+          PopupMenuButton<String>(
+            color: Colors.white,
+            surfaceTintColor: Colors.transparent,
+            elevation: 10,
+            shadowColor: const Color(0x33000000),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Color(0xFFE2E8F0), width: 1),
+            ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    NeumorphicHeaderColors.pillTop,
+                    NeumorphicHeaderColors.pillBottom,
+                  ],
+                ),
+                border: Border.all(
+                  color: NeumorphicHeaderColors.pillBorder,
+                  width: 1.0,
+                ),
+                boxShadow: [
+                  const BoxShadow(
+                    color: Colors.white,
+                    offset: Offset(-1.5, -1.5),
+                    blurRadius: 3,
+                  ),
+                  BoxShadow(
+                    color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.44),
+                    offset: const Offset(1.5, 2.5),
+                    blurRadius: 5,
                   ),
                 ],
               ),
-            ),
-            IconButton(
-              tooltip: 'Refresh notifications',
-              onPressed: _service.isLoading
-                  ? null
-                  : () => _service.fetchNotifications(
-                      filterType: _selectedFilter,
-                      refresh: true,
-                    ),
-              icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-            ),
-            PopupMenuButton<String>(
-              color: Colors.white,
-              surfaceTintColor: Colors.transparent,
-              elevation: 10,
-              shadowColor: const Color(0x33000000),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: Color(0xFFE2E8F0), width: 1),
-              ),
-              icon: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.22),
-                    width: 0.8,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x25000000),
-                      offset: Offset(0, 2),
-                      blurRadius: 4,
-                    ),
-                  ],
-                ),
-                child: const Center(
-                  child: Icon(
-                    Icons.more_vert_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
+              child: const Center(
+                child: Icon(
+                  Icons.more_vert_rounded,
+                  color: NeumorphicHeaderColors.navyText,
+                  size: 18,
                 ),
               ),
+            ),
               onSelected: (val) {
                 if (val == 'refresh') {
                   _service.fetchNotifications(
@@ -680,8 +658,7 @@ class _NotificationsScreenState extends State<_NotificationsContent>
           ],
         ),
       ),
-    ),
-  );
+    );
 
   /// Neumorphic Filter Pills
   Widget _buildNeumorphicFilterTabs() {
@@ -1080,7 +1057,7 @@ class _NotificationsScreenState extends State<_NotificationsContent>
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       child: Container(
-        height: MediaQuery.of(context).size.height * 0.6,
+        height: MediaQuery.sizeOf(context).height * 0.6,
         alignment: Alignment.center,
         padding: const EdgeInsets.all(28),
         child: Column(

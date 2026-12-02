@@ -17,7 +17,6 @@ import '../../core/models/table_model.dart';
 import '../../core/navigation/storefront_route.dart';
 import '../../core/network/api_endpoints.dart';
 import '../../core/utils/storefront_share_helper.dart';
-import '../../core/widgets/pos_screen_top_header.dart';
 import '../storefront/screens/customer_storefront_screen.dart';
 
 /// Table Stand Themes for Designer QR Stand Printing (Matching Reference UI)
@@ -130,41 +129,11 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
     ),
   ];
 
-  // Neumorphic Theme Constants (Matching POS Register & Business Hub)
-  static const Color _bgCanvas = Color(0xFFEEF2F6);
-  static const Color _surface = Color(0xFFEEF2F6);
+  // Palette tokens for Table QR redesign
   static const Color _textDark = Color(0xFF0F172A);
   static const Color _textMuted = Color(0xFF64748B);
   static const Color _blueBrand = Color(0xFF0052FF);
   static const Color _navyBrand = Color(0xFF051C48);
-
-  static List<BoxShadow> get _neumorphicRaised => [
-        BoxShadow(
-          color: Colors.white.withValues(alpha: 0.95),
-          offset: const Offset(-4, -4),
-          blurRadius: 10,
-          spreadRadius: 0,
-        ),
-        BoxShadow(
-          color: const Color(0xFFC5D1E0).withValues(alpha: 0.7),
-          offset: const Offset(4, 4),
-          blurRadius: 10,
-          spreadRadius: 0,
-        ),
-      ];
-
-  static List<BoxShadow> get _neumorphicSunken => [
-        BoxShadow(
-          color: const Color(0xFFC5D1E0).withValues(alpha: 0.6),
-          offset: const Offset(2, 2),
-          blurRadius: 4,
-        ),
-        BoxShadow(
-          color: Colors.white.withValues(alpha: 0.8),
-          offset: const Offset(-2, -2),
-          blurRadius: 4,
-        ),
-      ];
 
   @override
   void initState() {
@@ -905,7 +874,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
         builder: (ctx, setModalState) {
           return Container(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.75,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.75,
             ),
             decoration: const BoxDecoration(
               color: Colors.white,
@@ -1061,7 +1030,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
         builder: (ctx, setModalState) {
           return Container(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.85,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
             ),
             decoration: const BoxDecoration(
               color: Colors.white,
@@ -1341,95 +1310,78 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
-        statusBarColor: Color(0xFF031024),
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: Color(0xFFF6F9FE),
+        statusBarColor: Color(0xFFF6F9FF),
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+        systemNavigationBarColor: Color(0xFFECF1FC),
         systemNavigationBarIconBrightness: Brightness.dark,
       ),
       child: Scaffold(
-        backgroundColor: const Color(0xFF031024),
+        backgroundColor: const Color(0xFFF3F6FD),
         body: Container(
+          key: const ValueKey('table_qr_curved_sheet'),
+          width: double.infinity,
+          height: double.infinity,
+          clipBehavior: Clip.antiAlias,
           decoration: const BoxDecoration(
             gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
               colors: [
-                Color(0xFF031024),
-                Color(0xFF072146),
-                Color(0xFF0A2E5C),
+                Color(0xFFF6F9FF),
+                Color(0xFFEEF3FD),
+                Color(0xFFECF1FC),
               ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(32),
             ),
           ),
           child: SafeArea(
             bottom: false,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PosScreenTopHeader(
-                  storeTitle: _restaurantName,
-                  onLogoTap: () => Navigator.maybePop(context),
-                  onStoreTap: () => Navigator.maybePop(context),
-                ),
+                _buildPinnedScenicHeader(),
                 Expanded(
-                  child: Container(
-                    key: const ValueKey('table_qr_curved_sheet'),
-                    width: double.infinity,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0xFFFFFFFF),
-                          Color(0xFFF5F8FD),
-                        ],
-                      ),
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(32),
-                      ),
-                    ),
-                    child: SafeArea(
-                      top: false,
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 980),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _buildStandeeSubHeaderBar(),
-                                const SizedBox(height: 14),
-                                _buildNeumorphicFilterAndThemeBar(),
-                                const SizedBox(height: 18),
-                                if (_filteredTables.isEmpty)
-                                  _buildEmptyState()
-                                else
-                                  LayoutBuilder(
-                                    builder: (context, constraints) {
-                                      final width = constraints.maxWidth;
-                                      final crossAxisCount =
-                                          width > 1000 ? 3 : (width > 640 ? 2 : 1);
-                                      final itemWidth =
-                                          (width - ((crossAxisCount - 1) * 16)) /
-                                              crossAxisCount;
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 980),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildSearchAndDownloadRow(),
+                            const SizedBox(height: 11),
+                            _buildNeumorphicFilterAndThemeBar(),
+                            const SizedBox(height: 16),
+                            if (_filteredTables.isEmpty)
+                              _buildEmptyState()
+                            else
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final width = constraints.maxWidth;
+                                  final crossAxisCount =
+                                      width > 1000 ? 3 : (width > 640 ? 2 : 1);
+                                  final itemWidth =
+                                      (width - ((crossAxisCount - 1) * 16)) /
+                                          crossAxisCount;
 
-                                      return Wrap(
-                                        spacing: 16,
-                                        runSpacing: 24,
-                                        children: _filteredTables.map((table) {
-                                          return SizedBox(
-                                            width: itemWidth,
-                                            child: _buildDesignerTableCard(table),
-                                          );
-                                        }).toList(),
+                                  return Wrap(
+                                    spacing: 16,
+                                    runSpacing: 24,
+                                    children: _filteredTables.map((table) {
+                                      return SizedBox(
+                                        width: itemWidth,
+                                        child: _buildDesignerTableCard(table),
                                       );
-                                    },
-                                  ),
-                                const SizedBox(height: 24),
-                              ],
-                            ),
-                          ),
+                                    }).toList(),
+                                  );
+                                },
+                              ),
+                            const SizedBox(height: 24),
+                          ],
                         ),
                       ),
                     ),
@@ -1443,89 +1395,135 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
     );
   }
 
-  Widget _buildStandeeSubHeaderBar() {
+  Widget _buildPinnedScenicHeader() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFF6F9FF),
+            Color(0xFFF1F5FE),
+          ],
+        ),
+      ),
+      clipBehavior: Clip.hardEdge,
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 980),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Positioned(
+                left: -16,
+                right: -16,
+                top: -6,
+                height: 100,
+                child: CustomPaint(painter: _HeaderSceneWavePainter()),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: _buildStandeeSubHeaderBar()),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    key: const ValueKey('table_qr_header_art_box'),
+                    width: 122,
+                    height: 90,
+                    child: Image.asset(
+                      'assets/images/table_qr_cafe_cluster.png',
+                      fit: BoxFit.contain,
+                      alignment: Alignment.bottomRight,
+                      filterQuality: FilterQuality.high,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchAndDownloadRow() {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        InkWell(
-          onTap: () => Navigator.pop(context),
-          borderRadius: BorderRadius.circular(20),
+        Expanded(
           child: Container(
-            width: 38,
-            height: 38,
+            key: const ValueKey('table_qr_search_field_box'),
+            height: 44,
             decoration: BoxDecoration(
               color: Colors.white,
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: const Color(0xFFE5ECF7),
+                width: 1.0,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF0F172A).withValues(alpha: 0.06),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
-            child: const Icon(
-              Icons.arrow_back_rounded,
-              color: _textDark,
-              size: 19,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        _buildProfileLogoWidget(
-          size: 38,
-          borderColor: const Color(0xFFE2E8F0),
-          borderWidth: 1.4,
-          isCircular: true,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _restaurantName,
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                  color: _textDark,
-                  letterSpacing: -0.2,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            child: TextField(
+              onChanged: (v) => setState(() => _searchQuery = v),
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: _textDark,
               ),
-              const SizedBox(height: 1),
-              const Text(
-                'Table QR Standee',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
+              decoration: InputDecoration(
+                hintText: 'Search table (01, T5)...',
+                hintStyle: const TextStyle(
+                  fontSize: 12.2,
                   color: _textMuted,
+                  fontWeight: FontWeight.w500,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: _textDark,
+                ),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(
+                          Icons.clear_rounded,
+                          size: 16,
+                          color: _textMuted,
+                        ),
+                        onPressed: () => setState(() => _searchQuery = ''),
+                      )
+                    : null,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 11),
               ),
-            ],
+            ),
           ),
         ),
         const SizedBox(width: 8),
         InkWell(
           key: const ValueKey('table_qr_download_all_btn'),
           onTap: _isDownloadingAll ? null : _downloadAllTableQrs,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           child: Container(
-            height: 38,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 13),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xFF0057FF), Color(0xFF1D61E7)],
+                colors: [Color(0xFF1D6BFF), Color(0xFF0B4CE6)],
               ),
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(22),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF0057FF).withValues(alpha: 0.30),
-                  offset: const Offset(0, 3),
-                  blurRadius: 8,
+                  color: const Color(0xFF0057FF).withValues(alpha: 0.28),
+                  offset: const Offset(0, 4),
+                  blurRadius: 10,
                 ),
               ],
             ),
@@ -1542,18 +1540,68 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     ),
                   )
                 else
-                  const Icon(Icons.download_rounded, size: 16, color: Colors.white),
-                const SizedBox(width: 6),
+                  const Icon(
+                    Icons.file_download_outlined,
+                    size: 17,
+                    color: Colors.white,
+                  ),
+                const SizedBox(width: 5),
                 Text(
                   _isDownloadingAll ? 'Saving...' : 'Download All',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
-                    fontSize: 12.5,
+                    fontSize: 12,
                   ),
                 ),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStandeeSubHeaderBar() {
+    return Row(
+      children: [
+        InkWell(
+          onTap: () => Navigator.pop(context),
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(color: const Color(0xFFE6ECF7)),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.06),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.arrow_back_rounded,
+              color: _textDark,
+              size: 19,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        const Expanded(
+          child: Text(
+            'Table QR',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: _textDark,
+              letterSpacing: -0.35,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
@@ -1567,46 +1615,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Search Bar
-        Container(
-          height: 44,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: const Color(0xFFE2E8F0), width: 1.1),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: TextField(
-            onChanged: (v) => setState(() => _searchQuery = v),
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: _textDark,
-            ),
-            decoration: InputDecoration(
-              hintText: 'Search table (e.g. 01, Table 5)...',
-              hintStyle: const TextStyle(fontSize: 12.5, color: _textMuted),
-              prefixIcon: const Icon(Icons.search_rounded, size: 19, color: _textDark),
-              suffixIcon: _searchQuery.isNotEmpty
-                  ? IconButton(
-                      icon: const Icon(Icons.clear_rounded, size: 16, color: _textMuted),
-                      onPressed: () => setState(() => _searchQuery = ''),
-                    )
-                  : null,
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 11),
-            ),
-          ),
-        ),
-        const SizedBox(height: 11),
-
-        // 2. Two Equal Standee Customization Pill Buttons
+        // 1. Two Equal Standee Customization Pill Buttons
         Row(
           children: [
             Expanded(
@@ -1615,7 +1624,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                 onTap: _showBackgroundSelectorModal,
                 borderRadius: BorderRadius.circular(21),
                 child: Container(
-                  height: 42,
+                  height: 41,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: _customStandeeBg != null
@@ -1625,14 +1634,14 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     border: Border.all(
                       color: _customStandeeBg != null
                           ? Colors.transparent
-                          : const Color(0xFFE2E8F0),
-                      width: 1.1,
+                          : const Color(0xFFE5ECF7),
+                      width: 1.0,
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
@@ -1644,7 +1653,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                         size: 16.5,
                         color: _customStandeeBg != null
                             ? const Color(0xFF38BDF8)
-                            : const Color(0xFF2563EB),
+                            : const Color(0xFF1D6BFF),
                       ),
                       const SizedBox(width: 6),
                       Flexible(
@@ -1688,20 +1697,20 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                 onTap: _showThemeSelectorModal,
                 borderRadius: BorderRadius.circular(21),
                 child: Container(
-                  height: 42,
+                  height: 41,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(21),
                     border: Border.all(
-                      color: const Color(0xFFE2E8F0),
-                      width: 1.1,
+                      color: const Color(0xFFE5ECF7),
+                      width: 1.0,
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: const Color(0xFF0F172A).withValues(alpha: 0.05),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
@@ -1709,8 +1718,8 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Container(
-                        width: 14,
-                        height: 14,
+                        width: 13,
+                        height: 13,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: LinearGradient(
@@ -1733,7 +1742,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: 3),
                       const Icon(
                         Icons.keyboard_arrow_down_rounded,
                         size: 18,
@@ -1748,7 +1757,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
         ),
         const SizedBox(height: 11),
 
-        // 3. Floor Filter Pills Row (Equal height pills; long-press All Tables to configure table count)
+        // 2. Floor Filter Pills Row
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -1762,49 +1771,48 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                   onLongPress: isAll ? _showEditTableCountDialog : null,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    height: 36,
+                    height: 37,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
                       gradient: isSelected
                           ? const LinearGradient(
-                              colors: [Color(0xFF0057FF), Color(0xFF1D61E7)],
+                              colors: [Color(0xFF1D6BFF), Color(0xFF0B4CE6)],
                             )
                           : null,
                       color: isSelected ? null : Colors.white,
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(19),
                       border: Border.all(
                         color: isSelected
                             ? Colors.transparent
-                            : const Color(0xFFE2E8F0),
+                            : const Color(0xFFE5ECF7),
                         width: 1,
                       ),
                       boxShadow: [
                         BoxShadow(
                           color: isSelected
                               ? _blueBrand.withValues(alpha: 0.28)
-                              : const Color(0xFF0F172A).withValues(alpha: 0.04),
-                          offset: const Offset(0, 2),
-                          blurRadius: 6,
+                              : const Color(0xFF0F172A).withValues(alpha: 0.045),
+                          offset: const Offset(0, 3),
+                          blurRadius: 8,
                         ),
                       ],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (!isAll) ...[
-                          Icon(
-                            Icons.apartment_rounded,
-                            size: 14.5,
-                            color: isSelected ? Colors.white : const Color(0xFF475569),
-                          ),
-                          const SizedBox(width: 5),
-                        ],
+                        Icon(
+                          isAll ? Icons.layers_rounded : Icons.apartment_rounded,
+                          size: 15,
+                          color:
+                              isSelected ? Colors.white : const Color(0xFF334155),
+                        ),
+                        const SizedBox(width: 6),
                         Text(
                           isAll ? 'All Tables ($_maxTableCount)' : floor,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight:
-                                isSelected ? FontWeight.w800 : FontWeight.w600,
+                                isSelected ? FontWeight.w800 : FontWeight.w700,
                             color: isSelected ? Colors.white : _textDark,
                           ),
                         ),
@@ -2049,7 +2057,7 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(
-                          Icons.storefront_rounded,
+                          Icons.table_restaurant_rounded,
                           size: 15,
                           color: Color(0xFF0F172A),
                         ),
@@ -2274,28 +2282,129 @@ class _TableQrDownloadScreenState extends State<TableQrDownloadScreen> {
   }
 }
 
+class _HeaderSceneWavePainter extends CustomPainter {
+  const _HeaderSceneWavePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final wavePaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0xFFE3ECFC),
+          Color(0x99E9F0FC),
+          Color(0x00EEF3FD),
+        ],
+        stops: [0.0, 0.55, 1.0],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
+    final p = Path()
+      ..moveTo(0, size.height * 0.72)
+      ..cubicTo(
+        size.width * 0.25,
+        size.height * 0.82,
+        size.width * 0.45,
+        size.height * 0.30,
+        size.width,
+        size.height * 0.22,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(p, wavePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class _StandeeFacetPainter extends CustomPainter {
   const _StandeeFacetPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    final topArc = Paint()
-      ..color = Colors.white.withValues(alpha: 0.055)
-      ..style = PaintingStyle.fill;
+    // 1. Top-right glossy bright blue curved corner wave matching UI mockup
+    final topRightRect = Rect.fromLTWH(
+      size.width * 0.48,
+      0,
+      size.width * 0.52,
+      size.height * 0.34,
+    );
+    final topRightPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomLeft,
+        colors: [
+          const Color(0xFF60A5FA).withValues(alpha: 0.55),
+          const Color(0xFF2563EB).withValues(alpha: 0.25),
+          Colors.transparent,
+        ],
+      ).createShader(topRightRect);
 
-    final p1 = Path()
-      ..moveTo(0, size.height * 0.16)
-      ..quadraticBezierTo(
-        size.width * 0.45,
-        size.height * 0.04,
-        size.width,
+    final topWave = Path()
+      ..moveTo(size.width * 0.56, 0)
+      ..cubicTo(
+        size.width * 0.72,
+        size.height * 0.14,
+        size.width * 0.80,
         size.height * 0.24,
+        size.width,
+        size.height * 0.26,
       )
       ..lineTo(size.width, 0)
-      ..lineTo(0, 0)
       ..close();
-    canvas.drawPath(p1, topArc);
+    canvas.drawPath(topWave, topRightPaint);
 
+    // 2. Subtle etched cloche food dome + steam curls on mid-left
+    final linePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.14)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final domeCenterX = size.width * 0.14;
+    final domeBaseY = size.height * 0.34;
+    final domeRadius = size.width * 0.085;
+    // Tray base
+    canvas.drawLine(
+      Offset(domeCenterX - domeRadius * 1.15, domeBaseY),
+      Offset(domeCenterX + domeRadius * 1.15, domeBaseY),
+      linePaint,
+    );
+    // Cloche arc
+    canvas.drawArc(
+      Rect.fromCenter(
+        center: Offset(domeCenterX, domeBaseY),
+        width: domeRadius * 2,
+        height: domeRadius * 1.8,
+      ),
+      3.14159,
+      3.14159,
+      false,
+      linePaint,
+    );
+    // Top knob
+    canvas.drawCircle(
+      Offset(domeCenterX, domeBaseY - domeRadius * 0.96),
+      2.3,
+      linePaint,
+    );
+    // Two delicate steam wisps
+    for (final dx in [-5.0, 5.0]) {
+      final steam = Path()
+        ..moveTo(domeCenterX + dx, domeBaseY - domeRadius * 1.16)
+        ..quadraticBezierTo(
+          domeCenterX + dx - 3,
+          domeBaseY - domeRadius * 1.32,
+          domeCenterX + dx + 1,
+          domeBaseY - domeRadius * 1.48,
+        );
+      canvas.drawPath(steam, linePaint);
+    }
+
+    // 3. Soft lower-right ambient wave
     final bottomWave = Paint()
       ..color = const Color(0xFF38BDF8).withValues(alpha: 0.08)
       ..style = PaintingStyle.fill;

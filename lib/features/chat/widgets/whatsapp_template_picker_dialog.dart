@@ -169,6 +169,26 @@ class _WhatsAppTemplatePickerDialogState extends State<WhatsAppTemplatePickerDia
         } else if (i == 3) {
           defaultValue = 'SAVE20';
         }
+      } else if (tmpl.name == 'loyalty_cashback_earned') {
+        if (i == 0) {
+          defaultValue = effectiveCustName;
+        } else if (i == 1) {
+          defaultValue = '25';
+        } else if (i == 2) {
+          defaultValue = widget.businessName.isNotEmpty ? widget.businessName : 'Our Store';
+        } else if (i == 3) {
+          defaultValue = '30.85';
+        }
+      } else if (tmpl.name == 'loyalty_cashback_redeemed') {
+        if (i == 0) {
+          defaultValue = widget.businessName.isNotEmpty ? widget.businessName : 'Our Store';
+        } else if (i == 1) {
+          defaultValue = '60';
+        } else if (i == 2) {
+          defaultValue = '20';
+        } else if (i == 3) {
+          defaultValue = '58.81';
+        }
       } else if (tmpl.name == 'ebill_receipt') {
         if (i == 0) {
           defaultValue = effectiveCustName;
@@ -337,7 +357,7 @@ class _WhatsAppTemplatePickerDialogState extends State<WhatsAppTemplatePickerDia
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
+    final screenSize = MediaQuery.sizeOf(context);
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
@@ -348,7 +368,7 @@ class _WhatsAppTemplatePickerDialogState extends State<WhatsAppTemplatePickerDia
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 395,
-          maxHeight: media.size.height * 0.90,
+          maxHeight: screenSize.height * 0.90,
         ),
         child: Container(
           decoration: BoxDecoration(

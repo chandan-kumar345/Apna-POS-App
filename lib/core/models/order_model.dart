@@ -173,6 +173,9 @@ class OrderModel {
   final String? staffRole;
   final String? couponCode;
   final double couponDiscount;
+  final double loyaltyDiscountAmount;
+  final int loyaltyPointsRedeemed;
+  final String? loyaltyStageId;
   final String? orderSource; // 'pos', 'whatsapp', 'online', 'qr'
   final String? whatsappAcceptanceStatus; // 'pending_review', 'accepted', 'rejected'
 
@@ -208,6 +211,9 @@ class OrderModel {
     this.staffRole,
     this.couponCode,
     this.couponDiscount = 0.0,
+    this.loyaltyDiscountAmount = 0.0,
+    this.loyaltyPointsRedeemed = 0,
+    this.loyaltyStageId,
     this.orderSource,
     this.whatsappAcceptanceStatus,
   });
@@ -244,6 +250,9 @@ class OrderModel {
         'staffRole': staffRole,
         'couponCode': couponCode,
         'couponDiscount': couponDiscount,
+        'loyaltyDiscountAmount': loyaltyDiscountAmount,
+        'loyaltyPointsRedeemed': loyaltyPointsRedeemed,
+        'loyaltyStageId': loyaltyStageId,
         'orderSource': orderSource,
         'whatsappAcceptanceStatus': whatsappAcceptanceStatus,
       };
@@ -451,6 +460,9 @@ class OrderModel {
       staffRole: json['staffRole']?.toString() ?? json['role']?.toString(),
       couponCode: json['couponCode']?.toString(),
       couponDiscount: _toDoubleSafe(json['couponDiscount']),
+      loyaltyDiscountAmount: _toDoubleSafe(json['loyaltyDiscountAmount']),
+      loyaltyPointsRedeemed: _toIntSafe(json['loyaltyPointsRedeemed']),
+      loyaltyStageId: json['loyaltyStageId']?.toString(),
       orderSource: resolvedOrderSource,
       whatsappAcceptanceStatus: resolvedWhatsappStatus,
     );
@@ -604,6 +616,9 @@ class OrderModel {
     String? staffRole,
     String? couponCode,
     double? couponDiscount,
+    double? loyaltyDiscountAmount,
+    int? loyaltyPointsRedeemed,
+    String? loyaltyStageId,
     String? orderSource,
     String? whatsappAcceptanceStatus,
   }) {
@@ -639,6 +654,9 @@ class OrderModel {
       staffRole: staffRole ?? this.staffRole,
       couponCode: couponCode ?? this.couponCode,
       couponDiscount: couponDiscount ?? this.couponDiscount,
+      loyaltyDiscountAmount: loyaltyDiscountAmount ?? this.loyaltyDiscountAmount,
+      loyaltyPointsRedeemed: loyaltyPointsRedeemed ?? this.loyaltyPointsRedeemed,
+      loyaltyStageId: loyaltyStageId ?? this.loyaltyStageId,
       orderSource: orderSource ?? this.orderSource,
       whatsappAcceptanceStatus: whatsappAcceptanceStatus ?? this.whatsappAcceptanceStatus,
     );

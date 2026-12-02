@@ -326,7 +326,7 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
         return StatefulBuilder(
           builder: (context, setListState) {
             final allTables = db.tables;
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
 
             return Dialog(
               backgroundColor: const Color(0xFFEFF4FA),
@@ -337,7 +337,7 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
                 constraints: BoxConstraints(
                   maxWidth: screenWidth >= 650 ? 440 : screenWidth * 0.92,
                   minWidth: 280,
-                  maxHeight: MediaQuery.of(context).size.height * 0.75,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.75,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(18),
@@ -647,7 +647,7 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
             final availableFloors = db.allFloors;
             if (!availableFloors.contains(selectedFloor) && availableFloors.isNotEmpty) {
               selectedFloor = availableFloors.first;
@@ -663,7 +663,7 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
                 constraints: BoxConstraints(
                   maxWidth: screenWidth >= 650 ? 400 : screenWidth * 0.90,
                   minWidth: 280,
-                  maxHeight: MediaQuery.of(context).size.height * 0.88,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.88,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(18),
@@ -1031,7 +1031,7 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
             final availableFloors = db.allFloors;
             if (!availableFloors.contains(selectedFloor) && availableFloors.isNotEmpty) {
               selectedFloor = availableFloors.first;
@@ -1047,7 +1047,7 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
                 constraints: BoxConstraints(
                   maxWidth: screenWidth >= 650 ? 400 : screenWidth * 0.90,
                   minWidth: 280,
-                  maxHeight: MediaQuery.of(context).size.height * 0.88,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.88,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(18),

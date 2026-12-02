@@ -266,7 +266,17 @@ class ProfileController {
         if (!Array.isArray(req.body.storefrontBanners) || req.body.storefrontBanners.length > 50) throw ApiError.badRequest('Invalid storefront banners');
         allowedUpdates['storefront.banners'] = req.body.storefrontBanners.map((banner) => {
           if (!banner || typeof banner !== 'object') throw ApiError.badRequest('Invalid banner');
-          return Object.fromEntries(['id', 'tag', 'headline', 'subtitle', 'ctaText', 'imageUrl', 'accentColorHex', 'couponCode', 'discountText', 'isActive', 'displayOrder'].filter((key) => banner[key] !== undefined).map((key) => [key, banner[key]]));
+          return Object.fromEntries(
+            [
+              'id', 'tag', 'headline', 'subtitle', 'ctaText', 'imageUrl',
+              'accentColorHex', 'gradientStartHex', 'gradientEndHex',
+              'templateId', 'category', 'redirectType', 'redirectTarget',
+              'couponCode', 'discountText', 'isActive', 'displayOrder',
+              'startDate', 'endDate',
+            ]
+              .filter((key) => banner[key] !== undefined)
+              .map((key) => [key, banner[key]])
+          );
         });
       }
       if (req.body.address !== undefined) allowedUpdates['address.addressLine'] = req.body.address;

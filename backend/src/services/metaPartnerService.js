@@ -7,11 +7,32 @@ const ApiError = require('../utils/ApiError');
 const Signup = require('../models/MetaSignupSession');
 const signupConfig = require('../config/metaSignup');
 const graphVersion = () => process.env.META_GRAPH_VERSION || 'v23.0';
+const LOYALTY_CASHBACK_EARNED_UTILITY_BODY =
+  'Hi {{1}},\n\nCashback has been credited for your recent purchase at *{{3}}*.\n\nCashback Earned: *₹ {{2}}*\nUpdated Balance: *₹ {{4}}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!';
+
+const LOYALTY_CASHBACK_REDEEMED_UTILITY_BODY =
+  'Hi,\n\nYour cashback redeemed for your recent purchase at *{{1}}*.\n\nCashback Redeemed: *₹ {{2}}*\nCashback Earned: *₹ {{3}}*\nUpdated Balance: *₹ {{4}}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!';
+
 const catalog = [
-  { name: 'order_confirmation', category: 'UTILITY', displayName: 'Order confirmation', description: 'Your order has been accepted. We will let you know when it is ready.' },
-  { name: 'ebill_receipt', category: 'UTILITY', displayName: 'Bill receipt', description: 'Thank you for your visit. Reply to this message to request a copy of your bill.' },
-  { name: 'loyalty_cashback_earned', category: 'UTILITY', displayName: 'Loyalty Cashback Earned', description: 'Congratulations! You earned cashback on your order. Use your cashback balance on your next order.' },
-  { name: 'loyalty_redemption_otp', category: 'UTILITY', displayName: 'Loyalty Redemption OTP', description: 'Your OTP to redeem your loyalty cashback on your order.' },
+  { name: 'order_confirmation', category: 'UTILITY', allowCategoryChange: false, displayName: 'Order confirmation', description: 'Your order has been accepted. We will let you know when it is ready.' },
+  { name: 'ebill_receipt', category: 'UTILITY', allowCategoryChange: false, displayName: 'Bill receipt', description: 'Thank you for your visit. Reply to this message to request a copy of your bill.' },
+  {
+    name: 'loyalty_cashback_earned',
+    category: 'UTILITY',
+    allowCategoryChange: false,
+    displayName: 'Loyalty Cashback Earned',
+    description: LOYALTY_CASHBACK_EARNED_UTILITY_BODY,
+    exampleParams: ['Rahul Verma', '25', 'Pizza Da Dabha', '30.85'],
+  },
+  {
+    name: 'loyalty_cashback_redeemed',
+    category: 'UTILITY',
+    allowCategoryChange: false,
+    displayName: 'Loyalty Cashback Redeemed',
+    description: LOYALTY_CASHBACK_REDEEMED_UTILITY_BODY,
+    exampleParams: ['Pizza Da Dabha', '60', '20', '58.81'],
+  },
+  { name: 'loyalty_redemption_otp', category: 'UTILITY', allowCategoryChange: false, displayName: 'Loyalty Redemption OTP', description: 'Your OTP to redeem your loyalty cashback on your order.' },
 ];
 
 class MetaPartnerService {
@@ -258,11 +279,33 @@ class MetaPartnerService {
     return { success: true };
   }
 
+  _extractTemplateBodyText(template) {
+    const comps = Array.isArray(template?.components) ? template.components : [];
+    const bodyComp = comps.find(c => String(c?.type || '').toUpperCase() === 'BODY');
+    return String(bodyComp?.text || '').trim();
+  }
+
+  _buildCatalogComponents(item) {
+    const bodyComp = { type: 'BODY', text: item.description };
+    if (Array.isArray(item.exampleParams) && item.exampleParams.length > 0) {
+      bodyComp.example = { body_text: [item.exampleParams] };
+    }
+    return [bodyComp];
+  }
+
   async getTemplates(businessId) {
     const business = await this._business(businessId), wa = business.whatsappSettings || {};
     const wabaId = this._resolveWabaId(business);
-    const live = wabaId && wa.accessToken ? await this._graph(`${wabaId}/message_templates?fields=name,status,category,language,components&limit=100`, wa.accessToken) : { data: [] };
-    const templates = (live.data || []).map(t => ({ ...t, displayName: t.name.replace(/_/g, ' '), description: '', isLiveSynced: true }));
+    const live = wabaId && wa.accessToken ? await this._graph(`${wabaId}/message_templates?fields=id,name,status,category,language,components&limit=100`, wa.accessToken) : { data: [] };
+    const templates = (live.data || []).map(t => {
+      const catItem = catalog.find(c => c.name === t.name);
+      return {
+        ...t,
+        displayName: catItem?.displayName || t.name.replace(/_/g, ' '),
+        description: this._extractTemplateBodyText(t) || catItem?.description || '',
+        isLiveSynced: true,
+      };
+    });
     for (const item of catalog) if (!templates.some(t => t.name === item.name && t.language === 'en_US')) templates.push({ ...item, language: 'en_US', status: 'NOT_SUBMITTED', isLiveSynced: false });
     return { success: true, templates, totalCount: templates.length, hasMore: !!live.paging?.next };
   }
@@ -274,14 +317,55 @@ class MetaPartnerService {
     const current = await this.getTemplates(businessId);
     const results = [];
     for (const item of catalog) {
-      if (current.templates.some(t => t.name === item.name && t.language === 'en_US' && t.isLiveSynced)) continue;
+      const existing = current.templates.find(t => t.name === item.name && t.language === 'en_US' && t.isLiveSynced);
+      const components = this._buildCatalogComponents(item);
+      if (existing) {
+        const existingBody = this._extractTemplateBodyText(existing);
+        const needsUpdate = Boolean(
+          existing.id &&
+          item.exampleParams?.length &&
+          (existing.category !== item.category || existingBody !== item.description)
+        );
+        if (!needsUpdate) continue;
+        try {
+          const updated = await this._graph(`${existing.id}`, wa.accessToken, {
+            method: 'POST',
+            body: {
+              category: item.category,
+              ...(item.allowCategoryChange === false ? { allow_category_change: false } : {}),
+              components,
+            },
+          });
+          results.push({
+            name: item.name,
+            category: item.category,
+            status: updated.status || 'PENDING',
+            id: existing.id,
+            action: 'updated',
+          });
+        } catch (updateErr) {
+          results.push({
+            name: item.name,
+            category: existing.category || item.category,
+            status: existing.status || 'UPDATE_FAILED',
+            id: existing.id,
+            action: 'update_skipped',
+            message: updateErr.message,
+          });
+        }
+        continue;
+      }
       const result = await this._graph(`${wabaId}/message_templates`, wa.accessToken, { method: 'POST', body: {
-        name: item.name, language: 'en_US', category: item.category, components: [{ type: 'BODY', text: item.description }],
+        name: item.name,
+        language: 'en_US',
+        category: item.category,
+        ...(item.allowCategoryChange === false ? { allow_category_change: false } : {}),
+        components,
       } });
       if (!result.id) throw new ApiError(502, 'Meta did not confirm template submission. Refresh before retrying.');
-      results.push({ name: item.name, status: result.status || 'PENDING', id: result.id });
+      results.push({ name: item.name, category: item.category, status: result.status || 'PENDING', id: result.id, action: 'created' });
     }
-    return { success: true, submittedCount: results.length, results, message: 'Submitted for Meta review. Approval is required before use.' };
+    return { success: true, submittedCount: results.length, results, message: 'Submitted for Meta Utility review. Approval is required before use.' };
   }
 
   async sendTestMessage(businessId, { recipientPhone, message, templateName, language = 'en_US' }) {

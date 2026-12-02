@@ -143,6 +143,17 @@ const businessSchema = new mongoose.Schema(
               limit: { type: Number, default: 2000, min: 0 },
               applyCharges: { type: Boolean, default: false },
               chargeAmount: { type: Number, default: 0, min: 0 },
+              paymentMode: {
+                type: String,
+                enum: ['full', 'partial'],
+                default: 'full',
+              },
+              minOnlinePaymentType: {
+                type: String,
+                enum: ['percent', 'fixed'],
+                default: 'percent',
+              },
+              minOnlinePaymentValue: { type: Number, default: 20, min: 0 },
             },
             defaultMethod: {
               type: String,
@@ -151,7 +162,7 @@ const businessSchema = new mongoose.Schema(
             },
             showOptionsMode: {
               type: String,
-              enum: ['all_enabled', 'selected_only'],
+              enum: ['all_enabled', 'dropdown', 'selected_only'],
               default: 'all_enabled',
             },
           },
@@ -179,6 +190,17 @@ const businessSchema = new mongoose.Schema(
               limit: { type: Number, default: 0, min: 0 },
               applyCharges: { type: Boolean, default: false },
               chargeAmount: { type: Number, default: 0, min: 0 },
+              paymentMode: {
+                type: String,
+                enum: ['full', 'partial'],
+                default: 'full',
+              },
+              minOnlinePaymentType: {
+                type: String,
+                enum: ['percent', 'fixed'],
+                default: 'percent',
+              },
+              minOnlinePaymentValue: { type: Number, default: 20, min: 0 },
             },
             defaultMethod: {
               type: String,
@@ -187,7 +209,7 @@ const businessSchema = new mongoose.Schema(
             },
             showOptionsMode: {
               type: String,
-              enum: ['all_enabled', 'selected_only'],
+              enum: ['all_enabled', 'dropdown', 'selected_only'],
               default: 'all_enabled',
             },
           },
@@ -241,9 +263,14 @@ const businessSchema = new mongoose.Schema(
       banners: [{
         id: String, tag: String, headline: String, subtitle: String,
         ctaText: String, imageUrl: String, accentColorHex: Number,
+        gradientStartHex: Number, gradientEndHex: Number,
+        templateId: String, category: String,
+        redirectType: String, redirectTarget: String,
         couponCode: String, discountText: String,
         isActive: { type: Boolean, default: true },
         displayOrder: { type: Number, default: 0 },
+        startDate: Date,
+        endDate: Date,
       }],
     },
     whatsappSettings: {

@@ -26,6 +26,9 @@ class ResolvedPaymentOption {
   final bool eligible;
   final double codLimit;
   final double codCharge;
+  final String codPaymentMode; // 'full' | 'partial'
+  final double advanceOnlineAmount;
+  final double remainingCodAmount;
   final String? ineligibleReason;
 
   const ResolvedPaymentOption({
@@ -39,6 +42,9 @@ class ResolvedPaymentOption {
     this.eligible = true,
     this.codLimit = 0,
     this.codCharge = 0,
+    this.codPaymentMode = 'full',
+    this.advanceOnlineAmount = 0,
+    this.remainingCodAmount = 0,
     this.ineligibleReason,
   });
 }
@@ -55,6 +61,9 @@ class ResolvedCheckoutPayments {
   final double codLimit;
   final bool applyCodCharges;
   final double codChargeIfSelected;
+  final String codPaymentMode;
+  final double advanceOnlineAmount;
+  final double remainingCodAmount;
 
   const ResolvedCheckoutPayments({
     required this.configured,
@@ -68,6 +77,9 @@ class ResolvedCheckoutPayments {
     required this.codLimit,
     required this.applyCodCharges,
     required this.codChargeIfSelected,
+    this.codPaymentMode = 'full',
+    this.advanceOnlineAmount = 0,
+    this.remainingCodAmount = 0,
   });
 
   double codChargeFor(String? selectedValue) {
@@ -301,26 +313,62 @@ class PaymentSettingsResolver {
         cfg.codEnabled && cfg.applyCodCharges && cfg.codChargeAmount > 0
             ? cfg.codChargeAmount
             : 0.0;
-    final codWithinLimit =
-        cfg.codLimit <= 0 || cleanSubtotal <= cfg.codLimit;
+    final codPaymentMode =
+        cfg.codPaymentMode == 'partial' ? 'partial' : 'full';
+    final minOnlineType =
+        cfg.minOnlinePaymentType == 'fixed' ? 'fixed' : 'percent';
+    final minOnlineVal = cfg.minOnlinePaymentValue.clamp(0.0, 100000.0);
+    final codPayableTotal =
+        double.parse((cleanSubtotal + codSurcharge).toStringAsFixed(2));
+    var advanceOnlineAmount = 0.0;
+    var remainingCodAmount = codPayableTotal;
+
+    if (cfg.codEnabled &&
+        codPaymentMode == 'partial' &&
+        minOnlineVal > 0 &&
+        codPayableTotal > 0) {
+      final rawAdv = minOnlineType == 'percent'
+          ? (codPayableTotal * minOnlineVal.clamp(0.0, 100.0)) / 100.0
+          : minOnlineVal.clamp(0.0, codPayableTotal);
+      advanceOnlineAmount =
+          double.parse(rawAdv.clamp(0.0, codPayableTotal).toStringAsFixed(2));
+      remainingCodAmount = double.parse(
+        (codPayableTotal - advanceOnlineAmount)
+            .clamp(0.0, codPayableTotal)
+            .toStringAsFixed(2),
+      );
+    }
+
+    final limitBasis =
+        codPaymentMode == 'partial' ? remainingCodAmount : cleanSubtotal;
+    final codWithinLimit = cfg.codLimit <= 0 || limitBasis <= cfg.codLimit;
 
     if (cfg.codEnabled) {
       final limitStr = cfg.codLimit.toStringAsFixed(0);
       final feeStr = codSurcharge.toStringAsFixed(0);
+      final advStr = advanceOnlineAmount.toStringAsFixed(0);
+      final remStr = remainingCodAmount.toStringAsFixed(0);
+      final codSubtitle = !codWithinLimit
+          ? 'Available only for orders up to ₹$limitStr'
+          : (codPaymentMode == 'partial' && advanceOnlineAmount > 0)
+              ? 'Pay ₹$advStr online now • ₹$remStr on delivery'
+              : codSurcharge > 0
+                  ? 'Pay when delivered (+₹$feeStr COD fee)'
+                  : 'Pay when you receive your order';
+
       allConfigured.add(
         ResolvedPaymentOption(
           id: 'cod',
           group: 'cod',
           value: 'Cash on Delivery',
           title: 'Cash on Delivery',
-          subtitle: !codWithinLimit
-              ? 'Available only for orders up to ₹$limitStr'
-              : codSurcharge > 0
-                  ? 'Pay when delivered (+₹$feeStr COD fee)'
-                  : 'Pay when you receive your order',
+          subtitle: codSubtitle,
           eligible: codWithinLimit,
           codLimit: cfg.codLimit,
           codCharge: codSurcharge,
+          codPaymentMode: codPaymentMode,
+          advanceOnlineAmount: advanceOnlineAmount,
+          remainingCodAmount: remainingCodAmount,
           ineligibleReason: codWithinLimit
               ? null
               : 'Cash on Delivery is limited to orders up to ₹$limitStr.',
@@ -363,8 +411,11 @@ class PaymentSettingsResolver {
       options: displayed,
       allConfiguredOptions: allConfigured,
       codLimit: cfg.codLimit,
-      applyCodCharges: cfg.applyCodCharges,
+      applyCodCharges: cfg.codEnabled && cfg.applyCodCharges,
       codChargeIfSelected: codSurcharge,
+      codPaymentMode: codPaymentMode,
+      advanceOnlineAmount: advanceOnlineAmount,
+      remainingCodAmount: remainingCodAmount,
     );
   }
 }

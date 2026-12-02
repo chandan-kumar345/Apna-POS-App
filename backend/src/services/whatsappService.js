@@ -1241,16 +1241,13 @@ class WhatsAppService {
     return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
   }
 
-  /**
-   * Send Loyalty Cashback Earned notification message via WhatsApp Utility Template or direct text
-   */
-  async sendLoyaltyCashbackEarnedMessage({
+  async _dispatchCashbackUtilityMessage({
     to,
-    customerName = 'Valued Customer',
-    businessName = 'Apna POS',
-    cashbackEarned = 0,
-    availableBalance = 0,
-    orderNumber = '',
+    templateName,
+    templateParams,
+    textBody,
+    logLabel,
+    simulatedLog,
     phoneNumberId = null,
     accessToken = null,
     appSecret = null,
@@ -1274,13 +1271,14 @@ class WhatsAppService {
       activeAccessToken === 'mock_token' ||
       activeAccessToken === 'test_token'
     ) {
-      console.log(`[WhatsAppService] ⚠️ SIMULATION MODE: Loyalty cashback notification simulated for ${normalizedPhone}: ₹${cashbackEarned} earned, ₹${availableBalance} balance`);
+      console.log(`[WhatsAppService] ⚠️ SIMULATION MODE: ${simulatedLog(normalizedPhone)}`);
       return {
         success: true,
         messageId: `wamid.HBg${Date.now()}${Math.floor(Math.random() * 1000000)}==`,
         recipient: normalizedPhone,
         isSimulated: true,
         via: 'simulated',
+        templateName,
         whatsappPhoneNumberId: activePhoneNumberId || '',
       };
     }
@@ -1312,56 +1310,11 @@ class WhatsAppService {
       appSecret: activeAppSecret,
     });
 
-    const cleanCustomerName = this._sanitizeTemplateParam(customerName, 'Valued Customer');
-    const cleanBusinessName = this._sanitizeTemplateParam(businessName, 'Apna POS');
-    const earnedText = this._formatCashbackAmountText(cashbackEarned);
-    const balanceText = this._formatCashbackAmountText(availableBalance);
-    const cleanOrderNumber = this._sanitizeTemplateParam(orderNumber, '');
-
-    const templateCandidates = [
-      {
-        name: 'loyalty_cashback_earned',
-        lang: 'en',
-        parameters: [
-          { type: 'text', text: cleanCustomerName },
-          { type: 'text', text: earnedText },
-          { type: 'text', text: cleanBusinessName },
-          { type: 'text', text: balanceText },
-        ],
-      },
-      {
-        name: 'loyalty_cashback_earned',
-        lang: 'en_US',
-        parameters: [
-          { type: 'text', text: cleanCustomerName },
-          { type: 'text', text: earnedText },
-          { type: 'text', text: cleanBusinessName },
-          { type: 'text', text: balanceText },
-        ],
-      },
-      {
-        name: 'order_cashback_update',
-        lang: 'en',
-        parameters: [
-          { type: 'text', text: cleanCustomerName },
-          { type: 'text', text: cleanBusinessName },
-          { type: 'text', text: `₹${earnedText}` },
-          { type: 'text', text: `₹${balanceText}` },
-        ],
-      },
-      {
-        name: 'order_cashback_update',
-        lang: 'en_US',
-        parameters: [
-          { type: 'text', text: cleanCustomerName },
-          { type: 'text', text: cleanBusinessName },
-          { type: 'text', text: `₹${earnedText}` },
-          { type: 'text', text: `₹${balanceText}` },
-        ],
-      },
-    ];
-
-    const textBody = `*🎉 Congratulations from ${cleanBusinessName}! 🎉*\n\nYou have earned *₹${earnedText} cashback* on your order${cleanOrderNumber ? ` (#${cleanOrderNumber})` : ''}!\n\n💰 *Total Available Cashback Balance:* *₹${balanceText}*\n\nYou can redeem your available cashback directly on your next order at ${cleanBusinessName}.\n\nThank you for choosing us!`;
+    const templateCandidates = ['en_US', 'en'].map((lang) => ({
+      name: templateName,
+      lang,
+      parameters: templateParams,
+    }));
 
     return this._dispatchMetaTemplatesAndText({
       url,
@@ -1369,7 +1322,7 @@ class WhatsAppService {
       activeAccessToken,
       normalizedPhone,
       templateCandidates,
-      logLabel: 'Loyalty cashback notification',
+      logLabel,
       preferTextWindowOnMissingTemplate: false,
       textBody,
       buildTemplatePayload: (t) => ({
@@ -1388,6 +1341,92 @@ class WhatsAppService {
           ],
         },
       }),
+    });
+  }
+
+  /**
+   * Send Loyalty Cashback Earned notification message via Meta UTILITY template ('loyalty_cashback_earned')
+   */
+  async sendLoyaltyCashbackEarnedMessage({
+    to,
+    customerName = 'Valued Customer',
+    businessName = 'Apna POS',
+    cashbackEarned = 0,
+    availableBalance = 0,
+    orderNumber = '',
+    phoneNumberId = null,
+    accessToken = null,
+    appSecret = null,
+  }) {
+    const cleanCustomerName = this._sanitizeTemplateParam(customerName, 'Valued Customer');
+    const cleanBusinessName = this._sanitizeTemplateParam(businessName, 'Apna POS');
+    const earnedText = this._formatCashbackAmountText(cashbackEarned);
+    const balanceText = this._formatCashbackAmountText(availableBalance);
+    const cleanOrderNumber = this._sanitizeTemplateParam(orderNumber, '');
+
+    const earnedParams = [
+      { type: 'text', text: cleanCustomerName },
+      { type: 'text', text: earnedText },
+      { type: 'text', text: cleanBusinessName },
+      { type: 'text', text: balanceText },
+    ];
+
+    const textBody = `Hi ${cleanCustomerName},\n\nCashback has been credited for your recent purchase${cleanOrderNumber ? ` (#${cleanOrderNumber})` : ''} at *${cleanBusinessName}*.\n\nCashback Earned: *₹ ${earnedText}*\nUpdated Balance: *₹ ${balanceText}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!`;
+
+    return this._dispatchCashbackUtilityMessage({
+      to,
+      templateName: 'loyalty_cashback_earned',
+      templateParams: earnedParams,
+      textBody,
+      logLabel: 'Loyalty cashback earned notification',
+      simulatedLog: (phone) =>
+        `Loyalty cashback notification simulated for ${phone}: ₹${cashbackEarned} earned, ₹${availableBalance} balance`,
+      phoneNumberId,
+      accessToken,
+      appSecret,
+    });
+  }
+
+  /**
+   * Send Loyalty Cashback Redeemed notification message via Meta UTILITY template ('loyalty_cashback_redeemed')
+   */
+  async sendLoyaltyCashbackRedeemedMessage({
+    to,
+    businessName = 'Apna POS',
+    cashbackRedeemed = 0,
+    cashbackEarned = 0,
+    availableBalance = 0,
+    orderNumber = '',
+    phoneNumberId = null,
+    accessToken = null,
+    appSecret = null,
+  }) {
+    const cleanBusinessName = this._sanitizeTemplateParam(businessName, 'Apna POS');
+    const redeemedText = this._formatCashbackAmountText(cashbackRedeemed);
+    const earnedText = this._formatCashbackAmountText(cashbackEarned);
+    const balanceText = this._formatCashbackAmountText(availableBalance);
+    const cleanOrderNumber = this._sanitizeTemplateParam(orderNumber, '');
+
+    const templateParams = [
+      { type: 'text', text: cleanBusinessName },
+      { type: 'text', text: redeemedText },
+      { type: 'text', text: earnedText },
+      { type: 'text', text: balanceText },
+    ];
+
+    const textBody = `Hi,\n\nYour cashback redeemed for your recent purchase${cleanOrderNumber ? ` (#${cleanOrderNumber})` : ''} at *${cleanBusinessName}*.\n\nCashback Redeemed: *₹ ${redeemedText}*\nCashback Earned: *₹ ${earnedText}*\nUpdated Balance: *₹ ${balanceText}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!`;
+
+    return this._dispatchCashbackUtilityMessage({
+      to,
+      templateName: 'loyalty_cashback_redeemed',
+      templateParams,
+      textBody,
+      logLabel: 'Loyalty cashback redeemed notification',
+      simulatedLog: (phone) =>
+        `Loyalty cashback redeemed notification simulated for ${phone}: ₹${cashbackRedeemed} redeemed, ₹${cashbackEarned} earned, ₹${availableBalance} balance`,
+      phoneNumberId,
+      accessToken,
+      appSecret,
     });
   }
 

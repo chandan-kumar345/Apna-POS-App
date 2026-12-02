@@ -3,8 +3,10 @@ const razorpayService = require('./razorpayService');
 
 const CHANNEL_KEYS = ['profile', 'table_qr'];
 const METHOD_KEYS = ['pay_at_store', 'online_payment', 'cod'];
-const SHOW_OPTION_MODES = ['all_enabled', 'selected_only'];
+const SHOW_OPTION_MODES = ['all_enabled', 'dropdown', 'selected_only'];
 const GATEWAY_TYPES = ['upi', 'razorpay', 'gateway'];
+const COD_PAYMENT_MODES = ['full', 'partial'];
+const MIN_ONLINE_PAYMENT_TYPES = ['percent', 'fixed'];
 
 const UPI_VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
 
@@ -104,6 +106,9 @@ function _defaultChannelConfig(channelKey, legacyUpiId = '') {
       limit: isTable ? 0 : 2000,
       applyCharges: false,
       chargeAmount: 0,
+      paymentMode: 'full',
+      minOnlinePaymentType: 'percent',
+      minOnlinePaymentValue: 20,
     },
     defaultMethod: isTable ? 'pay_at_store' : 'online_payment',
     showOptionsMode: 'all_enabled',
@@ -216,6 +221,18 @@ function _normalizeChannelConfig(channelKey, rawChannel, legacyUpiId = '', legac
         0,
         roundCurrency(toFiniteNumber(srcCod.chargeAmount, defaults.cod.chargeAmount))
       ),
+      paymentMode: COD_PAYMENT_MODES.includes(srcCod.paymentMode)
+        ? srcCod.paymentMode
+        : defaults.cod.paymentMode,
+      minOnlinePaymentType: MIN_ONLINE_PAYMENT_TYPES.includes(srcCod.minOnlinePaymentType)
+        ? srcCod.minOnlinePaymentType
+        : defaults.cod.minOnlinePaymentType,
+      minOnlinePaymentValue: Math.max(
+        0,
+        roundCurrency(
+          toFiniteNumber(srcCod.minOnlinePaymentValue, defaults.cod.minOnlinePaymentValue)
+        )
+      ),
     },
     defaultMethod: defaults.defaultMethod,
     showOptionsMode: SHOW_OPTION_MODES.includes(src.showOptionsMode)
@@ -317,6 +334,26 @@ function _validateChannelForSave(channelKey, cfg) {
   if (cfg.cod.chargeAmount < 0 || cfg.cod.chargeAmount > 5000) {
     throw ApiError.badRequest(`${label}: COD charge cannot exceed ₹5,000.`);
   }
+  if (cfg.cod.enabled && cfg.cod.paymentMode === 'partial') {
+    if (!MIN_ONLINE_PAYMENT_TYPES.includes(cfg.cod.minOnlinePaymentType)) {
+      throw ApiError.badRequest(`${label}: Invalid minimum online payment unit.`);
+    }
+    if (cfg.cod.minOnlinePaymentValue <= 0) {
+      throw ApiError.badRequest(
+        `${label}: Minimum online payment must be greater than 0 for partial COD.`
+      );
+    }
+    if (cfg.cod.minOnlinePaymentType === 'percent' && cfg.cod.minOnlinePaymentValue > 100) {
+      throw ApiError.badRequest(
+        `${label}: Minimum online payment percentage cannot exceed 100%.`
+      );
+    }
+    if (cfg.cod.minOnlinePaymentType === 'fixed' && cfg.cod.minOnlinePaymentValue > 100000) {
+      throw ApiError.badRequest(
+        `${label}: Minimum online payment amount cannot exceed ₹1,00,000.`
+      );
+    }
+  }
 
   if (!METHOD_KEYS.includes(cfg.defaultMethod)) {
     throw ApiError.badRequest(`${label}: Invalid default payment method.`);
@@ -387,8 +424,12 @@ function _mergeIncomingChannel(existingCfg, incoming) {
   const incCod = incoming.cod && typeof incoming.cod === 'object' ? incoming.cod : {};
   const rawLimit = toFiniteNumber(incCod.limit, existingCfg.cod.limit);
   const rawCharge = toFiniteNumber(incCod.chargeAmount, existingCfg.cod.chargeAmount);
-  if (rawLimit < 0 || rawCharge < 0) {
-    throw ApiError.badRequest('COD limit and charge values cannot be negative.');
+  const rawMinOnline = toFiniteNumber(
+    incCod.minOnlinePaymentValue,
+    existingCfg.cod.minOnlinePaymentValue
+  );
+  if (rawLimit < 0 || rawCharge < 0 || rawMinOnline < 0) {
+    throw ApiError.badRequest('COD limits and payment amounts cannot be negative.');
   }
 
   const nextCod = {
@@ -400,13 +441,22 @@ function _mergeIncomingChannel(existingCfg, incoming) {
         ? incCod.applyCharges
         : existingCfg.cod.applyCharges,
     chargeAmount: roundCurrency(rawCharge),
+    paymentMode: COD_PAYMENT_MODES.includes(incCod.paymentMode)
+      ? incCod.paymentMode
+      : existingCfg.cod.paymentMode,
+    minOnlinePaymentType: MIN_ONLINE_PAYMENT_TYPES.includes(incCod.minOnlinePaymentType)
+      ? incCod.minOnlinePaymentType
+      : existingCfg.cod.minOnlinePaymentType,
+    minOnlinePaymentValue: roundCurrency(rawMinOnline),
   };
 
   if (
     incoming.showOptionsMode !== undefined &&
     !SHOW_OPTION_MODES.includes(incoming.showOptionsMode)
   ) {
-    throw ApiError.badRequest("showOptionsMode must be 'all_enabled' or 'selected_only'.");
+    throw ApiError.badRequest(
+      "showOptionsMode must be 'all_enabled', 'dropdown', or 'selected_only'."
+    );
   }
 
   const candidateDefault = incoming.defaultMethod ?? existingCfg.defaultMethod;
@@ -661,20 +711,52 @@ function resolveCheckoutPaymentOptions(
     cfg.cod.enabled && cfg.cod.applyCharges && cfg.cod.chargeAmount > 0
       ? roundCurrency(cfg.cod.chargeAmount)
       : 0;
-  const codWithinLimit = cfg.cod.limit <= 0 || orderSubtotal <= cfg.cod.limit;
+  const codPaymentMode =
+    cfg.cod.paymentMode === 'partial' ? 'partial' : 'full';
+  const minOnlineType =
+    cfg.cod.minOnlinePaymentType === 'fixed' ? 'fixed' : 'percent';
+  const minOnlineVal = Math.max(0, roundCurrency(cfg.cod.minOnlinePaymentValue || 0));
+  const codPayableTotal = roundCurrency(orderSubtotal + codChargeIfSelected);
+  let advanceOnlineAmount = 0;
+  let remainingCodAmount = codPayableTotal;
+
+  if (cfg.cod.enabled && codPaymentMode === 'partial' && minOnlineVal > 0 && codPayableTotal > 0) {
+    const rawAdvance =
+      minOnlineType === 'percent'
+        ? (codPayableTotal * Math.min(100, minOnlineVal)) / 100
+        : Math.min(codPayableTotal, minOnlineVal);
+    advanceOnlineAmount = roundCurrency(Math.max(0, Math.min(codPayableTotal, rawAdvance)));
+    remainingCodAmount = roundCurrency(Math.max(0, codPayableTotal - advanceOnlineAmount));
+  }
+
+  const limitBasis = codPaymentMode === 'partial' ? remainingCodAmount : orderSubtotal;
+  const codWithinLimit = cfg.cod.limit <= 0 || limitBasis <= cfg.cod.limit;
 
   if (cfg.cod.enabled) {
+    let codSubtitle = codChargeIfSelected > 0
+      ? `Pay on delivery (+₹${codChargeIfSelected} COD fee)`
+      : 'Pay when you receive your order';
+    if (codPaymentMode === 'partial' && advanceOnlineAmount > 0) {
+      const advLabel = minOnlineType === 'percent'
+        ? `${minOnlineVal}% (₹${advanceOnlineAmount})`
+        : `₹${advanceOnlineAmount}`;
+      codSubtitle = `Pay ${advLabel} online now • ₹${remainingCodAmount} on delivery`;
+    }
+
     allConfiguredOptions.push({
       id: 'cod',
       group: 'cod',
       value: 'Cash on Delivery',
       title: 'Cash on Delivery',
-      subtitle: codChargeIfSelected > 0
-        ? `Pay on delivery (+₹${codChargeIfSelected} COD fee)`
-        : 'Pay when you receive your order',
+      subtitle: codSubtitle,
       eligible: codWithinLimit,
       codLimit: cfg.cod.limit,
       codCharge: codChargeIfSelected,
+      codPaymentMode,
+      minOnlinePaymentType: minOnlineType,
+      minOnlinePaymentValue: minOnlineVal,
+      advanceOnlineAmount,
+      remainingCodAmount,
       ineligibleReason: codWithinLimit
         ? null
         : `Cash on Delivery is limited to orders up to ₹${cfg.cod.limit}.`,
@@ -700,6 +782,9 @@ function resolveCheckoutPaymentOptions(
   let selectedMethodValid = true;
   let selectedMethodError = null;
   let effectiveCodCharge = 0;
+  let selectedCodMode = '';
+  let effectiveAdvanceOnline = 0;
+  let effectiveRemainingCod = 0;
 
   if (requestedMethod !== null && requestedMethod !== undefined && String(requestedMethod).trim() !== '') {
     const mapped = _mapMethodToValueAndGroup(requestedMethod);
@@ -714,9 +799,15 @@ function resolveCheckoutPaymentOptions(
       selectedMethodError = matching.ineligibleReason || 'Selected payment method is not eligible for this order.';
     } else if (matching.group === 'cod') {
       effectiveCodCharge = matching.codCharge || 0;
+      selectedCodMode = codPaymentMode;
+      effectiveAdvanceOnline = advanceOnlineAmount;
+      effectiveRemainingCod = remainingCodAmount;
     }
   } else if (firstEligibleDefault?.group === 'cod') {
     effectiveCodCharge = firstEligibleDefault.codCharge || 0;
+    selectedCodMode = codPaymentMode;
+    effectiveAdvanceOnline = advanceOnlineAmount;
+    effectiveRemainingCod = remainingCodAmount;
   }
 
   return {
@@ -731,6 +822,11 @@ function resolveCheckoutPaymentOptions(
     applyCodCharges: cfg.cod.applyCharges,
     codChargeIfSelected,
     effectiveCodCharge,
+    codPaymentMode: selectedCodMode || codPaymentMode,
+    minOnlinePaymentType: minOnlineType,
+    minOnlinePaymentValue: minOnlineVal,
+    advanceOnlineAmount: effectiveAdvanceOnline,
+    remainingCodAmount: effectiveRemainingCod,
     finalTotal: roundCurrency(orderSubtotal + effectiveCodCharge),
     availableOptions,
     onlineSubMethods,
@@ -757,6 +853,9 @@ function validateOrderPaymentForStorefront(
         ? (String(paymentMethod || '').trim() || 'Pay at Counter / Table')
         : (String(paymentMethod || '').trim() || 'UPI'),
       codCharge: 0,
+      codPaymentMode: '',
+      advanceOnlineAmount: 0,
+      remainingCodAmount: 0,
       errorMessage: null,
     };
   }
@@ -777,6 +876,9 @@ function validateOrderPaymentForStorefront(
       channel,
       normalizedMethod: requested,
       codCharge: 0,
+      codPaymentMode: '',
+      advanceOnlineAmount: 0,
+      remainingCodAmount: 0,
       errorMessage: resolution.selectedMethodError,
     };
   }
@@ -791,17 +893,25 @@ function validateOrderPaymentForStorefront(
       channel,
       normalizedMethod: requested || resolution.defaultMethodValue,
       codCharge: 0,
+      codPaymentMode: '',
+      advanceOnlineAmount: 0,
+      remainingCodAmount: 0,
       errorMessage: blockedReason,
     };
   }
 
   const chosenValue = requested || resolution.defaultMethodValue;
+  const chosenMapped = _mapMethodToValueAndGroup(chosenValue);
+  const isCodOrder = chosenMapped.methodGroup === 'cod';
   return {
     enforced: true,
     allowed: true,
     channel,
     normalizedMethod: chosenValue,
     codCharge: resolution.effectiveCodCharge,
+    codPaymentMode: isCodOrder ? resolution.codPaymentMode : '',
+    advanceOnlineAmount: isCodOrder ? resolution.advanceOnlineAmount : 0,
+    remainingCodAmount: isCodOrder ? resolution.remainingCodAmount : 0,
     errorMessage: null,
   };
 }
@@ -811,6 +921,8 @@ module.exports = {
   METHOD_KEYS,
   SHOW_OPTION_MODES,
   GATEWAY_TYPES,
+  COD_PAYMENT_MODES,
+  MIN_ONLINE_PAYMENT_TYPES,
   normalizeChannelKey,
   validateUpiVpa,
   normalizePaymentSettings,

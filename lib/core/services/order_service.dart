@@ -76,6 +76,13 @@ class OrderService {
         'roundOff': order.roundOff,
         'couponCode': order.couponCode,
         'couponDiscount': order.couponDiscount,
+        if (order.loyaltyDiscountAmount > 0) ...{
+          'loyaltyDiscountAmount': order.loyaltyDiscountAmount,
+          'loyaltyPointsRedeemed': order.loyaltyPointsRedeemed,
+          if (order.loyaltyStageId != null && order.loyaltyStageId!.isNotEmpty)
+            'loyaltyStageId': order.loyaltyStageId,
+          'loyaltyRedeemed': true,
+        },
         'totalAmount': order.totalAmount,
         'paymentMethod': isPaid
             ? (order.paymentMethod.isNotEmpty ? order.paymentMethod : 'Cash')

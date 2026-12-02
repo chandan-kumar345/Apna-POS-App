@@ -3,6 +3,13 @@ import '../../../core/models/restaurant_model.dart';
 import '../../../core/models/extra_model.dart';
 import '../../../core/models/order_model.dart';
 
+enum BannerLifecycleStatus {
+  active,
+  scheduled,
+  expired,
+  draft,
+}
+
 class StorefrontBanner {
   final String id;
   final String tag;
@@ -11,10 +18,18 @@ class StorefrontBanner {
   final String ctaText;
   final String imageUrl;
   final int accentColorHex;
+  final int? gradientStartHex;
+  final int? gradientEndHex;
+  final String templateId; // 'weekend_offer' | 'special_offer' | 'new_menu' | 'happy_hours' | 'festive_offer' | 'blank'
+  final String category; // 'offer' | 'new_menu' | 'event' | 'festive'
+  final String redirectType; // 'online_order' | 'table_qr' | 'coupon' | 'category' | 'none'
+  final String? redirectTarget;
   final String? couponCode;
   final String? discountText;
   final bool isActive;
   final int displayOrder;
+  final DateTime? startDate;
+  final DateTime? endDate;
   final DateTime? createdAt;
 
   const StorefrontBanner({
@@ -25,12 +40,45 @@ class StorefrontBanner {
     required this.ctaText,
     required this.imageUrl,
     this.accentColorHex = 0xFFFF5722,
+    this.gradientStartHex,
+    this.gradientEndHex,
+    this.templateId = 'weekend_offer',
+    this.category = 'offer',
+    this.redirectType = 'online_order',
+    this.redirectTarget,
     this.couponCode,
     this.discountText,
     this.isActive = true,
     this.displayOrder = 0,
+    this.startDate,
+    this.endDate,
     this.createdAt,
   });
+
+  static DateTime _effectiveStart(DateTime dt) =>
+      (dt.hour == 0 && dt.minute == 0 && dt.second == 0)
+          ? DateTime(dt.year, dt.month, dt.day)
+          : dt;
+
+  static DateTime _effectiveEnd(DateTime dt) =>
+      (dt.hour == 0 && dt.minute == 0 && dt.second == 0)
+          ? DateTime(dt.year, dt.month, dt.day, 23, 59, 59, 999)
+          : dt;
+
+  BannerLifecycleStatus lifecycleAt([DateTime? reference]) {
+    final now = reference ?? DateTime.now();
+    if (endDate != null && now.isAfter(_effectiveEnd(endDate!))) {
+      return BannerLifecycleStatus.expired;
+    }
+    if (!isActive) return BannerLifecycleStatus.draft;
+    if (startDate != null && now.isBefore(_effectiveStart(startDate!))) {
+      return BannerLifecycleStatus.scheduled;
+    }
+    return BannerLifecycleStatus.active;
+  }
+
+  BannerLifecycleStatus get lifecycleStatus => lifecycleAt();
+  bool get isLiveNow => lifecycleStatus == BannerLifecycleStatus.active;
 
   Map<String, dynamic> toJson() {
     return {
@@ -41,10 +89,18 @@ class StorefrontBanner {
       'ctaText': ctaText,
       'imageUrl': imageUrl,
       'accentColorHex': accentColorHex,
+      if (gradientStartHex != null) 'gradientStartHex': gradientStartHex,
+      if (gradientEndHex != null) 'gradientEndHex': gradientEndHex,
+      'templateId': templateId,
+      'category': category,
+      'redirectType': redirectType,
+      if (redirectTarget != null) 'redirectTarget': redirectTarget,
       'couponCode': couponCode,
       'discountText': discountText,
       'isActive': isActive,
       'displayOrder': displayOrder,
+      if (startDate != null) 'startDate': startDate!.toIso8601String(),
+      if (endDate != null) 'endDate': endDate!.toIso8601String(),
       'createdAt': createdAt?.toIso8601String(),
     };
   }
@@ -57,11 +113,23 @@ class StorefrontBanner {
       subtitle: json['subtitle']?.toString() ?? '',
       ctaText: json['ctaText']?.toString() ?? '',
       imageUrl: json['imageUrl']?.toString() ?? '',
-      accentColorHex: json['accentColorHex'] as int? ?? 0xFFFF5722,
+      accentColorHex: (json['accentColorHex'] as num?)?.toInt() ?? 0xFFFF5722,
+      gradientStartHex: (json['gradientStartHex'] as num?)?.toInt(),
+      gradientEndHex: (json['gradientEndHex'] as num?)?.toInt(),
+      templateId: json['templateId']?.toString() ?? 'weekend_offer',
+      category: json['category']?.toString() ?? 'offer',
+      redirectType: json['redirectType']?.toString() ?? 'online_order',
+      redirectTarget: json['redirectTarget']?.toString(),
       couponCode: json['couponCode']?.toString(),
       discountText: json['discountText']?.toString(),
       isActive: json['isActive'] is bool ? json['isActive'] as bool : true,
       displayOrder: (json['displayOrder'] as num?)?.toInt() ?? 0,
+      startDate: json['startDate'] != null
+          ? DateTime.tryParse(json['startDate'].toString())
+          : null,
+      endDate: json['endDate'] != null
+          ? DateTime.tryParse(json['endDate'].toString())
+          : null,
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString())
           : null,
@@ -76,10 +144,19 @@ class StorefrontBanner {
     String? ctaText,
     String? imageUrl,
     int? accentColorHex,
+    int? gradientStartHex,
+    int? gradientEndHex,
+    String? templateId,
+    String? category,
+    String? redirectType,
+    String? redirectTarget,
     String? couponCode,
     String? discountText,
     bool? isActive,
     int? displayOrder,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool clearEndDate = false,
     DateTime? createdAt,
   }) {
     return StorefrontBanner(
@@ -90,10 +167,18 @@ class StorefrontBanner {
       ctaText: ctaText ?? this.ctaText,
       imageUrl: imageUrl ?? this.imageUrl,
       accentColorHex: accentColorHex ?? this.accentColorHex,
+      gradientStartHex: gradientStartHex ?? this.gradientStartHex,
+      gradientEndHex: gradientEndHex ?? this.gradientEndHex,
+      templateId: templateId ?? this.templateId,
+      category: category ?? this.category,
+      redirectType: redirectType ?? this.redirectType,
+      redirectTarget: redirectTarget ?? this.redirectTarget,
       couponCode: couponCode ?? this.couponCode,
       discountText: discountText ?? this.discountText,
       isActive: isActive ?? this.isActive,
       displayOrder: displayOrder ?? this.displayOrder,
+      startDate: startDate ?? this.startDate,
+      endDate: clearEndDate ? null : (endDate ?? this.endDate),
       createdAt: createdAt ?? this.createdAt,
     );
   }

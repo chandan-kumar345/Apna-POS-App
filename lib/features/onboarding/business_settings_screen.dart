@@ -482,7 +482,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                               14,
                               16,
                               14,
-                              16 + MediaQuery.of(context).viewInsets.bottom,
+                              16 + MediaQuery.viewInsetsOf(context).bottom,
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,

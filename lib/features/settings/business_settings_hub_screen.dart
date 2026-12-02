@@ -9,6 +9,7 @@ import '../../core/database/database_service.dart';
 import '../../core/models/restaurant_model.dart';
 import '../../core/navigation/storefront_route.dart';
 import '../../core/services/sound_service.dart';
+import '../../core/widgets/neumorphic_top_header.dart';
 import '../../core/widgets/printer_selection_dialog.dart';
 import '../onboarding/business_settings_screen.dart';
 import 'print_logs_screen.dart';
@@ -28,53 +29,72 @@ import 'delivery_settings_screen.dart';
 import 'payment_settings_screen.dart';
 import 'notification_settings_screen.dart';
 
-/// Neumorphic Color Constants & Styling
+/// App-Matched Light Porcelain Neumorphic Theme Tokens (aligned with Option 5B Header & App Shell)
 class _NeumorphicTheme {
-  static const Color background = Color(0xFFEEF2F6);
-  static const Color surface = Color(0xFFEEF2F6);
-  static const Color sunkenSurface = Color(0xFFE2E9F2);
-  static const Color darkShadow = Color(0xFFC5D1E0);
+  static const Color background = NeumorphicHeaderColors.pageBackground; // 0xFFEDF3FA
+  static const Color surface = Color(0xFFF6FAFF);
+  static const Color sunkenSurface = Color(0xFFE3ECF7);
+  static const Color darkShadow = NeumorphicHeaderColors.shadowDark; // 0xFFA6B9D0
   static const Color lightShadow = Colors.white;
+  static const Color cardBorder = NeumorphicHeaderColors.pillBorder; // 0xFFD5E1F0
 
-  static const Color textDark = Color(0xFF0F172A);
-  static const Color textMuted = Color(0xFF64748B);
-  static const Color navyBrand = Color(0xFF051C48);
-  static const Color blueBrand = Color(0xFF0052FF);
+  static const Color textDark = NeumorphicHeaderColors.navyText; // 0xFF071A38
+  static const Color textMuted = Color(0xFF5B6D87);
+  static const Color navyBrand = Color(0xFF071A38);
+  static const Color blueBrand = Color(0xFF225EC6);
 
-  /// Standard extruded / raised neumorphic shadows
+  static const LinearGradient cardGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      NeumorphicHeaderColors.capsuleTop, // 0xFFFCFEFF
+      NeumorphicHeaderColors.capsuleBottom, // 0xFFEDF3FB
+    ],
+  );
+
+  static const LinearGradient pillGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      NeumorphicHeaderColors.pillTop, // 0xFFFFFFFF
+      NeumorphicHeaderColors.pillBottom, // 0xFFF2F7FD
+    ],
+  );
+
+  /// Elevated porcelain card shadows aligned with the app shell
   static List<BoxShadow> get raisedShadows => [
         BoxShadow(
-          color: lightShadow.withValues(alpha: 0.95),
-          offset: const Offset(-5, -5),
-          blurRadius: 10,
+          color: lightShadow.withValues(alpha: 0.92),
+          offset: const Offset(-3, -3),
+          blurRadius: 8,
           spreadRadius: 0,
         ),
         BoxShadow(
-          color: darkShadow.withValues(alpha: 0.75),
-          offset: const Offset(5, 5),
-          blurRadius: 10,
+          color: darkShadow.withValues(alpha: 0.36),
+          offset: const Offset(0, 6),
+          blurRadius: 14,
           spreadRadius: 0,
         ),
       ];
 
-  /// Soft raised shadows for compact elements
+  /// Soft raised shadows for compact tiles and badges
   static List<BoxShadow> get softRaisedShadows => [
         BoxShadow(
           color: lightShadow.withValues(alpha: 0.9),
-          offset: const Offset(-3, -3),
+          offset: const Offset(-2, -2),
           blurRadius: 6,
         ),
         BoxShadow(
-          color: darkShadow.withValues(alpha: 0.6),
-          offset: const Offset(3, 3),
-          blurRadius: 6,
+          color: darkShadow.withValues(alpha: 0.34),
+          offset: const Offset(0, 3),
+          blurRadius: 8,
         ),
       ];
 
-  /// Elevated accent shadows (for primary buttons & cards)
+  /// Elevated accent shadows (for primary buttons & active states)
   static List<BoxShadow> get accentShadows => [
         BoxShadow(
-          color: blueBrand.withValues(alpha: 0.25),
+          color: blueBrand.withValues(alpha: 0.24),
           offset: const Offset(0, 6),
           blurRadius: 14,
         ),
@@ -338,7 +358,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
 
             Future<void> pickImage(ImageSource source) async {
               try {
@@ -696,7 +716,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
 
             return Dialog(
               backgroundColor: Colors.transparent,
@@ -705,7 +725,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: screenWidth >= 650 ? 560 : screenWidth * 0.94,
-                  maxHeight: MediaQuery.of(context).size.height * 0.88,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.88,
                 ),
                 child: _buildNeumorphicDialogContainer(
                   child: Column(
@@ -839,7 +859,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
 
             return Dialog(
               backgroundColor: Colors.transparent,
@@ -848,7 +868,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: screenWidth >= 650 ? 560 : screenWidth * 0.94,
-                  maxHeight: MediaQuery.of(context).size.height * 0.88,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.88,
                 ),
                 child: _buildNeumorphicDialogContainer(
                   child: Column(
@@ -1565,7 +1585,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
             final dialogWidth = screenWidth >= 520 ? 440.0 : (screenWidth * 0.94);
 
             return Dialog(
@@ -1798,7 +1818,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
             final dialogWidth = screenWidth >= 650 ? 580.0 : (screenWidth * 0.94);
 
             return Dialog(
@@ -1808,7 +1828,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: dialogWidth,
-                  maxHeight: MediaQuery.of(context).size.height * 0.90,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.90,
                 ),
                 child: _buildNeumorphicDialogContainer(
                   child: SingleChildScrollView(
@@ -2180,7 +2200,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
             final dialogWidth = screenWidth >= 650 ? 580.0 : (screenWidth * 0.94);
 
             return Dialog(
@@ -2190,7 +2210,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: dialogWidth,
-                  maxHeight: MediaQuery.of(context).size.height * 0.90,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.90,
                 ),
                 child: _buildNeumorphicDialogContainer(
                   child: SingleChildScrollView(
@@ -2649,7 +2669,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
             final dialogWidth = screenWidth >= 680 ? 620.0 : (screenWidth * 0.94);
 
             final previewText = billTemplateCtrl.text
@@ -2669,7 +2689,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: dialogWidth,
-                  maxHeight: MediaQuery.of(context).size.height * 0.90,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.90,
                 ),
                 child: _buildNeumorphicDialogContainer(
                   child: SingleChildScrollView(
@@ -3058,7 +3078,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
             final dialogWidth = screenWidth >= 650 ? 580.0 : (screenWidth * 0.94);
             final bool isConnected = phoneIdCtrl.text.trim().isNotEmpty || db.whatsAppPhoneId.isNotEmpty;
 
@@ -3069,7 +3089,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: dialogWidth,
-                  maxHeight: MediaQuery.of(context).size.height * 0.90,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.90,
                 ),
                 child: _buildNeumorphicDialogContainer(
                   child: SingleChildScrollView(
@@ -3470,299 +3490,17 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
   }
 
   // ==========================================
-  // MODAL 13: WALLET SETTINGS (PREPAID & CASHBACKS)
+  // SCREEN: WALLET & CASHBACK RULES
   // ==========================================
-  void _showWalletModal() {
-    bool isEnabled = db.isWalletEnabled;
-    final cashbackCtrl = TextEditingController(text: db.walletCashbackPercentage.toString());
-    final minRechargeCtrl = TextEditingController(text: db.walletMinRechargeAmount.toString());
-    final maxRedeemCtrl = TextEditingController(text: db.walletMaxRedeemPercentagePerOrder.toString());
-    final signupBonusCtrl = TextEditingController(text: db.walletSignupBonus.toString());
-    bool allowNegative = db.isWalletAllowNegativeBalance;
-    final payoutUpiCtrl = TextEditingController(text: db.walletBusinessPayoutUpi);
-    bool isSaving = false;
-    String? modalError;
-
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      useRootNavigator: true,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
-            final dialogWidth = screenWidth >= 650 ? 580.0 : (screenWidth * 0.94);
-
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: dialogWidth,
-                  maxHeight: MediaQuery.of(context).size.height * 0.90,
-                ),
-                child: _buildNeumorphicDialogContainer(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Header
-                        Row(
-                          children: [
-                            _buildNeumorphicIconBadge(
-                              icon: Icons.account_balance_wallet_rounded,
-                              accentColor: const Color(0xFF0D9488),
-                              size: 44,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: const [
-                                  Text(
-                                    'Customer & Outlet Wallet',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w900,
-                                      color: _NeumorphicTheme.textDark,
-                                    ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Prepaid Balances, Cashbacks & Payouts',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: _NeumorphicTheme.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(dialogCtx, rootNavigator: true).pop(),
-                              icon: const Icon(Icons.close_rounded, color: _NeumorphicTheme.textMuted),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        const Divider(color: Color(0xFFD3DFEE), height: 1),
-                        const SizedBox(height: 14),
-
-                        // Quick Navigate to Payments Khazana & Ledger Screen
-                        InkWell(
-                          onTap: () {
-                            Navigator.of(dialogCtx, rootNavigator: true).pop();
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const WalletScreen(),
-                              ),
-                            );
-                          },
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF031B4E), Color(0xFF0D9488)],
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: const Color(0xFF0D9488).withValues(alpha: 0.25),
-                                  offset: const Offset(0, 4),
-                                  blurRadius: 10,
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(7),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(9),
-                                  ),
-                                  child: const Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 18),
-                                ),
-                                const SizedBox(width: 10),
-                                const Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Open Payments Khazana & Ledger',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 12.5,
-                                        ),
-                                      ),
-                                      Text(
-                                        'Instant recharge, balances & communication pricing',
-                                        style: TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 10,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 14),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        if (modalError != null) ...[
-                          _buildNeumorphicErrorAlert(modalError!),
-                          const SizedBox(height: 12),
-                        ],
-
-                        // Master Toggle
-                        _buildNeumorphicToggleTile(
-                          title: 'Enable Wallet System',
-                          subtitle: 'Allow patrons to recharge prepaid credit and earn cashback',
-                          value: isEnabled,
-                          accentColor: const Color(0xFF0D9488),
-                          onChanged: (val) => setModalState(() => isEnabled = val),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Form Fields
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildNeumorphicInputField(
-                                controller: cashbackCtrl,
-                                label: 'Recharge Cashback (%)',
-                                hint: 'e.g. 5.0',
-                                prefixIcon: Icons.percent_rounded,
-                                isNumeric: true,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _buildNeumorphicInputField(
-                                controller: minRechargeCtrl,
-                                label: 'Min Recharge (₹)',
-                                hint: 'e.g. 200',
-                                prefixIcon: Icons.currency_rupee_rounded,
-                                isNumeric: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildNeumorphicInputField(
-                                controller: maxRedeemCtrl,
-                                label: 'Max Redeem Per Bill (%)',
-                                hint: 'e.g. 50.0',
-                                prefixIcon: Icons.price_check_rounded,
-                                isNumeric: true,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _buildNeumorphicInputField(
-                                controller: signupBonusCtrl,
-                                label: 'Signup Bonus (₹)',
-                                hint: 'e.g. 50',
-                                prefixIcon: Icons.card_giftcard_rounded,
-                                isNumeric: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Allow Negative / Overdraft Tab
-                        _buildNeumorphicToggleTile(
-                          title: 'Allow Trusted Negative Credit (Khata Tab)',
-                          subtitle: 'Allow regular patrons to exceed zero balance for post-payment',
-                          value: allowNegative,
-                          accentColor: const Color(0xFFD97706),
-                          onChanged: (val) => setModalState(() => allowNegative = val),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Payout UPI ID
-                        _buildNeumorphicInputField(
-                          controller: payoutUpiCtrl,
-                          label: 'Merchant Payout UPI VPA (Settlements)',
-                          hint: 'e.g. merchant@icici',
-                          prefixIcon: Icons.account_balance_rounded,
-                        ),
-                        const SizedBox(height: 18),
-
-                        // Action Buttons
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildNeumorphicButton(
-                                label: 'Cancel',
-                                isSecondary: true,
-                                onPressed: () => Navigator.of(dialogCtx, rootNavigator: true).pop(),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: _buildNeumorphicButton(
-                                label: isSaving ? 'Saving...' : 'Save Wallet Settings',
-                                icon: Icons.check_rounded,
-                                isLoading: isSaving,
-                                onPressed: isSaving
-                                    ? null
-                                    : () async {
-                                        final cb = double.tryParse(cashbackCtrl.text.trim()) ?? 0.0;
-                                        final mr = double.tryParse(minRechargeCtrl.text.trim()) ?? 0.0;
-                                        final mx = double.tryParse(maxRedeemCtrl.text.trim()) ?? 100.0;
-                                        final sb = double.tryParse(signupBonusCtrl.text.trim()) ?? 0.0;
-
-                                        setModalState(() {
-                                          isSaving = true;
-                                          modalError = null;
-                                        });
-
-                                        await db.saveWalletSettings(
-                                          enabled: isEnabled,
-                                          cashbackPercentage: cb,
-                                          minRechargeAmount: mr,
-                                          maxRedeemPercentage: mx,
-                                          signupBonus: sb,
-                                          allowNegativeBalance: allowNegative,
-                                          businessPayoutUpi: payoutUpiCtrl.text,
-                                        );
-
-                                        if (dialogCtx.mounted) {
-                                          Navigator.of(dialogCtx, rootNavigator: true).pop();
-                                        }
-                                        _refreshState();
-                                        _showSuccessSnackBar('Wallet settings saved successfully!');
-                                      },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+  Future<void> _openWalletScreen() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const WalletScreen(),
+      ),
     );
+    if (!mounted) return;
+    _refreshState();
   }
 
   void _showSuccessSnackBar(String message) {
@@ -3836,7 +3574,6 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                               : (db.currentUser?.phone ?? ''),
                           logoUrl: restaurant?.logoUrl ?? db.companyLogoPath ?? '',
                           outletAddress: outletAddress,
-                          likesCount: restaurant?.likesCount ?? 1248,
                           isMobile: isMobile,
                           onEdit: _showEditBusinessProfileModal,
                         ),
@@ -4034,7 +3771,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                             icon: Icons.account_balance_wallet_rounded,
                             accentColor: const Color(0xFF0D9488),
                             badgeText: db.isWalletEnabled ? '${db.walletCashbackPercentage}% Back' : 'Setup',
-                            onTap: _showWalletModal,
+                            onTap: _openWalletScreen,
                           ),
                           _buildSettingCard(
                             width: cardWidth,
@@ -4255,15 +3992,26 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
     final isOnline = db.isStorefrontOnline;
     final themeColorHex = db.storefrontThemeColor;
     final themeColor = Color(themeColorHex);
+    ButtonStyle storefrontOutlineStyle({
+      double horizontalPadding = 4,
+      double radius = 9,
+    }) =>
+        OutlinedButton.styleFrom(
+          foregroundColor: _NeumorphicTheme.textDark,
+          backgroundColor: Colors.white.withValues(alpha: 0.92),
+          side: const BorderSide(color: _NeumorphicTheme.cardBorder, width: 1.2),
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
+        );
 
     return Container(
       width: double.infinity,
       padding: EdgeInsets.all(isMobile ? 12 : 16),
       decoration: BoxDecoration(
-        color: _NeumorphicTheme.surface,
+        gradient: _NeumorphicTheme.cardGradient,
         borderRadius: BorderRadius.circular(20),
         boxShadow: _NeumorphicTheme.raisedShadows,
-        border: Border.all(color: Colors.white, width: 1.5),
+        border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -4412,7 +4160,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
             decoration: BoxDecoration(
               color: _NeumorphicTheme.sunkenSurface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.2),
+              border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.0),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -4542,13 +4290,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11),
                     ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _NeumorphicTheme.textDark,
-                      backgroundColor: Colors.white.withValues(alpha: 0.6),
-                      side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
+                    style: storefrontOutlineStyle(horizontalPadding: 8, radius: 10),
                   ),
                 ),
               ),
@@ -4587,13 +4329,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
                     ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _NeumorphicTheme.textDark,
-                      backgroundColor: Colors.white.withValues(alpha: 0.6),
-                      side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                    ),
+                    style: storefrontOutlineStyle(),
                   ),
                 ),
               ),
@@ -4623,13 +4359,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
                     ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _NeumorphicTheme.textDark,
-                      backgroundColor: Colors.white.withValues(alpha: 0.6),
-                      side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                    ),
+                    style: storefrontOutlineStyle(),
                   ),
                 ),
               ),
@@ -4647,13 +4377,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
                     ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _NeumorphicTheme.textDark,
-                      backgroundColor: Colors.white.withValues(alpha: 0.6),
-                      side: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-                    ),
+                    style: storefrontOutlineStyle(),
                   ),
                 ),
               ),
@@ -4723,12 +4447,12 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               );
 
               return Container(
-                constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.88),
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.88),
                 decoration: const BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                 ),
-                padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+                padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.viewInsetsOf(ctx).bottom + 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -5269,7 +4993,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: Container(
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -5645,22 +5369,17 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
     required String phone,
     required String logoUrl,
     required String outletAddress,
-    int likesCount = 1248,
     required bool isMobile,
     required VoidCallback onEdit,
   }) {
-    final String likesDisplay = likesCount >= 1000
-        ? '${(likesCount / 1000).toStringAsFixed(1)}k Likes'
-        : '$likesCount Likes';
-
     return Container(
       width: double.infinity,
       padding: EdgeInsets.all(isMobile ? 12 : 18),
       decoration: BoxDecoration(
-        color: _NeumorphicTheme.surface,
+        gradient: _NeumorphicTheme.cardGradient,
         borderRadius: BorderRadius.circular(22),
         boxShadow: _NeumorphicTheme.raisedShadows,
-        border: Border.all(color: Colors.white, width: 1.8),
+        border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.2),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -5670,10 +5389,10 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
             width: isMobile ? 48 : 56,
             height: isMobile ? 48 : 56,
             decoration: BoxDecoration(
-              color: _NeumorphicTheme.surface,
+              gradient: _NeumorphicTheme.pillGradient,
               borderRadius: BorderRadius.circular(14),
               boxShadow: _NeumorphicTheme.softRaisedShadows,
-              border: Border.all(color: Colors.white, width: 1.5),
+              border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.2),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
@@ -5726,30 +5445,6 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                               fontSize: 9,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 0.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEE2E2),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFFCA5A5), width: 1),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.favorite_rounded, color: Color(0xFFDC2626), size: 10),
-                          const SizedBox(width: 3),
-                          Text(
-                            likesDisplay,
-                            style: const TextStyle(
-                              color: Color(0xFFB91C1C),
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.2,
                             ),
                           ),
                         ],
@@ -5836,10 +5531,10 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                   vertical: isMobile ? 7 : 9,
                 ),
                 decoration: BoxDecoration(
-                  color: _NeumorphicTheme.surface,
+                  gradient: _NeumorphicTheme.pillGradient,
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: _NeumorphicTheme.softRaisedShadows,
-                  border: Border.all(color: Colors.white, width: 1.5),
+                  border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.2),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -5874,10 +5569,10 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: _NeumorphicTheme.surface,
+        gradient: _NeumorphicTheme.cardGradient,
         borderRadius: BorderRadius.circular(16),
         boxShadow: _NeumorphicTheme.softRaisedShadows,
-        border: Border.all(color: Colors.white, width: 1.5),
+        border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.2),
       ),
       child: Row(
         children: [
@@ -5907,14 +5602,14 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
             decoration: BoxDecoration(
               color: _NeumorphicTheme.sunkenSurface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFCBD5E1), width: 1),
+              border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.0),
             ),
             child: Text(
               countText,
               style: const TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w800,
-                color: Color(0xFF475569),
+                color: _NeumorphicTheme.textMuted,
               ),
             ),
           ),
@@ -5923,9 +5618,10 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
     );
   }
 
-  /// Neumorphic Setting Grid Card with Natural Wrapping (3 per row without description text)
+  /// Neumorphic Setting Grid Card with uniform fixed tile size across all sections.
   Widget _buildSettingCard({
     required double width,
+    double? height,
     required String title,
     String? subtitle,
     required IconData icon,
@@ -5935,107 +5631,117 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
     Widget? customIcon,
   }) {
     final bool isCompact = width < 140;
+    final double textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.25);
+    final double resolvedHeight = height ?? ((isCompact ? 108.0 : 122.0) * textScale);
 
     return RepaintBoundary(
       child: SizedBox(
+        key: ValueKey<String>('setting_card_$title'),
         width: width,
+        height: resolvedHeight,
         child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          borderRadius: BorderRadius.circular(18),
-          splashColor: accentColor.withValues(alpha: 0.1),
-          highlightColor: accentColor.withValues(alpha: 0.05),
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: isCompact ? 6 : 10,
-              vertical: isCompact ? 10 : 14,
-            ),
-            decoration: BoxDecoration(
-              color: _NeumorphicTheme.surface,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: _NeumorphicTheme.raisedShadows,
-              border: Border.all(color: Colors.white, width: 1.8),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Icon & Optional Centered Badge
-                Stack(
-                  alignment: Alignment.topCenter,
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      width: isCompact ? 40 : 46,
-                      height: isCompact ? 40 : 46,
-                      decoration: BoxDecoration(
-                        color: _NeumorphicTheme.surface,
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: _NeumorphicTheme.softRaisedShadows,
-                        border: Border.all(color: Colors.white, width: 1.5),
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            borderRadius: BorderRadius.circular(18),
+            splashColor: accentColor.withValues(alpha: 0.1),
+            highlightColor: accentColor.withValues(alpha: 0.05),
+            child: Container(
+              padding: EdgeInsets.fromLTRB(
+                isCompact ? 6 : 10,
+                isCompact ? 13 : 15,
+                isCompact ? 6 : 10,
+                isCompact ? 8 : 10,
+              ),
+              decoration: BoxDecoration(
+                gradient: _NeumorphicTheme.cardGradient,
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: _NeumorphicTheme.raisedShadows,
+                border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.2),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  // Icon & Optional Centered Badge
+                  Stack(
+                    alignment: Alignment.topCenter,
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: isCompact ? 40 : 46,
+                        height: isCompact ? 40 : 46,
+                        decoration: BoxDecoration(
+                          gradient: _NeumorphicTheme.pillGradient,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: _NeumorphicTheme.softRaisedShadows,
+                          border: Border.all(color: _NeumorphicTheme.cardBorder, width: 1.2),
+                        ),
+                        child: Center(
+                          child: customIcon ?? Icon(icon, color: accentColor, size: isCompact ? 19 : 22),
+                        ),
                       ),
-                      child: Center(
-                        child: customIcon ?? Icon(icon, color: accentColor, size: isCompact ? 19 : 22),
-                      ),
-                    ),
-                    if (badgeText != null)
-                      Positioned(
-                        top: -5,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: accentColor,
-                            borderRadius: BorderRadius.circular(6),
-                            boxShadow: [
-                              BoxShadow(
-                                color: accentColor.withValues(alpha: 0.4),
-                                blurRadius: 4,
-                                offset: const Offset(0, 2),
+                      if (badgeText != null)
+                        Positioned(
+                          top: -5,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: accentColor,
+                              borderRadius: BorderRadius.circular(6),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: accentColor.withValues(alpha: 0.4),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              badgeText,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 7.5,
+                                fontWeight: FontWeight.w900,
                               ),
-                            ],
-                          ),
-                          child: Text(
-                            badgeText,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 7.5,
-                              fontWeight: FontWeight.w900,
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                SizedBox(height: isCompact ? 6 : 8),
-
-                // Title (Cleanly wrapped without description text)
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  softWrap: true,
-                  style: TextStyle(
-                    fontSize: isCompact ? 11 : 12.5,
-                    fontWeight: FontWeight.w900,
-                    color: _NeumorphicTheme.textDark,
-                    letterSpacing: -0.1,
-                    height: 1.15,
+                    ],
                   ),
-                ),
-              ],
+                  SizedBox(height: isCompact ? 6 : 8),
+
+                  // Title (Centered vertically inside uniform card height)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: isCompact ? 11 : 12.5,
+                          fontWeight: FontWeight.w900,
+                          color: _NeumorphicTheme.textDark,
+                          letterSpacing: -0.1,
+                          height: 1.15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   /// Neumorphic Dialog Outer Container - Calibrated with soft drop shadows and
   /// zero white outer glow so popups do not spread light from borders onto the dark barrier.

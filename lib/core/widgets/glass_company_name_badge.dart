@@ -30,17 +30,17 @@ class GlassCompanyNameBadge extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showConnectionStatus) ...[
-          const ConnectionStatusDot(size: 10.5),
-          const SizedBox(width: 8),
+          const ConnectionStatusDot(size: 9.5),
+          const SizedBox(width: 7),
         ],
         Flexible(
           child: Text(
             displayName,
             style: TextStyle(
-              fontSize: 15.0,
+              fontSize: isNeumorphic ? 14.0 : 15.0,
               fontWeight: FontWeight.w800,
               color: foregroundColor,
-              letterSpacing: -0.2,
+              letterSpacing: -0.25,
               shadows: textShadows,
             ),
             maxLines: 1,
@@ -48,7 +48,7 @@ class GlassCompanyNameBadge extends StatelessWidget {
           ),
         ),
         if (hasDropdown) ...[
-          const SizedBox(width: 4),
+          const SizedBox(width: 3),
           AnimatedRotation(
             turns: isDropdownOpen ? 0.5 : 0.0,
             duration: const Duration(milliseconds: 220),
@@ -56,7 +56,7 @@ class GlassCompanyNameBadge extends StatelessWidget {
             child: Icon(
               Icons.keyboard_arrow_down_rounded,
               color: foregroundColor,
-              size: 18.5,
+              size: 17.5,
             ),
           ),
         ],
@@ -67,12 +67,19 @@ class GlassCompanyNameBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final displayName = name.trim().isNotEmpty ? name : 'My Business';
-    final badgePadding = EdgeInsets.fromLTRB(
-      showConnectionStatus ? 11.0 : (hasDropdown ? 12.0 : 14.0),
-      7.0,
-      hasDropdown ? 12.0 : 14.0,
-      7.0,
-    );
+    final badgePadding = isNeumorphic
+        ? EdgeInsets.fromLTRB(
+            showConnectionStatus ? 10.0 : (hasDropdown ? 11.0 : 13.0),
+            8.5,
+            hasDropdown ? 10.0 : 13.0,
+            8.5,
+          )
+        : EdgeInsets.fromLTRB(
+            showConnectionStatus ? 11.0 : (hasDropdown ? 12.0 : 14.0),
+            7.0,
+            hasDropdown ? 12.0 : 14.0,
+            7.0,
+          );
 
     return RepaintBoundary(
       child: InkWell(
@@ -82,36 +89,44 @@ class GlassCompanyNameBadge extends StatelessWidget {
                 SoundService.playButtonClick();
                 onTap!();
               },
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(999),
         child: isNeumorphic
             ? AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 padding: badgePadding,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  color: const Color(0xFFF7FAFD),
-                  border: Border.all(
-                    color: Colors.white,
-                    width: 1.2,
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFFFFFFFF),
+                      Color(0xFFF2F7FD),
+                    ],
                   ),
-                  boxShadow: const [
-                    BoxShadow(
+                  border: Border.all(
+                    color: isDropdownOpen
+                        ? const Color(0xFF93C5FD)
+                        : const Color(0xFFD5E1F0),
+                    width: 1.15,
+                  ),
+                  boxShadow: [
+                    const BoxShadow(
                       color: Colors.white,
                       offset: Offset(-2.0, -2.0),
                       blurRadius: 4,
-                      spreadRadius: 1,
+                      spreadRadius: 0.5,
                     ),
                     BoxShadow(
-                      color: Color(0xFFC0D2E6),
-                      offset: Offset(2.0, 2.0),
-                      blurRadius: 5,
-                      spreadRadius: 1,
+                      color: const Color(0xFFA8BBD3).withValues(alpha: 0.45),
+                      offset: const Offset(2.0, 3.0),
+                      blurRadius: 6,
                     ),
                   ],
                 ),
                 child: _buildBadgeContent(
                   displayName: displayName,
-                  foregroundColor: const Color(0xFF0F2B48),
+                  foregroundColor: const Color(0xFF071A38),
                 ),
               )
             : ClipRRect(

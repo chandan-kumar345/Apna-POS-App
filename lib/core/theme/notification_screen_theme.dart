@@ -39,13 +39,13 @@ class NotificationScreenTheme extends StatelessWidget {
         ),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: Color(0xFF031024),
-        foregroundColor: Colors.white,
+        backgroundColor: const Color(0xFFEDF3FA),
+        foregroundColor: const Color(0xFF071A38),
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: TextStyle(
           fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          color: Colors.white,
+          color: const Color(0xFF071A38),
           fontSize: 20,
           fontWeight: FontWeight.w800,
         ),

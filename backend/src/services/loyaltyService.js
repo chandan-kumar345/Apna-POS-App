@@ -1013,8 +1013,286 @@ class LoyaltyService {
     };
   }
 
+  _roundCashback(value) {
+    const num = Number(value || 0);
+    if (!Number.isFinite(num)) return 0;
+    return Math.round(num * 100) / 100;
+  }
+
+  async _withOrderLoyaltyLock(businessId, lockIdentifier, task) {
+    if (!lockIdentifier) {
+      return task();
+    }
+    const fullLockKey = `${String(businessId)}:${lockIdentifier}`;
+    if (!this._orderAwardLocks) this._orderAwardLocks = new Map();
+    const prior = this._orderAwardLocks.get(fullLockKey) || Promise.resolve();
+    const runTask = prior.catch(() => {}).then(() => task());
+    this._orderAwardLocks.set(fullLockKey, runTask);
+    try {
+      return await runTask;
+    } finally {
+      if (this._orderAwardLocks.get(fullLockKey) === runTask) {
+        this._orderAwardLocks.delete(fullLockKey);
+      }
+    }
+  }
+
+  async _findOrderTransaction(businessId, type, orderMongoId, orderNumber, keyField = null, keyValue = null) {
+    const orConditions = [];
+    if (keyField && keyValue) orConditions.push({ [keyField]: keyValue });
+    if (orderMongoId) orConditions.push({ orderId: orderMongoId });
+    if (orderNumber) orConditions.push({ orderNumber: String(orderNumber).trim() });
+    if (orConditions.length === 0) return null;
+    return LoyaltyTransaction.findOne({
+      businessId,
+      type,
+      $or: orConditions,
+    });
+  }
+
+  _resolveProgramNotificationChannel(loyaltyDoc, preferredProgram = null, activeCashbackPrograms = []) {
+    const visitConfig = loyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
+    const programName = loyaltyDoc?.companyName || visitConfig?.programName || 'Apna POS';
+    const targetProg =
+      preferredProgram ||
+      activeCashbackPrograms[0] ||
+      (loyaltyDoc?.programs || []).find((p) => p.type === 'cashback') ||
+      null;
+
+    const programChannelPref = targetProg
+      ? {
+          metaChannel: targetProg.metaChannel || '',
+          metaChannelType: targetProg.metaChannelType || '',
+          metaChannelHeader: targetProg.metaChannelHeader || '',
+          metaPhoneNumberId: targetProg.metaPhoneNumberId || '',
+        }
+      : null;
+
+    const autoNotifyEnabled = targetProg?.sendAutoNotification !== false;
+    const isApnaPossHeader =
+      programChannelPref?.metaChannel === 'softcode_shared' ||
+      programChannelPref?.metaChannelType === 'softcode_shared' ||
+      /apna\s*poss/i.test(programChannelPref?.metaChannelHeader || '');
+    const initialHeaderLabel = isApnaPossHeader
+      ? 'Apna POSS'
+      : (programChannelPref?.metaChannelHeader || 'APNA POS');
+
+    return {
+      visitConfig,
+      programName,
+      targetProg,
+      programChannelPref,
+      autoNotifyEnabled,
+      isApnaPossHeader,
+      initialHeaderLabel,
+    };
+  }
+
+  async _applyCashbackRedemptionForLockedOrder({
+    businessId,
+    phone,
+    orderId = null,
+    orderNumber = '',
+    lockIdentifier = '',
+    stageId = 'cashback_custom',
+    discountAmount = 0,
+    pointsToRedeem = 0,
+    allowDuplicateOrderRedeem = false,
+  }) {
+    const cleanPhone = String(phone || '').trim();
+    const orderMongoId = mongoose.Types.ObjectId.isValid(orderId) ? orderId : null;
+    const cleanOrderNumber = orderNumber ? String(orderNumber).trim() : '';
+    const redeemKey = !allowDuplicateOrderRedeem && lockIdentifier ? `redeem:${lockIdentifier}` : undefined;
+
+    if (!allowDuplicateOrderRedeem && (redeemKey || orderMongoId || cleanOrderNumber)) {
+      const existingRedeem = await this._findOrderTransaction(
+        businessId,
+        'redeem',
+        orderMongoId,
+        cleanOrderNumber,
+        'redeemKey',
+        redeemKey
+      );
+      if (existingRedeem) {
+        const latestCustomer = await this._findCustomerLoyalty(businessId, cleanPhone);
+        const curBalance = this._roundCashback(latestCustomer?.cashbackBalance ?? existingRedeem.balanceAfter ?? 0);
+        return {
+          alreadyRedeemed: true,
+          transaction: existingRedeem,
+          pointsRedeemed: Number(existingRedeem.discountAmount || 0),
+          cashbackRedeemed: Number(existingRedeem.discountAmount || 0),
+          cashbackEarned: Number(existingRedeem.whatsappMetadata?.cashbackEarned || 0),
+          remainingBalance: curBalance,
+          remainingCashbackBalance: curBalance,
+          discountApplied: Number(existingRedeem.discountAmount || 0),
+          isCashback: true,
+          transactionId: String(existingRedeem._id),
+          message: existingRedeem.message,
+          whatsappNotification: {
+            kind: 'redeem',
+            status: existingRedeem.whatsappStatus || 'not_applicable',
+            messageId: existingRedeem.whatsappMessageId || null,
+            templateName: existingRedeem.whatsappTemplateName || '',
+            error: existingRedeem.whatsappError || '',
+            errorCode: existingRedeem.whatsappErrorCode || '',
+          },
+        };
+      }
+    }
+
+    const customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
+    if (!customerLoyalty) {
+      throw ApiError.notFound('Customer loyalty account not found');
+    }
+
+    const rawDiscount = Number(discountAmount) || 0;
+    const rawRequested = Number(pointsToRedeem) || 0;
+    const redeemAmount = this._roundCashback(rawDiscount > 0 ? rawDiscount : rawRequested);
+    if (redeemAmount <= 0) {
+      throw ApiError.badRequest('Please enter a valid cashback amount to redeem');
+    }
+    if (this._roundCashback(customerLoyalty.cashbackBalance || 0) < redeemAmount) {
+      throw ApiError.badRequest('Insufficient cashback balance for redemption');
+    }
+
+    customerLoyalty.cashbackBalance = this._roundCashback(
+      Math.max(0, (customerLoyalty.cashbackBalance || 0) - redeemAmount)
+    );
+    customerLoyalty.totalCashbackRedeemed = this._roundCashback(
+      (customerLoyalty.totalCashbackRedeemed || 0) + redeemAmount
+    );
+    customerLoyalty.pointsBalance = 0;
+    customerLoyalty.unlockedStages = [];
+    customerLoyalty.activeOtp = null;
+    customerLoyalty.lastRedemptionAt = new Date();
+
+    const quickLoyaltyDoc = await this._getQuickLoyaltyDoc(businessId);
+    const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
+
+    await customerLoyalty.save();
+
+    let redeemProgramId = 'prog_cashback';
+    let loyaltyDoc = null;
+    let primaryProgram = null;
+    try {
+      loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
+      if (loyaltyDoc) {
+        if (loyaltyDoc.dashboardMetrics) {
+          loyaltyDoc.dashboardMetrics.redemptions = (loyaltyDoc.dashboardMetrics.redemptions || 0) + 1;
+          loyaltyDoc.markModified('dashboardMetrics');
+          await loyaltyDoc.save();
+          this._invalidateQuickConfigCache(businessId);
+        }
+        if (Array.isArray(loyaltyDoc.programs)) {
+          primaryProgram =
+            loyaltyDoc.programs.find(
+              (p) =>
+                p.type !== 'visit_made' &&
+                p.type !== 'points' &&
+                p.id !== 'prog_visit_made' &&
+                p.isActive !== false &&
+                p.status !== 'inactive'
+            ) ||
+            loyaltyDoc.programs.find(
+              (p) => p.type !== 'visit_made' && p.type !== 'points' && p.id !== 'prog_visit_made'
+            );
+          if (primaryProgram?.id) redeemProgramId = primaryProgram.id;
+        }
+      }
+    } catch (_) {}
+
+    const activeCashbackPrograms = this._getActiveCashbackPrograms(loyaltyDoc || quickLoyaltyDoc);
+    const channelInfo = this._resolveProgramNotificationChannel(
+      loyaltyDoc || quickLoyaltyDoc,
+      primaryProgram,
+      activeCashbackPrograms
+    );
+    const msg = `[APNA POS] ₹${redeemAmount} cashback discount applied on Order #${cleanOrderNumber || 'POS'}. Remaining cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
+
+    let redeemTx;
+    try {
+      redeemTx = await LoyaltyTransaction.create({
+        businessId,
+        customerPhone: cleanPhone,
+        orderId: orderMongoId,
+        orderNumber: cleanOrderNumber,
+        ...(redeemKey ? { redeemKey } : {}),
+        type: 'redeem',
+        programId: redeemProgramId,
+        points: -redeemAmount,
+        balanceAfter: customerLoyalty.cashbackBalance,
+        stageId: stageId || 'cashback_custom',
+        discountAmount: redeemAmount,
+        messageHeader: channelInfo.initialHeaderLabel,
+        message: msg,
+        whatsappStatus: channelInfo.autoNotifyEnabled ? 'pending' : 'not_applicable',
+        whatsappMetadata: {
+          kind: 'redeem',
+          customerName: customerLoyalty.customerName || 'Valued Customer',
+          businessName: channelInfo.isApnaPossHeader
+            ? 'Apna POSS'
+            : (channelInfo.programChannelPref?.metaChannelHeader || channelInfo.programName || 'Apna POS'),
+          cashbackRedeemed: redeemAmount,
+          cashbackEarned: 0,
+          availableBalance: customerLoyalty.cashbackBalance,
+          orderNumber: cleanOrderNumber,
+          ...(channelInfo.programChannelPref || {}),
+          attemptErrors: [],
+        },
+      });
+    } catch (createErr) {
+      if (createErr && createErr.code === 11000 && redeemKey) {
+        customerLoyalty.cashbackBalance = this._roundCashback((customerLoyalty.cashbackBalance || 0) + redeemAmount);
+        customerLoyalty.totalCashbackRedeemed = this._roundCashback(
+          Math.max(0, (customerLoyalty.totalCashbackRedeemed || 0) - redeemAmount)
+        );
+        await customerLoyalty.save().catch(() => {});
+        const existingWinner = await this._findOrderTransaction(
+          businessId,
+          'redeem',
+          orderMongoId,
+          cleanOrderNumber,
+          'redeemKey',
+          redeemKey
+        );
+        return {
+          alreadyRedeemed: true,
+          transaction: existingWinner,
+          pointsRedeemed: redeemAmount,
+          cashbackRedeemed: redeemAmount,
+          cashbackEarned: Number(existingWinner?.whatsappMetadata?.cashbackEarned || 0),
+          remainingBalance: customerLoyalty.cashbackBalance,
+          remainingCashbackBalance: customerLoyalty.cashbackBalance,
+          discountApplied: redeemAmount,
+          isCashback: true,
+          transactionId: existingWinner ? String(existingWinner._id) : null,
+          message: existingWinner?.message || msg,
+        };
+      }
+      throw createErr;
+    }
+
+    return {
+      alreadyRedeemed: false,
+      redeemTx,
+      customerLoyalty,
+      loyaltyDoc: loyaltyDoc || quickLoyaltyDoc,
+      activeCashbackPrograms,
+      visitConfig,
+      redeemAmount,
+      primaryProgram,
+    };
+  }
+
+  _resolveOrderLockIdentifier(orderMongoId, orderNumber, fallback = '') {
+    const cleanNum = orderNumber ? String(orderNumber).trim() : '';
+    if (cleanNum) return `order:${cleanNum}`;
+    if (orderMongoId) return String(orderMongoId);
+    return fallback ? String(fallback).trim() : '';
+  }
+
   /**
-   * Award Points when an Order is Completed / Settled
+   * Award Points / Settle Cashback Redemption when an Order is Completed / Settled
    */
   async awardPointsForCompletedOrder(businessId, order) {
     if (!order || !order.customerPhone) {
@@ -1029,25 +1307,11 @@ class LoyaltyService {
       : (mongoose.Types.ObjectId.isValid(order.id) ? order.id : null);
     const orderNumber = order.orderNumber ? String(order.orderNumber).trim() : '';
     const lockIdentifier = orderMongoId ? String(orderMongoId) : orderNumber;
+    const mutexKey = this._resolveOrderLockIdentifier(orderMongoId, orderNumber, lockIdentifier);
 
-    if (!lockIdentifier) {
-      return this._awardPointsForCompletedOrderLocked(businessId, order, '');
-    }
-
-    const fullLockKey = `${String(businessId)}:${lockIdentifier}`;
-    if (!this._orderAwardLocks) this._orderAwardLocks = new Map();
-    const prior = this._orderAwardLocks.get(fullLockKey) || Promise.resolve();
-    const runTask = prior
-      .catch(() => {})
-      .then(() => this._awardPointsForCompletedOrderLocked(businessId, order, lockIdentifier));
-    this._orderAwardLocks.set(fullLockKey, runTask);
-    try {
-      return await runTask;
-    } finally {
-      if (this._orderAwardLocks.get(fullLockKey) === runTask) {
-        this._orderAwardLocks.delete(fullLockKey);
-      }
-    }
+    return this._withOrderLoyaltyLock(businessId, mutexKey, () =>
+      this._awardPointsForCompletedOrderLocked(businessId, order, lockIdentifier)
+    );
   }
 
   async _awardPointsForCompletedOrderLocked(businessId, order, lockIdentifier = '') {
@@ -1055,20 +1319,82 @@ class LoyaltyService {
     const orderMongoId = mongoose.Types.ObjectId.isValid(order._id)
       ? order._id
       : (mongoose.Types.ObjectId.isValid(order.id) ? order.id : null);
+    const orderNumber = order.orderNumber ? String(order.orderNumber).trim() : '';
     const earnKey = lockIdentifier ? `earn:${lockIdentifier}` : undefined;
+    const orderRedeemAmount = this._roundCashback(Number(order.loyaltyDiscountAmount || 0));
 
-    const existingEarnTx = (orderMongoId || order.orderNumber)
-      ? await LoyaltyTransaction.findOne({
+    // Step 1: If the order specifies redeemed cashback (POS / integrated checkout), deduct atomically first
+    let pendingRedeemContext = null;
+    if (orderRedeemAmount > 0) {
+      try {
+        const res = await this._applyCashbackRedemptionForLockedOrder({
           businessId,
-          type: 'earn',
-          $or: [
-            ...(earnKey ? [{ earnKey }] : []),
-            ...(orderMongoId ? [{ orderId: orderMongoId }] : []),
-            ...(order.orderNumber ? [{ orderNumber: order.orderNumber }] : []),
-          ],
-        })
+          phone: cleanPhone,
+          orderId: orderMongoId,
+          orderNumber,
+          lockIdentifier,
+          stageId: order.loyaltyStageId || 'cashback_custom',
+          discountAmount: orderRedeemAmount,
+          pointsToRedeem: Number(order.loyaltyPointsRedeemed || 0) || Math.round(orderRedeemAmount),
+        });
+        if (!res.alreadyRedeemed) {
+          pendingRedeemContext = res;
+        }
+      } catch (redeemErr) {
+        console.warn('[LoyaltyService.awardPointsForCompletedOrder] Inline order redeem skipped:', redeemErr.message);
+      }
+    }
+
+    const existingEarnTx = (earnKey || orderMongoId || orderNumber)
+      ? await this._findOrderTransaction(businessId, 'earn', orderMongoId, orderNumber, 'earnKey', earnKey)
       : null;
+    const existingRedeemTx = pendingRedeemContext?.redeemTx || (
+      (orderMongoId || orderNumber || lockIdentifier)
+        ? await this._findOrderTransaction(
+            businessId,
+            'redeem',
+            orderMongoId,
+            orderNumber,
+            'redeemKey',
+            lockIdentifier ? `redeem:${lockIdentifier}` : null
+          )
+        : null
+    );
+
     if (existingEarnTx) {
+      if (pendingRedeemContext?.redeemTx) {
+        const earnedFromExisting = this._roundCashback(existingEarnTx.discountAmount || 0);
+        const curBal = pendingRedeemContext.customerLoyalty.cashbackBalance;
+        const ch = this._resolveProgramNotificationChannel(
+          pendingRedeemContext.loyaltyDoc,
+          pendingRedeemContext.primaryProgram,
+          pendingRedeemContext.activeCashbackPrograms
+        );
+        const notif = ch.autoNotifyEnabled
+          ? await this._dispatchAndRecordCashbackWhatsApp(pendingRedeemContext.redeemTx, {
+              kind: 'redeem',
+              businessId,
+              phone: cleanPhone,
+              customerName: order.customerName || pendingRedeemContext.customerLoyalty.customerName || 'Valued Customer',
+              businessName: ch.programName || 'Apna POS',
+              cashbackRedeemed: pendingRedeemContext.redeemAmount,
+              cashbackEarned: earnedFromExisting,
+              availableBalance: curBal,
+              orderNumber,
+              channelPref: ch.programChannelPref,
+            })
+          : { status: 'not_applicable' };
+        return {
+          earned: false,
+          redeemed: true,
+          cashbackRedeemed: pendingRedeemContext.redeemAmount,
+          cashbackAwarded: 0,
+          newCashbackBalance: curBal,
+          transactionId: String(pendingRedeemContext.redeemTx._id),
+          whatsappNotification: notif,
+          reason: 'Points already awarded for this order',
+        };
+      }
       return {
         earned: false,
         reason: 'Points already awarded for this order',
@@ -1087,14 +1413,80 @@ class LoyaltyService {
       (p) => (p.type === 'cashback' || p.cashbackPercentage > 0 || p.cashbackAmount > 0) && p.isActive !== false && p.status !== 'inactive' && p.status !== 'draft'
     );
 
+    const dispatchPendingRedeemOnly = async (reason) => {
+      if (!pendingRedeemContext?.redeemTx) {
+        return { earned: false, reason };
+      }
+      const { redeemTx, customerLoyalty: cl, redeemAmount, primaryProgram } = pendingRedeemContext;
+      const ch = this._resolveProgramNotificationChannel(loyaltyDoc || pendingRedeemContext.loyaltyDoc, primaryProgram, activeCashbackPrograms);
+      const custName = order.customerName || cl.customerName || 'Valued Customer';
+      const whatsappNotification = ch.autoNotifyEnabled
+        ? await this._dispatchAndRecordCashbackWhatsApp(redeemTx, {
+            kind: 'redeem',
+            businessId,
+            phone: cleanPhone,
+            customerName: custName,
+            businessName: ch.programName || 'Apna POS',
+            cashbackRedeemed: redeemAmount,
+            cashbackEarned: 0,
+            availableBalance: cl.cashbackBalance,
+            orderNumber,
+            channelPref: ch.programChannelPref,
+          })
+        : { kind: 'redeem', status: 'not_applicable', messageId: null, error: '', errorCode: '', attempts: 0 };
+
+      try {
+        const notifHeader = (redeemTx.messageHeader || 'APNA POS').toUpperCase();
+        await Notification.create({
+          businessId,
+          type: 'whatsapp_message',
+          title: `[${notifHeader}] ₹${redeemAmount} Cashback Redeemed`,
+          message: redeemTx.message,
+          isRead: false,
+          entityType: 'order',
+          entityId: orderMongoId ? String(orderMongoId) : (orderNumber || null),
+          metadata: {
+            transactionId: String(redeemTx._id),
+            recipientPhone: cleanPhone,
+            cashbackRedeemed: redeemAmount,
+            cashbackEarned: 0,
+            newBalance: cl.cashbackBalance,
+            newCashbackBalance: cl.cashbackBalance,
+            orderNumber,
+            messageHeader: redeemTx.messageHeader || 'APNA POS',
+            whatsappStatus: redeemTx.whatsappStatus,
+            whatsappMessageId: redeemTx.whatsappMessageId || null,
+            whatsappTemplateName: redeemTx.whatsappTemplateName || '',
+          },
+        });
+      } catch (_) {}
+
+      socketService.emitLoyaltyUpdated(
+        businessId,
+        this._buildRealtimeLoyaltyPayload(cl, visitConfig, activeCashbackPrograms)
+      );
+
+      return {
+        earned: false,
+        redeemed: true,
+        cashbackRedeemed: redeemAmount,
+        cashbackAwarded: 0,
+        newBalance: cl.cashbackBalance,
+        newCashbackBalance: cl.cashbackBalance,
+        transactionId: String(redeemTx._id),
+        reason,
+        whatsappNotification,
+      };
+    };
+
     if (activeCashbackPrograms.length === 0) {
-      return { earned: false, reason: 'No active cashback programs found' };
+      return dispatchPendingRedeemOnly('No active cashback programs found');
     }
 
     const orderTotal = Number(order.totalAmount || order.subtotal || 0);
     const programName = loyaltyDoc?.companyName || visitConfig?.programName || 'Apna POS';
 
-    let customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
+    let customerLoyalty = pendingRedeemContext?.customerLoyalty || await this._findCustomerLoyalty(businessId, cleanPhone);
 
     // Cashback Rewards calculation
     let totalCashbackAwarded = 0;
@@ -1124,7 +1516,6 @@ class LoyaltyService {
             cashback: cb,
           });
 
-          // Update program-level statistics
           if (!prog.stats) prog.stats = {};
           prog.stats.ordersCount = (prog.stats.ordersCount || 0) + 1;
           prog.stats.cashbackGiven = (prog.stats.cashbackGiven || 0) + cb;
@@ -1132,8 +1523,10 @@ class LoyaltyService {
       }
     }
 
+    totalCashbackAwarded = this._roundCashback(totalCashbackAwarded);
+
     if (totalCashbackAwarded === 0) {
-      return { earned: false, reason: 'Order conditions for loyalty cashback were not met' };
+      return dispatchPendingRedeemOnly('Order conditions for loyalty cashback were not met');
     }
 
     if (!customerLoyalty) {
@@ -1152,14 +1545,16 @@ class LoyaltyService {
       });
     }
 
-    customerLoyalty.cashbackBalance = (customerLoyalty.cashbackBalance || 0) + totalCashbackAwarded;
-    customerLoyalty.totalCashbackEarned = (customerLoyalty.totalCashbackEarned || 0) + totalCashbackAwarded;
+    customerLoyalty.cashbackBalance = this._roundCashback((customerLoyalty.cashbackBalance || 0) + totalCashbackAwarded);
+    customerLoyalty.totalCashbackEarned = this._roundCashback((customerLoyalty.totalCashbackEarned || 0) + totalCashbackAwarded);
     customerLoyalty.pointsBalance = 0;
     customerLoyalty.unlockedStages = [];
 
     if (loyaltyDoc) {
       if (!loyaltyDoc.dashboardMetrics) loyaltyDoc.dashboardMetrics = {};
-      loyaltyDoc.dashboardMetrics.totalCashback = (loyaltyDoc.dashboardMetrics.totalCashback || 0) + totalCashbackAwarded;
+      loyaltyDoc.dashboardMetrics.totalCashback = this._roundCashback(
+        (loyaltyDoc.dashboardMetrics.totalCashback || 0) + totalCashbackAwarded
+      );
       loyaltyDoc.markModified('dashboardMetrics');
       loyaltyDoc.markModified('programs');
       await loyaltyDoc.save();
@@ -1173,38 +1568,27 @@ class LoyaltyService {
 
     await customerLoyalty.save();
 
-    const msg = `[APNA POS] Congratulations! You earned ₹${totalCashbackAwarded} cashback on your order at ${programName}. Total cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
+    const msg = `[APNA POS] Cashback ₹${totalCashbackAwarded} credited at ${programName}. Updated cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
 
     const earnProgramId = appliedCashbackPrograms[0]?.id || 'prog_cashback';
     const primaryEarnedProgram =
       (loyaltyDoc?.programs || []).find((p) => p.id === earnProgramId) ||
       activeCashbackPrograms[0] ||
       null;
-    const programChannelPref = primaryEarnedProgram
-      ? {
-          metaChannel: primaryEarnedProgram.metaChannel || '',
-          metaChannelType: primaryEarnedProgram.metaChannelType || '',
-          metaChannelHeader: primaryEarnedProgram.metaChannelHeader || '',
-          metaPhoneNumberId: primaryEarnedProgram.metaPhoneNumberId || '',
-        }
-      : null;
-    const autoNotifyEnabled = primaryEarnedProgram?.sendAutoNotification !== false;
-    const isApnaPossHeader =
-      programChannelPref?.metaChannel === 'softcode_shared' ||
-      programChannelPref?.metaChannelType === 'softcode_shared' ||
-      /apna\s*poss/i.test(programChannelPref?.metaChannelHeader || '');
-    const initialHeaderLabel = isApnaPossHeader
-      ? 'Apna POSS'
-      : (programChannelPref?.metaChannelHeader || 'APNA POS');
+    const channelInfo = this._resolveProgramNotificationChannel(loyaltyDoc, primaryEarnedProgram, activeCashbackPrograms);
+    const { programChannelPref, autoNotifyEnabled, isApnaPossHeader, initialHeaderLabel } = channelInfo;
 
     const resolvedCustomerName = order.customerName || customerLoyalty.customerName || 'Valued Customer';
+    const activeRedeemTx = pendingRedeemContext?.redeemTx || existingRedeemTx;
+    const shouldSuppressSeparateEarnWhatsApp = Boolean(activeRedeemTx);
+
     let earnTx;
     try {
       earnTx = await LoyaltyTransaction.create({
         businessId,
         customerPhone: cleanPhone,
-        orderId: order._id || (mongoose.Types.ObjectId.isValid(order.id) ? order.id : null),
-        orderNumber: order.orderNumber || '',
+        orderId: orderMongoId,
+        orderNumber,
         ...(earnKey ? { earnKey } : {}),
         type: 'earn',
         programId: earnProgramId,
@@ -1213,39 +1597,39 @@ class LoyaltyService {
         balanceAfter: customerLoyalty.cashbackBalance,
         messageHeader: initialHeaderLabel,
         message: msg,
-        whatsappStatus: autoNotifyEnabled ? 'pending' : 'not_applicable',
+        whatsappStatus: (autoNotifyEnabled && !shouldSuppressSeparateEarnWhatsApp) ? 'pending' : 'not_applicable',
         whatsappMetadata: {
+          kind: 'earn',
           customerName: resolvedCustomerName,
           businessName: isApnaPossHeader ? 'Apna POSS' : (programChannelPref?.metaChannelHeader || programName || 'Apna POS'),
           cashbackEarned: totalCashbackAwarded,
           availableBalance: customerLoyalty.cashbackBalance,
-          orderNumber: order.orderNumber || '',
+          orderNumber,
+          ...(shouldSuppressSeparateEarnWhatsApp
+            ? {
+                suppressedByRedeemNotification: true,
+                linkedRedeemTxId: String(activeRedeemTx._id),
+              }
+            : {}),
           ...(programChannelPref || {}),
           attemptErrors: [],
         },
       });
     } catch (createErr) {
       if (createErr && createErr.code === 11000) {
-        // Another worker awarded this order simultaneously — roll back local increments cleanly
-        customerLoyalty.cashbackBalance = Math.max(0, (customerLoyalty.cashbackBalance || 0) - totalCashbackAwarded);
-        customerLoyalty.totalCashbackEarned = Math.max(0, (customerLoyalty.totalCashbackEarned || 0) - totalCashbackAwarded);
+        customerLoyalty.cashbackBalance = this._roundCashback(Math.max(0, (customerLoyalty.cashbackBalance || 0) - totalCashbackAwarded));
+        customerLoyalty.totalCashbackEarned = this._roundCashback(Math.max(0, (customerLoyalty.totalCashbackEarned || 0) - totalCashbackAwarded));
         if (loyaltyDoc && loyaltyDoc.dashboardMetrics) {
-          loyaltyDoc.dashboardMetrics.totalCashback = Math.max(0, (loyaltyDoc.dashboardMetrics.totalCashback || 0) - totalCashbackAwarded);
+          loyaltyDoc.dashboardMetrics.totalCashback = this._roundCashback(
+            Math.max(0, (loyaltyDoc.dashboardMetrics.totalCashback || 0) - totalCashbackAwarded)
+          );
           loyaltyDoc.markModified('dashboardMetrics');
           await loyaltyDoc.save().catch(() => {});
         }
         customerLoyalty.totalVisits = Math.max(0, (customerLoyalty.totalVisits || 1) - 1);
         await customerLoyalty.save().catch(() => {});
 
-        const duplicateWinner = await LoyaltyTransaction.findOne({
-          businessId,
-          type: 'earn',
-          $or: [
-            ...(earnKey ? [{ earnKey }] : []),
-            ...(orderMongoId ? [{ orderId: orderMongoId }] : []),
-            ...(order.orderNumber ? [{ orderNumber: order.orderNumber }] : []),
-          ],
-        });
+        const duplicateWinner = await this._findOrderTransaction(businessId, 'earn', orderMongoId, orderNumber, 'earnKey', earnKey);
         return {
           earned: false,
           reason: 'Cashback already awarded for this order',
@@ -1259,56 +1643,137 @@ class LoyaltyService {
       throw createErr;
     }
 
-    // Send automated WhatsApp notification for earned cashback & record result
-    const whatsappNotification = autoNotifyEnabled
-      ? await this._dispatchAndRecordCashbackWhatsApp(earnTx, {
-          businessId,
-          phone: cleanPhone,
-          customerName: resolvedCustomerName,
-          businessName: programName || 'Apna POS',
-          cashbackEarned: totalCashbackAwarded,
-          availableBalance: customerLoyalty.cashbackBalance,
-          orderNumber: order.orderNumber || '',
-          channelPref: programChannelPref,
-        })
-      : {
-          status: 'not_applicable',
-          messageId: null,
-          phoneNumberId: '',
-          templateName: '',
-          via: '',
-          error: '',
-          errorCode: '',
-          attempts: 0,
-          lastAttemptAt: null,
+    // Dispatch logic:
+    // - If customer redeemed cashback on this order -> send ONLY 'loyalty_cashback_redeemed' (containing redeemed, earned, updated balance)
+    // - Else -> send updated 'loyalty_cashback_earned' Utility template
+    let whatsappNotification = {
+      kind: activeRedeemTx ? 'redeem' : 'earn',
+      status: 'not_applicable',
+      messageId: null,
+      phoneNumberId: '',
+      templateName: '',
+      via: '',
+      error: '',
+      errorCode: '',
+      attempts: 0,
+      lastAttemptAt: null,
+    };
+
+    if (activeRedeemTx) {
+      const redeemedAmt = this._roundCashback(activeRedeemTx.discountAmount || orderRedeemAmount);
+      activeRedeemTx.balanceAfter = customerLoyalty.cashbackBalance;
+      activeRedeemTx.whatsappMetadata = {
+        ...(activeRedeemTx.whatsappMetadata || {}),
+        kind: 'redeem',
+        cashbackRedeemed: redeemedAmt,
+        cashbackEarned: totalCashbackAwarded,
+        availableBalance: customerLoyalty.cashbackBalance,
+      };
+      activeRedeemTx.markModified('whatsappMetadata');
+
+      if (pendingRedeemContext?.redeemTx) {
+        if (autoNotifyEnabled) {
+          whatsappNotification = await this._dispatchAndRecordCashbackWhatsApp(activeRedeemTx, {
+            kind: 'redeem',
+            businessId,
+            phone: cleanPhone,
+            customerName: resolvedCustomerName,
+            businessName: programName || 'Apna POS',
+            cashbackRedeemed: redeemedAmt,
+            cashbackEarned: totalCashbackAwarded,
+            availableBalance: customerLoyalty.cashbackBalance,
+            orderNumber,
+            channelPref: programChannelPref,
+          });
+        } else {
+          await activeRedeemTx.save();
+        }
+      } else {
+        await activeRedeemTx.save();
+        whatsappNotification = {
+          kind: 'redeem',
+          status: activeRedeemTx.whatsappStatus || 'not_applicable',
+          messageId: activeRedeemTx.whatsappMessageId || null,
+          phoneNumberId: activeRedeemTx.whatsappPhoneNumberId || '',
+          templateName: activeRedeemTx.whatsappTemplateName || '',
+          via: activeRedeemTx.whatsappVia || '',
+          error: activeRedeemTx.whatsappError || '',
+          errorCode: activeRedeemTx.whatsappErrorCode || '',
+          attempts: Number(activeRedeemTx.whatsappAttempts || 0),
+          lastAttemptAt: activeRedeemTx.whatsappLastAttemptAt || null,
         };
+      }
+    } else if (autoNotifyEnabled) {
+      whatsappNotification = await this._dispatchAndRecordCashbackWhatsApp(earnTx, {
+        kind: 'earn',
+        businessId,
+        phone: cleanPhone,
+        customerName: resolvedCustomerName,
+        businessName: programName || 'Apna POS',
+        cashbackEarned: totalCashbackAwarded,
+        availableBalance: customerLoyalty.cashbackBalance,
+        orderNumber,
+        channelPref: programChannelPref,
+      });
+    }
 
     try {
-      const notifHeader = (earnTx.messageHeader || 'APNA POS').toUpperCase();
-      await Notification.create({
-        businessId,
-        type: 'whatsapp_message',
-        title: `[${notifHeader}] ₹${totalCashbackAwarded} Cashback Earned`,
-        message: msg,
-        isRead: false,
-        entityType: 'order',
-        entityId: order._id ? String(order._id) : (order.orderNumber || null),
-        metadata: {
-          transactionId: String(earnTx._id),
-          recipientPhone: cleanPhone,
-          pointsEarned: 0,
-          cashbackEarned: totalCashbackAwarded,
-          newBalance: customerLoyalty.cashbackBalance,
-          newCashbackBalance: customerLoyalty.cashbackBalance,
-          orderNumber: order.orderNumber,
-          messageHeader: earnTx.messageHeader || 'APNA POS',
-          whatsappStatus: earnTx.whatsappStatus,
-          whatsappMessageId: earnTx.whatsappMessageId || null,
-          whatsappPhoneNumberId: earnTx.whatsappPhoneNumberId || '',
-          whatsappError: earnTx.whatsappError || '',
-          whatsappErrorCode: earnTx.whatsappErrorCode || '',
-        },
-      });
+      if (pendingRedeemContext?.redeemTx) {
+        const redeemedAmt = this._roundCashback(pendingRedeemContext.redeemAmount);
+        const notifHeader = (pendingRedeemContext.redeemTx.messageHeader || 'APNA POS').toUpperCase();
+        await Notification.create({
+          businessId,
+          type: 'whatsapp_message',
+          title: `[${notifHeader}] ₹${redeemedAmt} Cashback Redeemed`,
+          message: pendingRedeemContext.redeemTx.message,
+          isRead: false,
+          entityType: 'order',
+          entityId: order._id ? String(order._id) : (orderNumber || null),
+          metadata: {
+            transactionId: String(pendingRedeemContext.redeemTx._id),
+            recipientPhone: cleanPhone,
+            cashbackRedeemed: redeemedAmt,
+            cashbackEarned: totalCashbackAwarded,
+            newBalance: customerLoyalty.cashbackBalance,
+            newCashbackBalance: customerLoyalty.cashbackBalance,
+            orderNumber,
+            messageHeader: pendingRedeemContext.redeemTx.messageHeader || 'APNA POS',
+            whatsappStatus: pendingRedeemContext.redeemTx.whatsappStatus,
+            whatsappMessageId: pendingRedeemContext.redeemTx.whatsappMessageId || null,
+            whatsappPhoneNumberId: pendingRedeemContext.redeemTx.whatsappPhoneNumberId || '',
+            whatsappTemplateName: pendingRedeemContext.redeemTx.whatsappTemplateName || '',
+            whatsappError: pendingRedeemContext.redeemTx.whatsappError || '',
+            whatsappErrorCode: pendingRedeemContext.redeemTx.whatsappErrorCode || '',
+          },
+        });
+      } else {
+        const notifHeader = (earnTx.messageHeader || 'APNA POS').toUpperCase();
+        await Notification.create({
+          businessId,
+          type: 'whatsapp_message',
+          title: `[${notifHeader}] ₹${totalCashbackAwarded} Cashback Earned`,
+          message: msg,
+          isRead: false,
+          entityType: 'order',
+          entityId: order._id ? String(order._id) : (orderNumber || null),
+          metadata: {
+            transactionId: String(earnTx._id),
+            recipientPhone: cleanPhone,
+            pointsEarned: 0,
+            cashbackEarned: totalCashbackAwarded,
+            newBalance: customerLoyalty.cashbackBalance,
+            newCashbackBalance: customerLoyalty.cashbackBalance,
+            orderNumber,
+            messageHeader: earnTx.messageHeader || 'APNA POS',
+            whatsappStatus: earnTx.whatsappStatus,
+            whatsappMessageId: earnTx.whatsappMessageId || null,
+            whatsappPhoneNumberId: earnTx.whatsappPhoneNumberId || '',
+            whatsappTemplateName: earnTx.whatsappTemplateName || '',
+            whatsappError: earnTx.whatsappError || '',
+            whatsappErrorCode: earnTx.whatsappErrorCode || '',
+          },
+        });
+      }
     } catch (e) {
       // Non-blocking
     }
@@ -1320,7 +1785,10 @@ class LoyaltyService {
 
     return {
       earned: true,
-      transactionId: String(earnTx._id),
+      redeemed: Boolean(activeRedeemTx),
+      cashbackRedeemed: activeRedeemTx ? this._roundCashback(activeRedeemTx.discountAmount || orderRedeemAmount) : 0,
+      transactionId: String((pendingRedeemContext?.redeemTx || earnTx)._id),
+      earnTransactionId: String(earnTx._id),
       pointsAwarded: 0,
       cashbackAwarded: totalCashbackAwarded,
       newBalance: customerLoyalty.cashbackBalance,
@@ -1564,100 +2032,167 @@ class LoyaltyService {
   }
 
   /**
-   * Settle & Deduct Cashback Redemption linked to Order
+   * Settle & Deduct Cashback Redemption linked to Order, then send 'loyalty_cashback_redeemed' Utility WhatsApp template
    */
-  async redeemLoyaltyPoints(businessId, phone, orderId, stageId, discountAmount, pointsToRedeem, orderNumber = '') {
+  async redeemLoyaltyPoints(
+    businessId,
+    phone,
+    orderId,
+    stageId,
+    discountAmount,
+    pointsToRedeem,
+    orderNumber = '',
+    options = {}
+  ) {
     if (!phone) {
       throw ApiError.badRequest('Phone number is required');
     }
 
     const cleanPhone = phone.trim();
-    const customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
+    const orderMongoId = mongoose.Types.ObjectId.isValid(orderId) ? orderId : null;
+    const cleanOrderNumber = orderNumber ? String(orderNumber).trim() : '';
+    const rawFallbackLock = orderId ? String(orderId).trim() : '';
+    const mutexKey = this._resolveOrderLockIdentifier(orderMongoId, cleanOrderNumber, rawFallbackLock);
 
-    if (!customerLoyalty) {
-      throw ApiError.notFound('Customer loyalty account not found');
-    }
-
-    const rawDiscount = Number(discountAmount) || 0;
-    const rawRequested = Number(pointsToRedeem) || 0;
-    const redeemAmount = rawDiscount > 0 ? rawDiscount : rawRequested;
-    if (redeemAmount <= 0) {
-      throw ApiError.badRequest('Please enter a valid cashback amount to redeem');
-    }
-    if ((customerLoyalty.cashbackBalance || 0) < redeemAmount) {
-      throw ApiError.badRequest('Insufficient cashback balance for redemption');
-    }
-
-    customerLoyalty.cashbackBalance = Math.max(0, (customerLoyalty.cashbackBalance || 0) - redeemAmount);
-    customerLoyalty.totalCashbackRedeemed = (customerLoyalty.totalCashbackRedeemed || 0) + redeemAmount;
-    customerLoyalty.pointsBalance = 0;
-    customerLoyalty.unlockedStages = [];
-    customerLoyalty.activeOtp = null;
-    customerLoyalty.lastRedemptionAt = new Date();
-
-    const quickLoyaltyDoc = await this._getQuickLoyaltyDoc(businessId);
-    const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
-
-    await customerLoyalty.save();
-
-    // Increment redemptions counter on LoyaltyProgram doc & attribute cashback programId
-    let redeemProgramId = 'prog_cashback';
-    try {
-      const loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
-      if (loyaltyDoc) {
-        if (loyaltyDoc.dashboardMetrics) {
-          loyaltyDoc.dashboardMetrics.redemptions = (loyaltyDoc.dashboardMetrics.redemptions || 0) + 1;
-          loyaltyDoc.markModified('dashboardMetrics');
-          await loyaltyDoc.save();
-          this._invalidateQuickConfigCache(businessId);
-        }
-        if (Array.isArray(loyaltyDoc.programs)) {
-          const cbProg = loyaltyDoc.programs.find(
-            (p) =>
-              p.type !== 'visit_made' &&
-              p.type !== 'points' &&
-              p.id !== 'prog_visit_made' &&
-              p.isActive !== false &&
-              p.status !== 'inactive'
-          ) || loyaltyDoc.programs.find((p) => p.type !== 'visit_made' && p.type !== 'points' && p.id !== 'prog_visit_made');
-          if (cbProg?.id) redeemProgramId = cbProg.id;
+    return this._withOrderLoyaltyLock(businessId, mutexKey, async () => {
+      let resolvedOrderMongoId = orderMongoId;
+      if (!resolvedOrderMongoId && cleanOrderNumber) {
+        const matchedOrder = await Order.findOne({ businessId, orderNumber: cleanOrderNumber })
+          .select('_id')
+          .lean()
+          .catch(() => null);
+        if (matchedOrder?._id) {
+          resolvedOrderMongoId = matchedOrder._id;
         }
       }
-    } catch (_) {}
+      const lockIdentifier = resolvedOrderMongoId
+        ? String(resolvedOrderMongoId)
+        : (cleanOrderNumber || rawFallbackLock);
 
-    const activeCashbackPrograms = this._getActiveCashbackPrograms(quickLoyaltyDoc);
-    const msg = `[APNA POS] ₹${redeemAmount} cashback discount applied on Order #${orderNumber || 'POS'}. Remaining cashback balance: ₹${customerLoyalty.cashbackBalance}.`;
+      const redeemResult = await this._applyCashbackRedemptionForLockedOrder({
+        businessId,
+        phone: cleanPhone,
+        orderId: resolvedOrderMongoId,
+        orderNumber: cleanOrderNumber,
+        lockIdentifier,
+        stageId,
+        discountAmount,
+        pointsToRedeem,
+        allowDuplicateOrderRedeem: options?.allowMultipleOnOrder === true,
+      });
 
-    await LoyaltyTransaction.create({
-      businessId,
-      customerPhone: cleanPhone,
-      orderId: orderId && mongoose.Types.ObjectId.isValid(orderId) ? orderId : null,
-      orderNumber: orderNumber || '',
-      type: 'redeem',
-      programId: redeemProgramId,
-      points: -redeemAmount,
-      balanceAfter: customerLoyalty.cashbackBalance,
-      stageId: stageId || 'cashback_custom',
-      discountAmount: redeemAmount,
-      messageHeader: 'APNA POS',
-      message: msg,
+      if (redeemResult.alreadyRedeemed) {
+        return redeemResult;
+      }
+
+      const {
+        redeemTx,
+        customerLoyalty,
+        loyaltyDoc,
+        activeCashbackPrograms,
+        visitConfig,
+        redeemAmount,
+        primaryProgram,
+      } = redeemResult;
+
+      // Resolve cashback earned on this same order (if passed explicitly or already recorded)
+      let cashbackEarned = options?.cashbackEarned != null
+        ? this._roundCashback(options.cashbackEarned)
+        : 0;
+      if (cashbackEarned <= 0 && (resolvedOrderMongoId || cleanOrderNumber)) {
+        const siblingEarn = await this._findOrderTransaction(
+          businessId,
+          'earn',
+          resolvedOrderMongoId,
+          cleanOrderNumber
+        );
+        if (siblingEarn) {
+          cashbackEarned = this._roundCashback(siblingEarn.discountAmount || 0);
+        }
+      }
+
+      const channelInfo = this._resolveProgramNotificationChannel(loyaltyDoc, primaryProgram, activeCashbackPrograms);
+      const customerName = customerLoyalty.customerName || options?.customerName || 'Valued Customer';
+      const skipWhatsApp = options?.skipWhatsApp === true;
+
+      let whatsappNotification = {
+        kind: 'redeem',
+        status: 'not_applicable',
+        messageId: null,
+        phoneNumberId: '',
+        templateName: '',
+        via: '',
+        error: '',
+        errorCode: '',
+        attempts: 0,
+        lastAttemptAt: null,
+      };
+
+      if (!skipWhatsApp && channelInfo.autoNotifyEnabled) {
+        whatsappNotification = await this._dispatchAndRecordCashbackWhatsApp(redeemTx, {
+          kind: 'redeem',
+          businessId,
+          phone: cleanPhone,
+          customerName,
+          businessName: channelInfo.programName || 'Apna POS',
+          cashbackRedeemed: redeemAmount,
+          cashbackEarned,
+          availableBalance: customerLoyalty.cashbackBalance,
+          orderNumber: cleanOrderNumber,
+          channelPref: channelInfo.programChannelPref,
+        });
+      }
+
+      try {
+        const notifHeader = (redeemTx.messageHeader || 'APNA POS').toUpperCase();
+        await Notification.create({
+          businessId,
+          type: 'whatsapp_message',
+          title: `[${notifHeader}] ₹${redeemAmount} Cashback Redeemed`,
+          message: redeemTx.message,
+          isRead: false,
+          entityType: 'order',
+          entityId: resolvedOrderMongoId ? String(resolvedOrderMongoId) : (cleanOrderNumber || null),
+          metadata: {
+            transactionId: String(redeemTx._id),
+            recipientPhone: cleanPhone,
+            cashbackRedeemed: redeemAmount,
+            cashbackEarned,
+            newBalance: customerLoyalty.cashbackBalance,
+            newCashbackBalance: customerLoyalty.cashbackBalance,
+            orderNumber: cleanOrderNumber,
+            messageHeader: redeemTx.messageHeader || 'APNA POS',
+            whatsappStatus: redeemTx.whatsappStatus,
+            whatsappMessageId: redeemTx.whatsappMessageId || null,
+            whatsappPhoneNumberId: redeemTx.whatsappPhoneNumberId || '',
+            whatsappTemplateName: redeemTx.whatsappTemplateName || '',
+            whatsappError: redeemTx.whatsappError || '',
+            whatsappErrorCode: redeemTx.whatsappErrorCode || '',
+          },
+        });
+      } catch (e) {
+        // Non-blocking
+      }
+
+      socketService.emitLoyaltyUpdated(
+        businessId,
+        this._buildRealtimeLoyaltyPayload(customerLoyalty, visitConfig, activeCashbackPrograms)
+      );
+
+      return {
+        success: true,
+        pointsRedeemed: redeemAmount,
+        cashbackRedeemed: redeemAmount,
+        cashbackEarned,
+        remainingBalance: customerLoyalty.cashbackBalance,
+        remainingCashbackBalance: customerLoyalty.cashbackBalance,
+        discountApplied: redeemAmount,
+        isCashback: true,
+        transactionId: String(redeemTx._id),
+        message: redeemTx.message,
+        whatsappNotification,
+      };
     });
-
-    socketService.emitLoyaltyUpdated(
-      businessId,
-      this._buildRealtimeLoyaltyPayload(customerLoyalty, visitConfig, activeCashbackPrograms)
-    );
-
-    return {
-      success: true,
-      pointsRedeemed: redeemAmount,
-      cashbackRedeemed: redeemAmount,
-      remainingBalance: customerLoyalty.cashbackBalance,
-      remainingCashbackBalance: customerLoyalty.cashbackBalance,
-      discountApplied: redeemAmount,
-      isCashback: true,
-      message: msg,
-    };
   }
 
   /**
@@ -2722,18 +3257,30 @@ class LoyaltyService {
   }
 
   /**
-   * Dispatch cashback WhatsApp alert and persist status, wamid, or Meta error details on LoyaltyTransaction
+   * Dispatch cashback WhatsApp alert ('earn' or 'redeem' Utility template) and persist status/wamid on LoyaltyTransaction
    */
   async _dispatchAndRecordCashbackWhatsApp(
-    earnTx,
-    { businessId, phone, customerName, businessName, cashbackEarned, availableBalance, orderNumber = '', channelPref = null }
+    tx,
+    {
+      kind = null,
+      businessId,
+      phone,
+      customerName,
+      businessName,
+      cashbackRedeemed = 0,
+      cashbackEarned = 0,
+      availableBalance = 0,
+      orderNumber = '',
+      channelPref = null,
+    }
   ) {
-    const resolvedPref = channelPref || (earnTx?.whatsappMetadata
+    const resolvedKind = kind || (tx?.type === 'redeem' ? 'redeem' : 'earn');
+    const resolvedPref = channelPref || (tx?.whatsappMetadata
       ? {
-          metaChannel: earnTx.whatsappMetadata.metaChannel || '',
-          metaChannelType: earnTx.whatsappMetadata.metaChannelType || '',
-          metaChannelHeader: earnTx.whatsappMetadata.metaChannelHeader || '',
-          metaPhoneNumberId: earnTx.whatsappMetadata.metaPhoneNumberId || '',
+          metaChannel: tx.whatsappMetadata.metaChannel || '',
+          metaChannelType: tx.whatsappMetadata.metaChannelType || '',
+          metaChannelHeader: tx.whatsappMetadata.metaChannelHeader || '',
+          metaPhoneNumberId: tx.whatsappMetadata.metaPhoneNumberId || '',
         }
       : null);
     const waCreds = await this._resolveStoreWhatsAppContext(businessId, businessName, resolvedPref);
@@ -2741,6 +3288,9 @@ class LoyaltyService {
     const resolvedCustomerName = customerName || 'Valued Customer';
     const headerDisplayName = waCreds.headerName || waCreds.storeName || 'Apna POS';
     const now = new Date();
+    const roundedRedeemed = this._roundCashback(cashbackRedeemed);
+    const roundedEarned = this._roundCashback(cashbackEarned);
+    const roundedBalance = this._roundCashback(availableBalance);
 
     let waResult = null;
     let thrownErr = null;
@@ -2754,28 +3304,41 @@ class LoyaltyService {
       };
     } else {
       try {
-        waResult = await whatsappService.sendLoyaltyCashbackEarnedMessage({
-          to: phone,
-          customerName: resolvedCustomerName,
-          businessName: headerDisplayName,
-          cashbackEarned,
-          availableBalance,
-          orderNumber,
-          phoneNumberId: waCreds.phoneNumberId,
-          accessToken: waCreds.accessToken,
-          appSecret: waCreds.appSecret,
-        });
+        waResult = resolvedKind === 'redeem'
+          ? await whatsappService.sendLoyaltyCashbackRedeemedMessage({
+              to: phone,
+              businessName: headerDisplayName,
+              cashbackRedeemed: roundedRedeemed,
+              cashbackEarned: roundedEarned,
+              availableBalance: roundedBalance,
+              orderNumber,
+              phoneNumberId: waCreds.phoneNumberId,
+              accessToken: waCreds.accessToken,
+              appSecret: waCreds.appSecret,
+            })
+          : await whatsappService.sendLoyaltyCashbackEarnedMessage({
+              to: phone,
+              customerName: resolvedCustomerName,
+              businessName: headerDisplayName,
+              cashbackEarned: roundedEarned,
+              availableBalance: roundedBalance,
+              orderNumber,
+              phoneNumberId: waCreds.phoneNumberId,
+              accessToken: waCreds.accessToken,
+              appSecret: waCreds.appSecret,
+            });
       } catch (waErr) {
         thrownErr = waErr;
-        console.warn('[LoyaltyService] WhatsApp cashback notification failed:', waErr.message);
+        console.warn(`[LoyaltyService] WhatsApp cashback ${resolvedKind} notification failed:`, waErr.message);
       }
     }
 
-    earnTx.messageHeader = headerDisplayName;
-    earnTx.whatsappAttempts = Number(earnTx.whatsappAttempts || 0) + 1;
-    earnTx.whatsappLastAttemptAt = now;
-    earnTx.whatsappMetadata = {
-      ...(earnTx.whatsappMetadata || {}),
+    tx.messageHeader = headerDisplayName;
+    tx.whatsappAttempts = Number(tx.whatsappAttempts || 0) + 1;
+    tx.whatsappLastAttemptAt = now;
+    tx.whatsappMetadata = {
+      ...(tx.whatsappMetadata || {}),
+      kind: resolvedKind,
       customerName: resolvedCustomerName,
       businessName: headerDisplayName,
       messageHeader: headerDisplayName,
@@ -2783,44 +3346,46 @@ class LoyaltyService {
       metaChannelType: waCreds.channelType || resolvedPref?.metaChannelType || '',
       metaChannelHeader: headerDisplayName,
       metaPhoneNumberId: waCreds.phoneNumberId || resolvedPref?.metaPhoneNumberId || '',
-      cashbackEarned,
-      availableBalance,
-      orderNumber: orderNumber || earnTx.orderNumber || '',
+      ...(resolvedKind === 'redeem' ? { cashbackRedeemed: roundedRedeemed } : {}),
+      cashbackEarned: roundedEarned,
+      availableBalance: roundedBalance,
+      orderNumber: orderNumber || tx.orderNumber || '',
       lastAttemptErrors: Array.isArray(waResult?.attempts) ? waResult.attempts : [],
     };
 
     if (waResult?.success) {
-      earnTx.whatsappStatus = waResult.isSimulated ? 'simulated' : 'accepted';
-      earnTx.whatsappMessageId = waResult.messageId || earnTx.whatsappMessageId || null;
-      earnTx.whatsappPhoneNumberId = waResult.whatsappPhoneNumberId || waCreds.phoneNumberId || '';
-      earnTx.whatsappTemplateName = waResult.templateName || '';
-      earnTx.whatsappVia = waResult.via || (waResult.isSimulated ? 'simulated' : (waResult.viaTemplate ? 'template' : 'text'));
-      earnTx.whatsappError = '';
-      earnTx.whatsappErrorCode = '';
+      tx.whatsappStatus = waResult.isSimulated ? 'simulated' : 'accepted';
+      tx.whatsappMessageId = waResult.messageId || tx.whatsappMessageId || null;
+      tx.whatsappPhoneNumberId = waResult.whatsappPhoneNumberId || waCreds.phoneNumberId || '';
+      tx.whatsappTemplateName = waResult.templateName || '';
+      tx.whatsappVia = waResult.via || (waResult.isSimulated ? 'simulated' : (waResult.viaTemplate ? 'template' : 'text'));
+      tx.whatsappError = '';
+      tx.whatsappErrorCode = '';
     } else {
-      earnTx.whatsappStatus = 'failed';
-      earnTx.whatsappPhoneNumberId = waResult?.whatsappPhoneNumberId || waCreds.phoneNumberId || '';
-      earnTx.whatsappTemplateName = '';
-      earnTx.whatsappVia = '';
-      earnTx.whatsappError = waResult?.error || thrownErr?.message || 'WhatsApp message delivery failed';
-      earnTx.whatsappErrorCode = String(waResult?.errorCode || thrownErr?.code || 'WHATSAPP_DELIVERY_FAILED');
+      tx.whatsappStatus = 'failed';
+      tx.whatsappPhoneNumberId = waResult?.whatsappPhoneNumberId || waCreds.phoneNumberId || '';
+      tx.whatsappTemplateName = '';
+      tx.whatsappVia = '';
+      tx.whatsappError = waResult?.error || thrownErr?.message || 'WhatsApp message delivery failed';
+      tx.whatsappErrorCode = String(waResult?.errorCode || thrownErr?.code || 'WHATSAPP_DELIVERY_FAILED');
     }
 
-    earnTx.markModified('whatsappMetadata');
-    await earnTx.save();
+    tx.markModified('whatsappMetadata');
+    await tx.save();
 
     return {
-      status: earnTx.whatsappStatus,
-      messageId: earnTx.whatsappMessageId || null,
-      phoneNumberId: earnTx.whatsappPhoneNumberId || '',
-      messageHeader: earnTx.messageHeader || headerDisplayName,
+      kind: resolvedKind,
+      status: tx.whatsappStatus,
+      messageId: tx.whatsappMessageId || null,
+      phoneNumberId: tx.whatsappPhoneNumberId || '',
+      messageHeader: tx.messageHeader || headerDisplayName,
       channelType: waCreds.channelType || '',
-      templateName: earnTx.whatsappTemplateName || '',
-      via: earnTx.whatsappVia || '',
-      error: earnTx.whatsappError || '',
-      errorCode: earnTx.whatsappErrorCode || '',
-      attempts: earnTx.whatsappAttempts,
-      lastAttemptAt: earnTx.whatsappLastAttemptAt,
+      templateName: tx.whatsappTemplateName || '',
+      via: tx.whatsappVia || '',
+      error: tx.whatsappError || '',
+      errorCode: tx.whatsappErrorCode || '',
+      attempts: tx.whatsappAttempts,
+      lastAttemptAt: tx.whatsappLastAttemptAt,
     };
   }
 
@@ -2901,7 +3466,7 @@ class LoyaltyService {
       const prevAutoRetries = Number(tx.whatsappMetadata?.autoRetryCount || 0);
       const scheduleRetry =
         isTransientRateLimit &&
-        tx.type === 'earn' &&
+        (tx.type === 'earn' || tx.type === 'redeem') &&
         prevAutoRetries < 2 &&
         Number(tx.whatsappAttempts || 1) < 4;
 
@@ -2936,7 +3501,7 @@ class LoyaltyService {
    */
   async processPendingCashbackRetries(now = new Date()) {
     const due = await LoyaltyTransaction.find({
-      type: 'earn',
+      type: { $in: ['earn', 'redeem'] },
       whatsappStatus: 'failed',
       'whatsappMetadata.nextRetryAt': { $lte: now },
     })
@@ -2967,7 +3532,7 @@ class LoyaltyService {
   }
 
   /**
-   * Retry a failed/untracked cashback WhatsApp notification without crediting the customer twice
+   * Retry a failed/untracked cashback WhatsApp notification ('earn' or 'redeem') without crediting/deducting twice
    */
   async retryCashbackNotification(businessId, transactionOrOrderId, { force = false } = {}) {
     if (!businessId) throw ApiError.badRequest('Business ID is required');
@@ -2979,19 +3544,41 @@ class LoyaltyService {
       orConditions.unshift({ _id: idStr }, { orderId: idStr });
     }
 
-    const tx = await LoyaltyTransaction.findOne({
+    // Prefer exact _id match or active redeem transaction when retrying by orderId/orderNumber
+    const matches = await LoyaltyTransaction.find({
       businessId,
-      type: 'earn',
+      type: { $in: ['earn', 'redeem'] },
       $or: orConditions,
-    });
+    }).sort({ createdAt: -1 });
+
+    const tx =
+      matches.find((m) => String(m._id) === idStr) ||
+      matches.find((m) => m.type === 'redeem') ||
+      matches[0];
 
     if (!tx) {
-      throw ApiError.notFound('Loyalty earn transaction not found');
+      throw ApiError.notFound('Loyalty cashback transaction not found');
     }
 
-    const cashbackAwarded = Number(tx.discountAmount || tx.whatsappMetadata?.cashbackEarned || 0);
-    if (cashbackAwarded <= 0) {
+    const isRedeemTx = tx.type === 'redeem';
+    const meta = tx.whatsappMetadata || {};
+    const cashbackRedeemed = isRedeemTx ? Number(tx.discountAmount || meta.cashbackRedeemed || 0) : 0;
+    let cashbackAwarded = isRedeemTx
+      ? Number(meta.cashbackEarned || 0)
+      : Number(tx.discountAmount || meta.cashbackEarned || 0);
+
+    if (isRedeemTx && cashbackAwarded <= 0 && (tx.orderId || tx.orderNumber)) {
+      const siblingEarn = await this._findOrderTransaction(businessId, 'earn', tx.orderId, tx.orderNumber);
+      if (siblingEarn) {
+        cashbackAwarded = Number(siblingEarn.discountAmount || 0);
+      }
+    }
+
+    if (!isRedeemTx && cashbackAwarded <= 0) {
       throw ApiError.badRequest('This loyalty transaction has no cashback award to notify');
+    }
+    if (isRedeemTx && cashbackRedeemed <= 0) {
+      throw ApiError.badRequest('This loyalty transaction has no cashback redemption to notify');
     }
 
     if (['sent', 'delivered', 'read', 'accepted'].includes(tx.whatsappStatus) && !force) {
@@ -3001,11 +3588,14 @@ class LoyaltyService {
         alreadySent: true,
         customerCreditedAgain: false,
         transactionId: String(tx._id),
+        type: tx.type,
         orderNumber: tx.orderNumber || '',
         customerPhone: tx.customerPhone,
         cashbackAwarded,
+        ...(isRedeemTx ? { cashbackRedeemed } : {}),
         message: `WhatsApp notification status is already '${tx.whatsappStatus}'. Pass force=true to resend.`,
         notification: {
+          kind: tx.type,
           status: tx.whatsappStatus,
           messageId: tx.whatsappMessageId || null,
           templateName: tx.whatsappTemplateName || '',
@@ -3019,7 +3609,6 @@ class LoyaltyService {
       };
     }
 
-    const meta = tx.whatsappMetadata || {};
     const [customerLoyalty, orderDoc, loyaltyDoc] = await Promise.all([
       this._findCustomerLoyalty(businessId, tx.customerPhone),
       tx.orderId ? Order.findOne({ _id: tx.orderId, businessId }).select('customerName orderNumber').lean() : null,
@@ -3050,14 +3639,16 @@ class LoyaltyService {
     const availableBalance =
       customerLoyalty?.cashbackBalance != null
         ? Number(customerLoyalty.cashbackBalance)
-        : Number(meta.availableBalance ?? cashbackAwarded);
+        : Number(meta.availableBalance ?? (isRedeemTx ? tx.balanceAfter : cashbackAwarded));
     const orderNumber = tx.orderNumber || orderDoc?.orderNumber || meta.orderNumber || '';
 
     const notification = await this._dispatchAndRecordCashbackWhatsApp(tx, {
+      kind: isRedeemTx ? 'redeem' : 'earn',
       businessId,
       phone: tx.customerPhone,
       customerName,
       businessName: meta.businessName || '',
+      cashbackRedeemed,
       cashbackEarned: cashbackAwarded,
       availableBalance,
       orderNumber,
@@ -3070,24 +3661,34 @@ class LoyaltyService {
       alreadySent: false,
       customerCreditedAgain: false,
       transactionId: String(tx._id),
+      type: tx.type,
       orderNumber,
       customerPhone: tx.customerPhone,
       cashbackAwarded,
+      ...(isRedeemTx ? { cashbackRedeemed } : {}),
       notification,
     };
   }
 
   /**
-   * List cashback earn transactions with WhatsApp notification delivery status & errors
+   * List cashback earn & redeem transactions with WhatsApp notification delivery status & errors
    */
-  async getCashbackNotifications(businessId, { status = '', limit = 50 } = {}) {
+  async getCashbackNotifications(businessId, { status = '', type = '', limit = 50 } = {}) {
     if (!businessId) throw ApiError.badRequest('Business ID is required');
 
-    const query = {
-      businessId,
-      type: 'earn',
-      discountAmount: { $gt: 0 },
-    };
+    const cleanType = String(type || '').trim().toLowerCase();
+    const query = cleanType === 'earn'
+      ? { businessId, type: 'earn', discountAmount: { $gt: 0 } }
+      : cleanType === 'redeem'
+        ? { businessId, type: 'redeem', discountAmount: { $gt: 0 } }
+        : {
+            businessId,
+            discountAmount: { $gt: 0 },
+            $or: [
+              { type: 'redeem' },
+              { type: 'earn', 'whatsappMetadata.suppressedByRedeemNotification': { $ne: true } },
+            ],
+          };
 
     const cleanStatus = String(status || '').trim();
     if (cleanStatus) {
@@ -3105,10 +3706,14 @@ class LoyaltyService {
 
     return docs.map((tx) => ({
       id: String(tx._id),
+      type: tx.type,
       orderId: tx.orderId ? String(tx.orderId) : null,
       orderNumber: tx.orderNumber || '',
       customerPhone: tx.customerPhone,
-      cashbackEarned: Number(tx.discountAmount || 0),
+      cashbackEarned: tx.type === 'redeem'
+        ? Number(tx.whatsappMetadata?.cashbackEarned || 0)
+        : Number(tx.discountAmount || 0),
+      cashbackRedeemed: tx.type === 'redeem' ? Number(tx.discountAmount || 0) : 0,
       whatsappStatus: tx.whatsappStatus || 'not_applicable',
       whatsappMessageId: tx.whatsappMessageId || null,
       whatsappPhoneNumberId: tx.whatsappPhoneNumberId || '',

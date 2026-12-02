@@ -543,7 +543,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
   @override
   Widget build(BuildContext context) {
     return AnimatedPadding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
       child: Container(

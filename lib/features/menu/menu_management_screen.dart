@@ -610,7 +610,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width >= 850;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 850;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -3340,7 +3340,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
           builder: (context, setModalState) {
             return SafeArea(
               child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(18, 16, 18, 16 + MediaQuery.of(ctx).viewInsets.bottom),
+                padding: EdgeInsets.fromLTRB(18, 16, 18, 16 + MediaQuery.viewInsetsOf(ctx).bottom),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -4868,7 +4868,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.of(context).size.width;
+            final screenWidth = MediaQuery.sizeOf(context).width;
 
             return Dialog(
               backgroundColor: Colors.white,

@@ -6,6 +6,8 @@ import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/core/models/menu_item_model.dart';
 import 'package:apna_pos/core/models/restaurant_model.dart';
 import 'package:apna_pos/core/models/user_model.dart';
+import 'package:apna_pos/core/widgets/field_tap_focus_wrapper.dart';
+import 'package:apna_pos/core/widgets/sound_feedback_wrapper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -106,10 +108,28 @@ void main() {
     await tester.tap(addButtons.first);
     await tester.pump(const Duration(milliseconds: 300));
 
-    // 5. Verify Floating Neumorphic View Cart Bar appears
+    // 5. Verify Floating Neumorphic View Cart Bar appears with crisp non-spreading border
     expect(find.text('1 Item Added'), findsOneWidget);
     expect(find.text('Total: ₹ 25.00'), findsOneWidget);
     expect(find.text('View Cart'), findsOneWidget);
+
+    final viewCartBarContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('View Cart'),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius ==
+                      BorderRadius.circular(34),
+            ),
+          )
+          .first,
+    );
+    final barDecor = viewCartBarContainer.decoration! as BoxDecoration;
+    expect(barDecor.border, Border.all(color: const Color(0xFFD5E1F0), width: 1.2));
+    expect(barDecor.boxShadow?.every((s) => s.color != Colors.white && s.spreadRadius == 0), isTrue);
 
     // 6. Tap increment inside stepper to test quantity update
     final plusButton = find.byIcon(Icons.add_rounded);
@@ -202,4 +222,125 @@ void main() {
     final mobileDelegate = mobileGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
     expect(mobileDelegate.crossAxisCount, equals(3));
   });
+
+  testWidgets(
+    'Add Customer Details popup focuses immediately on tap and avoids keyboard inset animation stalls',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(400, 850);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+      tester.view.padding = const FakeViewPadding(bottom: 34);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetViewInsets();
+        tester.view.resetViewPadding();
+        tester.view.resetPadding();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) =>
+              SoundFeedbackWrapper(child: child ?? const SizedBox.shrink()),
+          home: const PosRegisterScreen(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Add 1 item and open the mobile Cart sheet
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Add').first);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('View Cart'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // Cart sheet SafeArea preserves bottom viewPadding when keyboard opens later
+      final cartSafeAreaFinder = find.ancestor(
+        of: find.text('Add Customer'),
+        matching: find.byType(SafeArea),
+      );
+      expect(cartSafeAreaFinder, findsWidgets);
+      expect(
+        tester.widget<SafeArea>(cartSafeAreaFinder.first).maintainBottomViewPadding,
+        isTrue,
+      );
+
+      // Open Add Customer Details dialog
+      await tester.tap(find.text('Add Customer'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('Add Customer Details'), findsOneWidget);
+
+      // Dialog eliminates competing 100ms AnimatedPadding inset lag & extra M3 elevation layer
+      final dialogFinder = find.ancestor(
+        of: find.text('Add Customer Details'),
+        matching: find.byType(Dialog),
+      );
+      final dialog = tester.widget<Dialog>(dialogFinder.first);
+      expect(dialog.insetAnimationDuration, Duration.zero);
+      expect(dialog.elevation, 0);
+
+      final dialogSafeArea = tester.widget<SafeArea>(
+        find.ancestor(of: dialogFinder, matching: find.byType(SafeArea)).first,
+      );
+      expect(dialogSafeArea.maintainBottomViewPadding, isTrue);
+
+      // Both capsules are protected by FieldTapFocusWrapper
+      final phoneFieldFinder =
+          find.widgetWithText(TextField, 'Enter Mobile Number');
+      final nameFieldFinder =
+          find.widgetWithText(TextField, 'Enter Name (Optional)');
+      expect(
+        find.ancestor(
+          of: phoneFieldFinder,
+          matching: find.byType(FieldTapFocusWrapper),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: nameFieldFinder,
+          matching: find.byType(FieldTapFocusWrapper),
+        ),
+        findsOneWidget,
+      );
+
+      // Tap flag prefix area inside Mobile Number capsule -> focuses immediately
+      await tester.tap(find.text('🇮🇳'));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(phoneFieldFinder).focusNode?.hasFocus,
+        isTrue,
+      );
+
+      // Simulate progressive Android IME opening frames (adjustResize bottom inset)
+      for (final bottom in [120.0, 240.0, 320.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: bottom);
+        tester.view.padding = FakeViewPadding(
+          bottom: (34.0 - bottom).clamp(0.0, 34.0),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.takeException(), isNull);
+
+      // Tapping Name prefix icon switches focus immediately as well
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(nameFieldFinder).focusNode?.hasFocus,
+        isTrue,
+      );
+
+      // Enter phone digits and save cleanly (cancels debounced remote lookup timer)
+      await tester.enterText(phoneFieldFinder, '9876543210');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save Customer'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('Add Customer Details'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }

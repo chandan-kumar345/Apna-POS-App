@@ -128,7 +128,9 @@ class CustomerStorefrontApiService {
   }) async {
     final localCoupons = CouponService().cachedCoupons;
     if (preview && _db.restaurant?.id == restaurantId && localCoupons.isNotEmpty) {
-      return localCoupons.where((c) => c.isActive).toList();
+      return localCoupons
+          .where((c) => c.showInProfile && c.isCurrentlyActive)
+          .toList();
     }
     if (restaurantId.trim().isEmpty) return const [];
     try {
@@ -139,14 +141,16 @@ class CustomerStorefrontApiService {
         return (res['data'] as List)
             .whereType<Map>()
             .map((row) => CouponModel.fromJson(Map<String, dynamic>.from(row)))
-            .where((c) => c.isActive)
+            .where((c) => c.showInProfile && c.isCurrentlyActive)
             .toList();
       }
     } catch (e) {
       debugPrint('[CustomerStorefrontApiService] fetchStorefrontCoupons: $e');
     }
     if (_db.restaurant?.id == restaurantId && localCoupons.isNotEmpty) {
-      return localCoupons.where((c) => c.isActive).toList();
+      return localCoupons
+          .where((c) => c.showInProfile && c.isCurrentlyActive)
+          .toList();
     }
     return const [];
   }
@@ -159,8 +163,11 @@ class CustomerStorefrontApiService {
     required String orderType,
     required List<StorefrontCartItem> cartItems,
     String? customerPhone,
+    String? channel,
   }) async {
     if (restaurantId.trim().isEmpty || code.trim().isEmpty) return null;
+    final resolvedChannel = channel ??
+        (orderType.toLowerCase().contains('dine') ? 'table_qr' : 'online');
     final response = await ApiClient().post(
       '/storefront/${Uri.encodeComponent(restaurantId)}/coupon-quote',
       data: {
@@ -168,6 +175,7 @@ class CustomerStorefrontApiService {
         'subtotal': subtotal,
         'customerPhone': customerPhone,
         'orderType': orderType,
+        'channel': resolvedChannel,
         'cartItems': cartItems
             .map(
               (line) => {

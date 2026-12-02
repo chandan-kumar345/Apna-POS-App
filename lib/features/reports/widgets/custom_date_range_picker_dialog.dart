@@ -81,7 +81,7 @@ class _CustomDateRangePickerDialogState extends State<CustomDateRangePickerDialo
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isMobile = screenWidth < 700;
 
     return Dialog(

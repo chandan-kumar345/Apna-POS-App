@@ -34,7 +34,7 @@ class LiquidWalletBalancePopupState extends State<LiquidWalletBalancePopup>
     with SingleTickerProviderStateMixin {
   static const double _caretHeight = 7.0;
   static const double _cardRadius = 18.0;
-  static const double _arrowCenterFromRight = 65.0;
+  static const double _arrowCenterFromRight = 67.0;
 
   late final AnimationController _controller;
   late final Animation<double> _scaleAnimation;

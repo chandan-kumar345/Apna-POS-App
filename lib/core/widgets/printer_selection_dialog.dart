@@ -545,7 +545,7 @@ class _PrinterSelectionDialogState extends State<PrinterSelectionDialog> {
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 520,
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
         ),
         child: Padding(
           padding: const EdgeInsets.all(20.0),

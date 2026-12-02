@@ -308,7 +308,13 @@ class FirestoreService {
       final storeDoc = db.collection('storefronts').doc(restaurantId);
       await storeDoc.set(
         {
-          'coupons': coupons.map((c) => c.toJson()).toList(),
+          'coupons': coupons.map((c) {
+            final json = c.toJson();
+            if (c.id.isNotEmpty) {
+              json['id'] = c.id;
+            }
+            return json;
+          }).toList(),
           'couponCount': coupons.length,
           'couponsUpdatedAt': FieldValue.serverTimestamp(),
         },

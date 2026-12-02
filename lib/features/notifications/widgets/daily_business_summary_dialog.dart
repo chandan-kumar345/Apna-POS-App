@@ -309,7 +309,7 @@ class _DailyBusinessSummaryDialogState extends State<DailyBusinessSummaryDialog>
   @override
   Widget build(BuildContext context) {
     const primaryNavy = Color(0xFF082559);
-    final maxHeight = MediaQuery.of(context).size.height * 0.76;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.76;
     final totalOrdersDisplayCount = _ordersCount > 0 ? _ordersCount : _displayOrders.length;
 
     return Container(
@@ -318,7 +318,7 @@ class _DailyBusinessSummaryDialogState extends State<DailyBusinessSummaryDialog>
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
-      padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.of(context).padding.bottom + 8),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, MediaQuery.paddingOf(context).bottom + 8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

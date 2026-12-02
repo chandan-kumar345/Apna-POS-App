@@ -3,13 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/database/database_service.dart';
 import '../../core/services/whatsapp_chat_service.dart';
+import '../../core/widgets/neumorphic_top_header.dart';
 import 'customer_auto_reply_screen.dart';
 
 /// Clean Modern Theme for AI Chat Agent Screen matching reference design
 class _AiTheme {
-  static const Color headerNavyStart = Color(0xFF031024); // Deep Midnight Navy (from POS screen)
-  static const Color headerNavyMid = Color(0xFF072146);   // Rich Royal Navy (from POS screen)
-  static const Color headerNavyEnd = Color(0xFF0A2E5C);   // Deep Indigo Blue (from POS screen)
+  static const Color headerNavyStart = Color(0xFF031024); // Deep Midnight Navy (CTA accent)
   static const Color pageBackground = Color(0xFFF1F5F9);
   static const Color cardBg = Colors.white;
   static const Color cardBorder = Color(0xFFE2E8F0);
@@ -485,51 +484,29 @@ class _AiChatAgentScreenState extends State<AiChatAgentScreen> {
     final restaurantName = _db.restaurant?.name ?? 'Pizza 47';
 
     return Scaffold(
-      backgroundColor: _AiTheme.pageBackground,
+      backgroundColor: NeumorphicHeaderColors.pageBackground,
       resizeToAvoidBottomInset: false,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
+          statusBarColor: NeumorphicHeaderColors.pageBackground,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
         ),
-        child: Stack(
-          children: [
-            // 1. Continuous Top Midnight Navy Gradient (covers header & behind curved corners)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 180,
-              child: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      _AiTheme.headerNavyStart, // Deep Midnight Navy
-                      _AiTheme.headerNavyMid,   // Rich Royal Navy
-                      _AiTheme.headerNavyEnd,   // Deep Indigo Blue
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              // Top Header Bar (Option 5B curved porcelain capsule)
+              _buildTopAppBar(restaurantName),
+
+              // Curved Sheet Container with Rounded Top Corners
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: const BoxDecoration(
+                    color: _AiTheme.pageBackground,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                   ),
-                ),
-              ),
-            ),
-
-            // 2. Foreground: App Bar and Curved Content Sheet
-            Column(
-              children: [
-                // Top Header Bar
-                _buildTopAppBar(restaurantName),
-
-                // Curved Sheet Container with Rounded Top Corners (No black edge)
-                Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    decoration: const BoxDecoration(
-                      color: _AiTheme.pageBackground,
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                    ),
                     child: ClipRRect(
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                       child: _isLoadingInitial
@@ -593,100 +570,70 @@ class _AiChatAgentScreenState extends State<AiChatAgentScreen> {
                 ),
               ],
             ),
-          ],
+          ),
         ),
-      ),
-    );
+      );
   }
 
-  // 1. Top Header Bar (Matching the POS Screen palette)
+  // 1. Top Header Bar (Option 5B curved porcelain capsule)
   Widget _buildTopAppBar(String restaurantName) {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-        child: Row(
-          children: [
-            // Circular Back Button
-            InkWell(
-              onTap: () => Navigator.of(context).pop(),
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.15),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 1.0),
-                ),
-                child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
-              ),
-            ),
-            const SizedBox(width: 12),
-            // Title & Subtitle
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'AI Chat Agent Settings',
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$restaurantName • WhatsApp POS Assistant',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.78),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            // Standby / Online Status Pill Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 0.8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _isEnabled ? const Color(0xFF22C55E) : const Color(0xFF94A3B8),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _isEnabled ? 'Online' : 'Standby',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+    return NeumorphicTopHeaderCapsule(
+      onLogoTap: () => Navigator.of(context).pop(),
+      leadingLogo: const Align(
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.arrow_back_ios_new_rounded,
+          color: NeumorphicHeaderColors.navyText,
+          size: 16,
         ),
       ),
+      brandBadge: NeumorphicHeaderTitlePill(
+        title: 'AI Chat Agent Settings',
+        subtitle: '$restaurantName • WhatsApp POS Assistant',
+      ),
+      trailingActions: [
+        Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                NeumorphicHeaderColors.pillTop,
+                NeumorphicHeaderColors.pillBottom,
+              ],
+            ),
+            border: Border.all(
+              color: NeumorphicHeaderColors.pillBorder,
+              width: 1.0,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _isEnabled ? const Color(0xFF22C55E) : const Color(0xFF94A3B8),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                _isEnabled ? 'Online' : 'Standby',
+                style: const TextStyle(
+                  color: NeumorphicHeaderColors.navyText,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

@@ -21,20 +21,20 @@ class ResponsiveLayoutHelper {
 
   /// Returns true if running as a Desktop application (Windows, macOS, Linux) on a widescreen display.
   static bool isDesktop(BuildContext context) {
-    if (kIsWeb) return MediaQuery.of(context).size.width >= desktopBreakpoint;
-    return _isDesktopOS && MediaQuery.of(context).size.width >= desktopBreakpoint;
+    if (kIsWeb) return MediaQuery.sizeOf(context).width >= desktopBreakpoint;
+    return _isDesktopOS && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
   }
 
   /// Returns true specifically for Windows Executable desktop mode with wide screen
   static bool isWindowsDesktop(BuildContext context) {
     if (kIsWeb) return false;
     return defaultTargetPlatform == TargetPlatform.windows &&
-        MediaQuery.of(context).size.width >= desktopBreakpoint;
+        MediaQuery.sizeOf(context).width >= desktopBreakpoint;
   }
 
   /// Returns true if running on a tablet device or in tablet view width
   static bool isTablet(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
+    final width = MediaQuery.sizeOf(context).width;
     if (kIsWeb) return width >= 600 && width < desktopBreakpoint;
     if (_isDesktopOS) {
       return width >= 600 && width < desktopBreakpoint;
@@ -44,17 +44,17 @@ class ResponsiveLayoutHelper {
 
   /// Returns true if running on a mobile phone (narrow screen format)
   static bool isMobile(BuildContext context) {
-    return MediaQuery.of(context).size.width < 600;
+    return MediaQuery.sizeOf(context).width < 600;
   }
 
   /// Returns true if running on Android or in a mobile narrow screen format
   static bool isMobileOrAndroid(BuildContext context) {
-    if (kIsWeb) return MediaQuery.of(context).size.width < desktopBreakpoint;
+    if (kIsWeb) return MediaQuery.sizeOf(context).width < desktopBreakpoint;
     if (defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS) {
       return true;
     }
-    return MediaQuery.of(context).size.width < desktopBreakpoint;
+    return MediaQuery.sizeOf(context).width < desktopBreakpoint;
   }
 
   /// Calculates dynamic product grid column count based on available width in POS screen:

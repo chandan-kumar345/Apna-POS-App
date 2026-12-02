@@ -5479,6 +5479,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     String? staffRole,
     String? couponCode,
     double couponDiscount = 0.0,
+    double loyaltyDiscountAmount = 0.0,
+    int loyaltyPointsRedeemed = 0,
+    String? loyaltyStageId,
   }) async {
     final double subtotal = subtotalOverride ?? items.fold<double>(0.0, (double sum, i) => sum + i.totalPrice);
     final double defaultTaxRate = (restaurant?.billingType == 'Non-GST') ? 0.0 : (restaurant?.taxRate ?? 5.0);
@@ -5588,6 +5591,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       staffRole: resolvedStaffRole,
       couponCode: couponCode,
       couponDiscount: couponDiscount,
+      loyaltyDiscountAmount: loyaltyDiscountAmount,
+      loyaltyPointsRedeemed: loyaltyPointsRedeemed,
+      loyaltyStageId: loyaltyStageId,
       orderSource: 'pos',
     );
 
@@ -6370,6 +6376,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     String? deliveryAddress,
     String? couponCode,
     double? couponDiscount,
+    double loyaltyDiscountAmount = 0.0,
+    int loyaltyPointsRedeemed = 0,
+    String? loyaltyStageId,
   }) async {
     registerPosOrderIdentifier(orderId);
     final index = orders.indexWhere((o) => o.id == orderId || o.orderNumber == orderId);
@@ -6417,6 +6426,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       deliveryAddress: resolvedDelivAddr,
       couponCode: couponCode ?? baseOrder.couponCode,
       couponDiscount: couponDiscount ?? baseOrder.couponDiscount,
+      loyaltyDiscountAmount: loyaltyDiscountAmount > 0 ? loyaltyDiscountAmount : baseOrder.loyaltyDiscountAmount,
+      loyaltyPointsRedeemed: loyaltyPointsRedeemed > 0 ? loyaltyPointsRedeemed : baseOrder.loyaltyPointsRedeemed,
+      loyaltyStageId: loyaltyStageId ?? baseOrder.loyaltyStageId,
     );
 
     if (index >= 0) {
@@ -6494,6 +6506,13 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
             'couponCode': completedOrder.couponCode,
           if (completedOrder.couponDiscount > 0)
             'couponDiscount': completedOrder.couponDiscount,
+          if (completedOrder.loyaltyDiscountAmount > 0) ...{
+            'loyaltyDiscountAmount': completedOrder.loyaltyDiscountAmount,
+            'loyaltyPointsRedeemed': completedOrder.loyaltyPointsRedeemed,
+            if (completedOrder.loyaltyStageId != null && completedOrder.loyaltyStageId!.isNotEmpty)
+              'loyaltyStageId': completedOrder.loyaltyStageId,
+            'loyaltyRedeemed': true,
+          },
           'totalAmount': totalAmount,
           'amountPaid': totalAmount,
           'paymentMethod': paymentMethod,

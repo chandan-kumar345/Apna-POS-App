@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../core/widgets/neumorphic_top_header.dart';
 import '../../../core/widgets/pos_screen_top_header.dart';
 import 'campaign_style.dart';
 
@@ -46,32 +47,22 @@ class CustomerShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
     value: const SystemUiOverlayStyle(
-      statusBarColor: Color(0xFF031024),
-      statusBarIconBrightness: Brightness.light,
-      statusBarBrightness: Brightness.dark,
+      statusBarColor: NeumorphicHeaderColors.pageBackground,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
       systemNavigationBarColor: Color(0xFFE1F3FF),
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
     child: Theme(
       data: ThemeData.light(useMaterial3: true).copyWith(
         colorScheme: ColorScheme.fromSeed(seedColor: teal),
-        scaffoldBackgroundColor: const Color(0xFF031024),
+        scaffoldBackgroundColor: NeumorphicHeaderColors.pageBackground,
       ),
       child: Scaffold(
-        backgroundColor: const Color(0xFF031024),
+        backgroundColor: NeumorphicHeaderColors.pageBackground,
         resizeToAvoidBottomInset: resizeToAvoidBottomInset,
         body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                Color(0xFF031024), // Deep Midnight Navy (matching POS screen)
-                Color(0xFF072146), // Rich Royal Navy
-                Color(0xFF0A2E5C), // Deep Indigo Blue
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
+          color: NeumorphicHeaderColors.pageBackground,
           child: SafeArea(
             bottom: false,
             child: Column(

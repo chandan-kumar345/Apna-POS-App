@@ -1642,8 +1642,8 @@ class _WhatsAppOrderActionDialogState extends State<WhatsAppOrderActionDialog> {
     );
 
     final isDelivery = widget.orderType.toLowerCase() == 'delivery';
-    final screenWidth = MediaQuery.of(context).size.width;
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final screenHeight = MediaQuery.sizeOf(context).height;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),

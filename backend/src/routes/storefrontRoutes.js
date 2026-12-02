@@ -25,25 +25,51 @@ router.get('/:businessId/coupons', async (req, res, next) => {
     if (!/^[a-f\d]{24}$/i.test(businessId)) return ApiResponse.success(res, []);
     const visible = await Campaign.find({ businessId, 'couponSettings.displayCouponInProfile': true }).distinct('_id');
     const now = new Date();
-    const coupons = await Coupon.find({ businessId, isActive: true, campaignId: { $in: [null, ...visible] },
-      $and: [{ $or: [{ startDate: null }, { startDate: { $lte: now } }] },
-        { $or: [{ endDate: null }, { endDate: { $gt: now } }] }] })
-      .select('code title description discountType discountValue minCartAmount maxDiscountAmount isActive startDate endDate').limit(100).lean();
+    const coupons = await Coupon.find({
+      businessId,
+      isActive: true,
+      showInProfile: { $ne: false },
+      campaignId: { $in: [null, ...visible] },
+      $and: [
+        { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
+        { $or: [{ endDate: null }, { endDate: { $gte: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0) } }] },
+      ],
+    })
+      .select(
+        'code title description discountType rewardScope discountValue minCartAmount maxDiscountAmount ' +
+        'isActive startDate endDate showInProfile displayPosition allowOnlineOrders allowTableQrOrders ' +
+        'freeGiftProductId freeGiftProductName freeGiftProductPrice giftQuantity buyProductId buyProductName ' +
+        'buyQuantity bogoDiscountPercent promoMode customRuleMode tieredRules priority'
+      )
+      .sort({ priority: -1, createdAt: -1 })
+      .limit(100)
+      .lean();
     return ApiResponse.success(res, coupons);
   } catch (error) { next(error); }
 });
 router.post('/:businessId/coupon-quote', async (req, res, next) => {
   try {
     if (!/^[a-f\d]{24}$/i.test(req.params.businessId)) throw require('../utils/ApiError').badRequest('Invalid restaurant.');
-    const { code, subtotal, orderType, cartItems, customerPhone } = req.body;
+    const { code, subtotal, orderType, channel, cartItems, customerPhone } = req.body;
     if (typeof code !== 'string' || !Array.isArray(cartItems) || cartItems.length > 500) {
       throw require('../utils/ApiError').badRequest('Invalid coupon request.');
     }
-    const result = await require('../services/couponService').validateCoupon(req.params.businessId, { code, subtotal, orderType, cartItems, customerPhone });
+    const resolvedChannel = channel || (String(orderType || '').toLowerCase().includes('dine') ? 'table_qr' : 'online');
+    const result = await require('../services/couponService').validateCoupon(req.params.businessId, {
+      code, subtotal, orderType, channel: resolvedChannel, cartItems, customerPhone,
+    });
     const fallback = !result.valid && ['WELCOME50','CHEF20','FESTIVE100'].includes(code.toUpperCase()) &&
       !await Coupon.exists({ businessId: req.params.businessId, code: code.toUpperCase() }) &&
       !await Campaign.exists({ businessId: req.params.businessId, 'couponSettings.couponCode': code.toUpperCase() });
-    return ApiResponse.success(res, { valid: result.valid, allowDefaultOffer: fallback, message: result.message, discountAmount: result.discountAmount, code: result.coupon?.code });
+    return ApiResponse.success(res, {
+      valid: result.valid,
+      allowDefaultOffer: fallback,
+      message: result.message,
+      discountAmount: result.discountAmount,
+      code: result.coupon?.code,
+      freeGiftName: result.freeGiftName,
+      freeGiftQty: result.freeGiftQty,
+    });
   } catch (error) { next(error); }
 });
 router.get('/:slug', (req, res, next) => storefrontController.getStorefront(req, res, next));

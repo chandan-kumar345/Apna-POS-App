@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import androidx.core.app.NotificationManagerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.RenderMode
@@ -177,10 +178,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun hideSoftKeyboardSafely() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+            val targetView = currentFocus ?: window?.decorView ?: return
+            imm.hideSoftInputFromWindow(targetView.windowToken, 0)
+        } catch (_: Exception) {}
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        // Keep the app alive and warm in the background so power button / assistant can open Chotu AI instantly
-        moveTaskToBack(true)
+        // Close active IME connection cleanly so Android 15/16 does not leave SurfaceView
+        // focus stale, then delegate back presses to Flutter's Navigator / PopScope stack.
+        hideSoftKeyboardSafely()
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onPause() {
@@ -325,6 +337,17 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {
                             result.error("UNAVAILABLE", "Assistant settings unavailable", null)
                         }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.apnapos.app/navigation")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "moveTaskToBack" -> {
+                        hideSoftKeyboardSafely()
+                        // Keep the app alive and warm in the background only once Flutter confirms we are at root.
+                        result.success(moveTaskToBack(true))
                     }
                     else -> result.notImplemented()
                 }

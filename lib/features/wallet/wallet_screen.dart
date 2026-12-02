@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/database/database_service.dart';
 import '../../core/services/wallet_service.dart';
+import '../../core/widgets/field_tap_focus_wrapper.dart';
 
 /// Communication channel pricing item
 class CommunicationPricingItem {
@@ -1071,388 +1072,615 @@ class _WalletScreenState extends State<WalletScreen> {
     return '$hour:$minute $period';
   }
 
-  // Neumorphic decoration builder for outer raised card
+  // Clean white porcelain card decoration matching the light ice-blue wallet UI
   BoxDecoration _neumorphicCardDecoration({double radius = 20}) {
     return BoxDecoration(
-      color: const Color(0xFFEEF2F6),
+      gradient: const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0xFFFFFFFF),
+          Color(0xFFF9FBFF),
+        ],
+      ),
       borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: const Color(0xFFE4ECF9),
+        width: 1.0,
+      ),
       boxShadow: const [
         BoxShadow(
-          color: Colors.white,
-          offset: Offset(-4, -4),
-          blurRadius: 8,
+          color: Color(0x121E3A8A),
+          offset: Offset(0, 6),
+          blurRadius: 16,
           spreadRadius: 0,
         ),
         BoxShadow(
-          color: Color(0xFFC5D1E0),
-          offset: Offset(4, 4),
-          blurRadius: 8,
+          color: Color(0xD9FFFFFF),
+          offset: Offset(-2, -2),
+          blurRadius: 6,
           spreadRadius: 0,
         ),
       ],
-      border: Border.all(
-        color: Colors.white,
-        width: 1.2,
-      ),
     );
   }
 
-  // Neumorphic sunken well decoration for insets & split balance boxes
+  // Soft ice-slate sunken input container matching Add Amount box
   BoxDecoration _neumorphicSunkenDecoration({double radius = 14}) {
     return BoxDecoration(
-      color: const Color(0xFFE2E9F2),
+      color: const Color(0xFFF0F4FA),
       borderRadius: BorderRadius.circular(radius),
       border: Border.all(
-        color: const Color(0xFFCBD5E1),
-        width: 1,
+        color: const Color(0xFFDCE5F4),
+        width: 1.0,
       ),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(0xFFB8C7D9).withValues(alpha: 0.5),
-          offset: const Offset(1, 1),
-          blurRadius: 3,
-          spreadRadius: 0,
-        ),
-      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF051C48), // Match POS Header Navy
-      body: Column(
-        children: [
-          // 1. POS-Matched Navy Header with Circular Back Button
-          _buildPosMatchedHeader(),
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-          // 2. Neumorphic Curved Corner Body Container
-          Expanded(
-            child: Container(
-              decoration: const BoxDecoration(
-                color: Color(0xFFEEF2F6), // Neumorphic base surface
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(28),
-                  topRight: Radius.circular(28),
-                ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+        systemNavigationBarColor: Color(0xFFEAF1FD),
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: const Color(0xFFEEF4FF),
+        body: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: Container(
+            width: double.infinity,
+            height: double.infinity,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xFFF4F8FF),
+                  Color(0xFFEEF4FF),
+                  Color(0xFFE6EFFD),
+                ],
+                stops: [0.0, 0.35, 1.0],
               ),
-              clipBehavior: Clip.antiAlias,
-              child: _isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Color(0xFF051C48),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _loadWalletData,
-                      color: const Color(0xFF051C48),
-                      backgroundColor: Colors.white,
-                      displacement: 28,
-                      strokeWidth: 2.5,
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 540),
-                          child: SingleChildScrollView(
-                            physics: const AlwaysScrollableScrollPhysics(
-                              parent: BouncingScrollPhysics(),
+            ),
+            child: Stack(
+              children: [
+                // Subtle pastel blue curved top waves behind the header
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 155,
+                  child: CustomPaint(painter: _WalletHeaderWavePainter()),
+                ),
+                Column(
+                  children: [
+                    // 1. Ice-Blue Header with Back Button, Wallet Icon, Title & 3D Wallet Art
+                    _buildPosMatchedHeader(),
+
+                    // 2. Main Scrollable Wallet Body
+                    Expanded(
+                      child: _isLoading
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: Color(0xFF0A54EC),
+                              ),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: _loadWalletData,
+                              color: const Color(0xFF0A54EC),
+                              backgroundColor: Colors.white,
+                              displacement: 24,
+                              strokeWidth: 2.5,
+                              child: SingleChildScrollView(
+                                physics: const AlwaysScrollableScrollPhysics(
+                                  parent: BouncingScrollPhysics(),
+                                ),
+                                padding: EdgeInsets.fromLTRB(
+                                  16,
+                                  6,
+                                  16,
+                                  24 + bottomInset,
+                                ),
+                                child: Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 520),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        // Card 1: Royal Blue Hero Balance Card
+                                        _buildPrimaryBalanceCard(),
+
+                                        const SizedBox(height: 14),
+
+                                        // Card 2: 6-Metric Porcelain Grid
+                                        _buildSixMetricGrid(),
+
+                                        const SizedBox(height: 14),
+
+                                        // Card 3: Add Amount (Instant Recharge Card)
+                                        _buildAddAmountCard(),
+
+                                        const SizedBox(height: 14),
+
+                                        // Card 4: Communication Pricing Table
+                                        _buildCommunicationPricingCard(),
+
+                                        const SizedBox(height: 14),
+
+                                        // Card 5: Wallet Rules & Cashback Settings
+                                        _buildWalletRulesTile(),
+
+                                        const SizedBox(height: 12),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // Card 1: Primary Balance Card (showing Available & Used Balance)
-                                _buildPrimaryBalanceCard(),
-
-                                const SizedBox(height: 14),
-
-                                // Card 2: 6-Metric Neumorphic Grid
-                                _buildSixMetricGrid(),
-
-                                const SizedBox(height: 14),
-
-                                // Card 3: Add Amount (Recharge Section)
-                                _buildAddAmountCard(),
-
-                                const SizedBox(height: 14),
-
-                                // Card 4: Communication Pricing Table (with Pull Refresh & Visible Indicator)
-                                _buildCommunicationPricingCard(),
-
-                                const SizedBox(height: 14),
-
-                                // Card 5: Wallet Rules & Cashback Settings
-                                _buildWalletRulesTile(),
-
-                                const SizedBox(height: 28),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
+                  ],
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  // 1. POS-Matched Navy Header with Circular Back Button
+  // 1. Light Scenic Header with Frosted Back Button, Wallet Icon & 3D Wallet Graphic
   Widget _buildPosMatchedHeader() {
-    return Container(
-      color: const Color(0xFF051C48), // Match POS Header Color exactly
-      padding: EdgeInsets.fromLTRB(
-        16,
-        MediaQuery.of(context).padding.top + 8,
-        16,
-        14,
-      ),
-      child: Row(
-        children: [
-          // Circular Neumorphic Back Button
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                Navigator.maybePop(context);
-              },
-              customBorder: const CircleBorder(),
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.22),
-                    width: 1.2,
+    final topPad = MediaQuery.paddingOf(context).top;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, topPad + 6, 12, 4),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              // Frosted Back Button
+              Tooltip(
+                message: 'Back',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      Navigator.maybePop(context);
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFFDDE7F9),
+                          width: 1.0,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x141E3A8A),
+                            offset: Offset(0, 4),
+                            blurRadius: 10,
+                          ),
+                        ],
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.arrow_back_rounded,
+                          color: Color(0xFF0F172A),
+                          size: 19,
+                        ),
+                      ),
+                    ),
                   ),
-                  boxShadow: [
+                ),
+              ),
+              const SizedBox(width: 10),
+
+              // Frosted Wallet Icon Squircle Badge
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFFFFFFFF),
+                      Color(0xFFEAF2FF),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: const Color(0xFFD7E4FA),
+                    width: 1.1,
+                  ),
+                  boxShadow: const [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      offset: const Offset(0, 2),
-                      blurRadius: 4,
+                      color: Color(0x141E3A8A),
+                      offset: Offset(0, 4),
+                      blurRadius: 10,
                     ),
                   ],
                 ),
                 child: const Center(
                   child: Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
+                    Icons.account_balance_wallet_outlined,
+                    color: Color(0xFF1D6BFF),
                     size: 20,
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          const Text(
-            'Wallet',
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-              letterSpacing: 0.2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+              const SizedBox(width: 10),
 
-  // Card 1: Primary Balance Card (showing Available & Used Balance in Neumorphic UI)
-  Widget _buildPrimaryBalanceCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: _neumorphicCardDecoration(radius: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'AVAILABLE NOW',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF64748B),
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '₹${_balanceData.balance.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                      fontSize: 27,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFF0F172A),
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  const Text(
-                    'Usable balance after hold amount',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFA7F3D0)),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.check_circle_rounded, size: 13, color: Color(0xFF059669)),
-                    SizedBox(width: 4),
-                    Text(
-                      'Active',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF059669)),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Inset Sunken Well displaying USED BALANCE (replaces crossed-out Khazana/On Hold)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: _neumorphicSunkenDecoration(radius: 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEDE9FE),
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: const Color(0xFFDDD6FE)),
-                  ),
-                  child: const Icon(
-                    Icons.pie_chart_outline_rounded,
-                    color: Color(0xFF7C3AED),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Used Balance',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '₹${_balanceData.usedBalance.toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF0F172A),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFCBD5E1), width: 0.8),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.receipt_long_rounded, size: 12, color: Color(0xFF7C3AED)),
-                      SizedBox(width: 4),
-                      Text(
-                        'Total Spent',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF7C3AED),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 12),
-          // Footer Row
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
+              // Title
               const Expanded(
                 child: Text(
-                  'Minimum balance to maintain: Rs. 100',
+                  'Wallet',
                   style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w500,
-                    color: Color(0xFF64748B),
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                    letterSpacing: -0.4,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 8),
-              InkWell(
-                onTap: _showTransactionsSheet,
-                borderRadius: BorderRadius.circular(8),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'View Transactions',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF059669),
-                        ),
-                      ),
-                      SizedBox(width: 2),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 15,
-                        color: Color(0xFF059669),
-                      ),
-                    ],
+
+              // Right-aligned 3D Blue Wallet Illustration
+              SizedBox(
+                key: const ValueKey('wallet_header_art_box'),
+                width: 96,
+                height: 76,
+                child: Image.asset(
+                  'assets/images/wallet_header_graphic.png',
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerRight,
+                  filterQuality: FilterQuality.high,
+                  errorBuilder: (_, _, _) => const Align(
+                    alignment: Alignment.centerRight,
+                    child: Icon(
+                      Icons.account_balance_wallet_rounded,
+                      size: 46,
+                      color: Color(0xFF1D6BFF),
+                    ),
                   ),
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Card 1: Vibrant Royal-Blue Gradient Hero Card with Gold Coins & Frosted Sub-Bar
+  Widget _buildPrimaryBalanceCard() {
+    final isActive = _balanceData.isActive;
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF0C68FA),
+            Color(0xFF0648D2),
+            Color(0xFF022894),
+          ],
+          stops: [0.0, 0.56, 1.0],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: const Color(0xFF559BFF).withValues(alpha: 0.45),
+          width: 1.0,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x400540C5),
+            offset: Offset(0, 12),
+            blurRadius: 24,
+            spreadRadius: -2,
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          // Glossy curved inner sheen matching reference blue hero card
+          const Positioned.fill(
+            child: CustomPaint(painter: _HeroCardWavePainter()),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Top Row: Available Balance on Left + Active Pill & Gold Rupee Coins on Right
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'AVAILABLE NOW',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white.withValues(alpha: 0.88),
+                                letterSpacing: 0.7,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                '₹${_balanceData.balance.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  fontSize: 33,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  letterSpacing: -0.7,
+                                  height: 1.08,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                          decoration: BoxDecoration(
+                            color: isActive ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
+                            borderRadius: BorderRadius.circular(20),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x26000000),
+                                offset: Offset(0, 2),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isActive ? Icons.check_circle_rounded : Icons.pause_circle_rounded,
+                                size: 14,
+                                color: isActive ? const Color(0xFF059669) : const Color(0xFFDC2626),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                isActive ? 'Active' : 'Inactive',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isActive ? const Color(0xFF065F46) : const Color(0xFF991B1B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        SizedBox(
+                          key: const ValueKey('wallet_rupee_coins_art'),
+                          width: 102,
+                          height: 74,
+                          child: Image.asset(
+                            'assets/images/wallet_rupee_coins.png',
+                            fit: BoxFit.contain,
+                            alignment: Alignment.bottomRight,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (_, _, _) => const Align(
+                              alignment: Alignment.centerRight,
+                              child: Icon(
+                                Icons.monetization_on_rounded,
+                                size: 46,
+                                color: Color(0xFFFBBF24),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+
+                // Frosted Glass Sub-Card: Used Balance + Total Spent Pill
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white.withValues(alpha: 0.16),
+                        Colors.white.withValues(alpha: 0.08),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF011B6B).withValues(alpha: 0.24),
+                        offset: const Offset(0, 4),
+                        blurRadius: 10,
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      // White Squircle Tile with Purple Pie Icon
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(11),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.12),
+                              offset: const Offset(0, 2),
+                              blurRadius: 5,
+                            ),
+                          ],
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.pie_chart_outline_rounded,
+                            color: Color(0xFF7C3AED),
+                            size: 21,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Used Balance',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white.withValues(alpha: 0.86),
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              '₹${_balanceData.usedBalance.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 28,
+                        margin: const EdgeInsets.symmetric(horizontal: 10),
+                        color: Colors.white.withValues(alpha: 0.28),
+                      ),
+                      Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        elevation: 2,
+                        shadowColor: Colors.black.withValues(alpha: 0.2),
+                        child: InkWell(
+                          onTap: _showTransactionsSheet,
+                          borderRadius: BorderRadius.circular(20),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.receipt_long_rounded,
+                                  size: 14,
+                                  color: Color(0xFF7C3AED),
+                                ),
+                                SizedBox(width: 5),
+                                Text(
+                                  'Total Spent',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF6D28D9),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                // Footer Row: Minimum Balance + View Transactions >
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Minimum balance to maintain: Rs. 100',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: _showTransactionsSheet,
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'View Transactions',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(width: 2),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  // Card 2: 6-Metric Neumorphic Grid
+  // Card 2: 6-Metric White Porcelain Grid
   Widget _buildSixMetricGrid() {
     return Column(
       children: [
@@ -1462,9 +1690,9 @@ class _WalletScreenState extends State<WalletScreen> {
               child: _buildMetricTile(
                 title: 'Khazana Balance',
                 value: '₹${_balanceData.balance.toStringAsFixed(2)}',
-                icon: Icons.account_balance_wallet_rounded,
-                iconColor: const Color(0xFF10B981),
-                iconBgColor: const Color(0xFFD1FAE5),
+                icon: Icons.account_balance_wallet_outlined,
+                iconColor: const Color(0xFF16A34A),
+                iconBgColor: const Color(0xFFDCFCE7),
               ),
             ),
             const SizedBox(width: 10),
@@ -1473,7 +1701,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 title: 'Bonus Amount',
                 value: '₹${_balanceData.bonusAmount.toStringAsFixed(2)}',
                 icon: Icons.card_giftcard_rounded,
-                iconColor: const Color(0xFF2563EB),
+                iconColor: const Color(0xFF0284C7),
                 iconBgColor: const Color(0xFFE0F2FE),
               ),
             ),
@@ -1498,7 +1726,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 value: '₹${_balanceData.usedBalance.toStringAsFixed(2)}',
                 icon: Icons.pie_chart_outline_rounded,
                 iconColor: const Color(0xFF7C3AED),
-                iconBgColor: const Color(0xFFEDE9FE),
+                iconBgColor: const Color(0xFFF3E8FF),
               ),
             ),
           ],
@@ -1520,9 +1748,10 @@ class _WalletScreenState extends State<WalletScreen> {
               child: _buildMetricTile(
                 title: 'Cashback Amount',
                 value: '₹${_balanceData.cashbackAmount.toStringAsFixed(2)}',
-                icon: Icons.history_rounded,
+                icon: Icons.autorenew_rounded,
                 iconColor: const Color(0xFF059669),
                 iconBgColor: const Color(0xFFDCFCE7),
+                overlayRupeeInIcon: true,
               ),
             ),
           ],
@@ -1537,6 +1766,7 @@ class _WalletScreenState extends State<WalletScreen> {
     required IconData icon,
     required Color iconColor,
     required Color iconBgColor,
+    bool overlayRupeeInIcon = false,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -1544,14 +1774,36 @@ class _WalletScreenState extends State<WalletScreen> {
       child: Row(
         children: [
           Container(
-            width: 34,
-            height: 34,
+            width: 38,
+            height: 38,
             decoration: BoxDecoration(
-              color: iconBgColor,
-              borderRadius: BorderRadius.circular(10),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  iconBgColor,
+                  iconBgColor.withValues(alpha: 0.65),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(11),
               border: Border.all(color: Colors.white, width: 1),
             ),
-            child: Icon(icon, color: iconColor, size: 17),
+            child: overlayRupeeInIcon
+                ? Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(icon, color: iconColor, size: 22),
+                      Text(
+                        '₹',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w900,
+                          color: iconColor,
+                        ),
+                      ),
+                    ],
+                  )
+                : Icon(icon, color: iconColor, size: 19),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1562,20 +1814,23 @@ class _WalletScreenState extends State<WalletScreen> {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF64748B),
                   ),
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
                   value,
                   style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
                     color: Color(0xFF0F172A),
+                    letterSpacing: -0.2,
                   ),
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
@@ -1586,7 +1841,7 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // Card 3: Add Amount (Recharge Section in Neumorphic UI)
+  // Card 3: Add Amount (Instant Recharge Card matching reference UI)
   Widget _buildAddAmountCard() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1601,19 +1856,20 @@ class _WalletScreenState extends State<WalletScreen> {
                 child: Text(
                   'Add Amount',
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 16,
                     fontWeight: FontWeight.w800,
                     color: Color(0xFF0F172A),
+                    letterSpacing: -0.2,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
                 decoration: BoxDecoration(
                   color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: const Color(0xFFA7F3D0)),
                 ),
                 child: const Row(
@@ -1621,16 +1877,16 @@ class _WalletScreenState extends State<WalletScreen> {
                   children: [
                     Icon(
                       Icons.bolt_rounded,
-                      size: 13,
-                      color: Color(0xFF059669),
+                      size: 14,
+                      color: Color(0xFF15803D),
                     ),
                     SizedBox(width: 3),
                     Text(
-                      'Instant recharge',
+                      'Instant Recharge',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF047857),
+                        color: Color(0xFF15803D),
                       ),
                     ),
                   ],
@@ -1638,81 +1894,84 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 3),
-          const Text(
-            'Top up your Khazana instantly and keep operations uninterrupted.',
-            style: TextStyle(
-              fontSize: 10.5,
-              color: Color(0xFF64748B),
-            ),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // Input Row with Add Money Button
+          // Amount TextField + Add Money Blue Gradient CTA Row
           Row(
             children: [
               Expanded(
-                child: Container(
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: _neumorphicSunkenDecoration(radius: 12),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFD1FAE5),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            '₹',
-                            style: TextStyle(
-                              color: Color(0xFF059669),
-                              fontWeight: FontWeight.w900,
-                              fontSize: 14,
+                child: FieldTapFocusWrapper(
+                  child: Container(
+                    height: 46,
+                    decoration: _neumorphicSunkenDecoration(radius: 14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xFFD1FAE5),
+                                Color(0xFFE7FCF0),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: const Center(
+                            child: Text(
+                              '₹',
+                              style: TextStyle(
+                                color: Color(0xFF16A34A),
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _amountController,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF0F172A),
-                          ),
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            isDense: true,
-                            hintText: '100',
-                            contentPadding: EdgeInsets.symmetric(vertical: 10),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _amountController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            onChanged: (_) => setState(() {}),
+                            style: const TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0F172A),
+                            ),
+                            decoration: const InputDecoration(
+                              border: InputBorder.none,
+                              isDense: true,
+                              hintText: '100',
+                              contentPadding: EdgeInsets.symmetric(vertical: 10),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
 
-              // Action Button
+              // Vibrant Royal-Blue Add Money Button
               DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF00C49F), Color(0xFF0072CE)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF1D74FF), Color(0xFF0346D2)],
                   ),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: const [
                     BoxShadow(
-                      color: const Color(0xFF00C49F).withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
+                      color: Color(0x45054CE0),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
                     ),
                   ],
                 ),
@@ -1721,10 +1980,10 @@ class _WalletScreenState extends State<WalletScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.transparent,
                     shadowColor: Colors.transparent,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    minimumSize: const Size(0, 46),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                   child: _isRecharging
@@ -1736,7 +1995,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       : const Text(
                           'Add Money',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),
@@ -1746,26 +2005,26 @@ class _WalletScreenState extends State<WalletScreen> {
             ],
           ),
 
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           const Text(
             'Minimum recharge value is Rs. 100',
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 11.5,
               fontWeight: FontWeight.w500,
               color: Color(0xFF64748B),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
-          // 4 Quick Recharge Pills
+          // 4 Quick Recharge Pills Row
           Row(
             children: [
               _buildQuickPill(100),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               _buildQuickPill(200),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               _buildQuickPill(500),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               _buildQuickPill(1000),
             ],
           ),
@@ -1775,35 +2034,30 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Widget _buildQuickPill(int amount) {
-    final isSelected = _amountController.text == amount.toString();
+    final isSelected = _amountController.text.trim() == amount.toString();
     return Expanded(
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: () => _selectQuickAmount(amount),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(12),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.symmetric(vertical: 7),
+            padding: const EdgeInsets.symmetric(vertical: 9),
             decoration: BoxDecoration(
-              color: isSelected ? const Color(0xFFD1FAE5) : const Color(0xFFEEF2F6),
-              borderRadius: BorderRadius.circular(11),
+              color: isSelected ? const Color(0xFFE6FCEF) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: isSelected ? const Color(0xFF059669) : const Color(0xFFCBD5E1),
-                width: isSelected ? 1.5 : 1,
+                color: isSelected ? const Color(0xFF16A34A) : const Color(0xFFDDE6F5),
+                width: isSelected ? 1.4 : 1.0,
               ),
               boxShadow: isSelected
                   ? null
-                  : [
+                  : const [
                       BoxShadow(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        offset: const Offset(-2, -2),
-                        blurRadius: 3,
-                      ),
-                      BoxShadow(
-                        color: const Color(0xFFCAD7E6).withValues(alpha: 0.6),
-                        offset: const Offset(2, 2),
-                        blurRadius: 3,
+                        color: Color(0x0D1E3A8A),
+                        offset: Offset(0, 3),
+                        blurRadius: 8,
                       ),
                     ],
             ),
@@ -1811,9 +2065,9 @@ class _WalletScreenState extends State<WalletScreen> {
               child: Text(
                 '+ ₹$amount',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
-                  color: isSelected ? const Color(0xFF047857) : const Color(0xFF334155),
+                  color: isSelected ? const Color(0xFF15803D) : const Color(0xFF0F172A),
                 ),
               ),
             ),
@@ -1823,7 +2077,7 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // Card 4: Communication Pricing Table (with Pull Refresh & Visible Table Refresh Action)
+  // Card 4: Communication Pricing Table (Matching Royal-Blue / White Porcelain Style)
   Widget _buildCommunicationPricingCard() {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1841,7 +2095,7 @@ class _WalletScreenState extends State<WalletScreen> {
                     Text(
                       'Communication Pricing',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w800,
                         color: Color(0xFF0F172A),
                       ),
@@ -1850,14 +2104,13 @@ class _WalletScreenState extends State<WalletScreen> {
                     Text(
                       'SMS, Email, WhatsApp Auth & Utility rates (Pull down to refresh)',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 10.5,
                         color: Color(0xFF64748B),
                       ),
                     ),
                   ],
                 ),
               ),
-              // Clearly visible Refresh Button on Table Header
               Material(
                 color: Colors.transparent,
                 child: InkWell(
@@ -1869,20 +2122,20 @@ class _WalletScreenState extends State<WalletScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE2E9F2),
+                      color: const Color(0xFFEFF4FF),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFFCBD5E1), width: 1),
+                      border: Border.all(color: const Color(0xFFD7E4FA), width: 1),
                     ),
                     child: _isLoading
                         ? const SizedBox(
                             width: 16,
                             height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF051C48)),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0A54EC)),
                           )
                         : const Icon(
                             Icons.refresh_rounded,
                             size: 16,
-                            color: Color(0xFF051C48),
+                            color: Color(0xFF0A54EC),
                           ),
                   ),
                 ),
@@ -1891,20 +2144,22 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Clean Table with Rounded Outline matching POS Navy theme
           ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             child: Container(
               decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFFCBD5E1), width: 1),
-                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFDDE7F9), width: 1),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
                 children: [
-                  // Table Header matching POS Header Theme
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                    color: const Color(0xFF051C48),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF0C68FA), Color(0xFF0342BE)],
+                      ),
+                    ),
                     child: const Row(
                       children: [
                         Expanded(
@@ -1948,7 +2203,6 @@ class _WalletScreenState extends State<WalletScreen> {
                     ),
                   ),
 
-                  // Table Rows
                   for (int i = 0; i < _pricingItems.length; i++)
                     _buildPricingRow(_pricingItems[i], isLast: i == _pricingItems.length - 1),
                 ],
@@ -1968,21 +2222,20 @@ class _WalletScreenState extends State<WalletScreen> {
             ? null
             : const Border(
                 bottom: BorderSide(
-                  color: Color(0xFFE2E8F0),
-                  width: 0.8,
+                  color: Color(0xFFEAF0FA),
+                  width: 0.9,
                 ),
               ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8.5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       child: Row(
         children: [
-          // Icon in squircle badge
           Container(
-            width: 26,
-            height: 26,
+            width: 28,
+            height: 28,
             decoration: BoxDecoration(
               color: item.iconBgColor,
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
               item.icon,
@@ -1991,32 +2244,29 @@ class _WalletScreenState extends State<WalletScreen> {
             ),
           ),
           const SizedBox(width: 10),
-          // Channel Title
           Expanded(
             child: Text(
               item.title,
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF1E293B),
               ),
             ),
           ),
-          // Credit
           SizedBox(
             width: 50,
             child: Center(
               child: Text(
                 item.credit.toString(),
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                   color: Color(0xFF475569),
                 ),
               ),
             ),
           ),
-          // Price
           SizedBox(
             width: 70,
             child: Align(
@@ -2024,7 +2274,7 @@ class _WalletScreenState extends State<WalletScreen> {
               child: Text(
                 item.price,
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w800,
                   color: Color(0xFF0F172A),
                 ),
@@ -2036,7 +2286,7 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  // Card 5: Subtle Bottom Settings Tile for Wallet Rules
+  // Card 5: Bottom Settings Tile for Wallet Rules
   Widget _buildWalletRulesTile() {
     return Material(
       color: Colors.transparent,
@@ -2049,13 +2299,13 @@ class _WalletScreenState extends State<WalletScreen> {
           child: Row(
             children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFD1FAE5),
-                  borderRadius: BorderRadius.circular(9),
+                  color: const Color(0xFFDCFCE7),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.tune_rounded, color: Color(0xFF059669), size: 16),
+                child: const Icon(Icons.tune_rounded, color: Color(0xFF059669), size: 18),
               ),
               const SizedBox(width: 10),
               const Expanded(
@@ -2064,11 +2314,11 @@ class _WalletScreenState extends State<WalletScreen> {
                   children: [
                     Text(
                       'Wallet Rules & Cashback Settings',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
                     ),
                     Text(
                       'Configure cashbacks, bonuses, negative khata balance',
-                      style: TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                      style: TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
                     ),
                   ],
                 ),
@@ -2080,4 +2330,82 @@ class _WalletScreenState extends State<WalletScreen> {
       ),
     );
   }
+}
+
+/// Soft ice-blue curved header wave sweep behind the top Wallet bar.
+class _WalletHeaderWavePainter extends CustomPainter {
+  const _WalletHeaderWavePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final upperWave = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topRight,
+        end: Alignment.bottomLeft,
+        colors: [
+          Color(0xFFD5E5FE),
+          Color(0x88E5EFFD),
+          Color(0x00EEF4FF),
+        ],
+        stops: [0.0, 0.55, 1.0],
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
+
+    final p1 = Path()
+      ..moveTo(0, h * 0.78)
+      ..cubicTo(w * 0.24, h * 0.92, w * 0.48, h * 0.30, w, h * 0.24)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(p1, upperWave);
+
+    final lowerSheen = Paint()
+      ..color = const Color(0x66DCE9FE)
+      ..style = PaintingStyle.fill;
+
+    final p2 = Path()
+      ..moveTo(0, h * 0.90)
+      ..cubicTo(w * 0.34, h * 0.98, w * 0.58, h * 0.55, w, h * 0.46)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+    canvas.drawPath(p2, lowerSheen);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Glossy diagonal highlight wave inside the royal-blue hero balance card.
+class _HeroCardWavePainter extends CustomPainter {
+  const _HeroCardWavePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final arcPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0.35, -0.55),
+        radius: 1.05,
+        colors: [
+          Colors.white.withValues(alpha: 0.16),
+          Colors.white.withValues(alpha: 0.03),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
+
+    final p = Path()
+      ..moveTo(w * 0.18, 0)
+      ..cubicTo(w * 0.42, h * 0.32, w * 0.65, h * 0.50, w, h * 0.36)
+      ..lineTo(w, 0)
+      ..close();
+    canvas.drawPath(p, arcPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -10,7 +10,11 @@ import 'package:apna_pos/core/theme/glass_theme.dart';
 
 class FakeMetaService extends MetaPartnerService {
   FakeMetaService() : super.forTesting();
-  bool fail = false, registered = false, notConnected = false, signupAvailable = true;
+  bool fail = false,
+      registered = false,
+      notConnected = false,
+      signupAvailable = true,
+      ready = false;
   int registrations = 0;
   @override
   Future<MetaPartnerStatus?> getStatus() async {
@@ -20,6 +24,20 @@ class FakeMetaService extends MetaPartnerService {
         partnerStatus: 'NOT_CONFIGURED',
         signupAvailable: signupAvailable,
         missingSignupConfig: signupAvailable ? const [] : const ['META_APP_SECRET'],
+      );
+    }
+    if (ready) {
+      return MetaPartnerStatus(
+        partnerStatus: 'ACTIVE',
+        phoneNumberId: '555001',
+        phoneNumber: '+91 73036 32949',
+        wabaId: '444001',
+        verifiedName: 'Apna-POSS',
+        metaPartnerVerified: true,
+        pinRegistered: true,
+        webhookSubscribed: true,
+        canSend: true,
+        signupAvailable: signupAvailable,
       );
     }
     return MetaPartnerStatus(
@@ -58,6 +76,8 @@ class FakeMetaService extends MetaPartnerService {
       language: 'en_US',
     ),
   ];
+  @override
+  Future<MetaPartnerAnalytics?> getAnalytics() async => null;
   @override
   Future<bool> registerPin({
     required String channelId,
@@ -311,6 +331,48 @@ void main() {
     expect(find.text('Business Growth'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Connect with Meta'), findsOneWidget);
     await screenshot(tester, key, 'meta-android-redesign-390');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('connected Android screen renders neumorphic checklist, 3/3 ring, and Test Connection', (
+    tester,
+  ) async {
+    final service = FakeMetaService()..ready = true;
+    final key = await show(tester, 390, service);
+    expect(find.text('WhatsApp Business'), findsOneWidget);
+    expect(find.text('Meta Partner'), findsOneWidget);
+    expect(find.text('Business Partner'), findsOneWidget);
+    expect(find.text('WhatsApp API Status'), findsOneWidget);
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.text('+91 73036 32949 · Apna-POSS'), findsOneWidget);
+    expect(find.text('Setup Checklist'), findsOneWidget);
+    expect(find.text('3 of 3 steps complete'), findsOneWidget);
+    expect(find.text('3/3'), findsOneWidget);
+    expect(find.text('Test Connection'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Reconnect with Meta'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Image &&
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName ==
+                'assets/images/meta_partner_hero_3d.png',
+      ),
+      findsOneWidget,
+    );
+    await tester.runAsync(() async {
+      final ctx = tester.element(find.byType(MetaPartnerChannelScreen));
+      await precacheImage(
+        const AssetImage('assets/images/meta_partner_hero_3d.png'),
+        ctx,
+      );
+      await precacheImage(
+        const AssetImage('assets/images/whatsapp_logo.png'),
+        ctx,
+      );
+    });
+    await tester.pumpAndSettle();
+    await screenshot(tester, key, 'meta-connected-neumorphic-390');
     expect(tester.takeException(), isNull);
   });
 }

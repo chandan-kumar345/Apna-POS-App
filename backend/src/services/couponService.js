@@ -5,6 +5,42 @@ const Campaign = require('../models/Campaign');
 const Order = require('../models/Order');
 const ApiError = require('../utils/ApiError');
 
+const ALLOWED_DISCOUNT_TYPES = new Set([
+  'percentage',
+  'flat',
+  'cashback',
+  'free_gift',
+  'bogo',
+  'promotional',
+  'custom',
+]);
+
+function effectiveStartDate(d) {
+  if (!d) return null;
+  const dt = new Date(d);
+  if (isNaN(dt.getTime())) return null;
+  if (dt.getUTCHours() === 0 && dt.getUTCMinutes() === 0 && dt.getUTCSeconds() === 0) {
+    // Preserve calendar start
+  }
+  return dt;
+}
+
+function effectiveEndDate(d) {
+  if (!d) return null;
+  const dt = new Date(d);
+  if (isNaN(dt.getTime())) return null;
+  if (dt.getHours() === 0 && dt.getMinutes() === 0 && dt.getSeconds() === 0 && dt.getMilliseconds() === 0) {
+    dt.setHours(23, 59, 59, 999);
+  }
+  return dt;
+}
+
+function normalizeDiscountType(raw) {
+  const clean = String(raw || 'percentage').trim().toLowerCase();
+  if (clean === 'percent') return 'percentage';
+  return ALLOWED_DISCOUNT_TYPES.has(clean) ? clean : 'percentage';
+}
+
 class CouponService {
   /**
    * Create a new coupon with strict business-level validations
@@ -20,13 +56,21 @@ class CouponService {
       throw ApiError.badRequest(`Coupon with code "${code}" already exists for this business`);
     }
 
-    const discountType = data.discountType === 'flat' ? 'flat' : 'percentage';
+    const discountType = normalizeDiscountType(data.discountType);
     const discountValue = Number(data.discountValue) || 0;
-    if (discountValue <= 0) {
+    const requiresNumericValue =
+      discountType === 'percentage' || discountType === 'flat' || discountType === 'cashback';
+    if (requiresNumericValue && discountValue <= 0) {
       throw ApiError.badRequest('Discount value must be greater than zero');
     }
 
     if (discountType === 'percentage' && discountValue > 100) {
+      throw ApiError.badRequest('Percentage discount cannot exceed 100%');
+    }
+    if (discountType === 'promotional' && data.promoMode === 'percentage' && discountValue > 100) {
+      throw ApiError.badRequest('Percentage discount cannot exceed 100%');
+    }
+    if (discountType === 'custom' && data.customRuleMode === 'percentage' && discountValue > 100) {
       throw ApiError.badRequest('Percentage discount cannot exceed 100%');
     }
 
@@ -42,7 +86,7 @@ class CouponService {
       if (isNaN(endDate.getTime())) endDate = null;
     }
 
-    if (endDate && endDate < startDate) {
+    if (endDate && effectiveEndDate(endDate) < startDate) {
       throw ApiError.badRequest('End date must be greater than or equal to start date');
     }
 
@@ -52,7 +96,10 @@ class CouponService {
       title: (data.title || code).trim(),
       description: (data.description || '').trim(),
       discountType,
-      discountValue,
+      rewardScope: ['whole_bill', 'chosen_products', 'chosen_categories'].includes(data.rewardScope)
+        ? data.rewardScope
+        : 'whole_bill',
+      discountValue: Math.max(0, discountValue),
       maxDiscountAmount,
       minCartAmount,
       startDate,
@@ -69,6 +116,28 @@ class CouponService {
       validDays: Array.isArray(data.validDays) && data.validDays.length > 0 ? data.validDays : [0, 1, 2, 3, 4, 5, 6],
       timeSlots: Array.isArray(data.timeSlots) ? data.timeSlots : [],
       termsAndConditions: Array.isArray(data.termsAndConditions) ? data.termsAndConditions : [],
+      showInProfile: data.showInProfile !== undefined ? Boolean(data.showInProfile) : true,
+      displayPosition: data.displayPosition === 'top_banner' ? 'top_banner' : 'offers_section',
+      allowOnlineOrders: data.allowOnlineOrders !== undefined ? Boolean(data.allowOnlineOrders) : true,
+      allowTableQrOrders: data.allowTableQrOrders !== undefined ? Boolean(data.allowTableQrOrders) : true,
+      allowPosOrders: data.allowPosOrders !== undefined ? Boolean(data.allowPosOrders) : true,
+      freeGiftProductId: (data.freeGiftProductId || '').toString(),
+      freeGiftProductName: (data.freeGiftProductName || '').toString(),
+      freeGiftProductPrice: Math.max(0, Number(data.freeGiftProductPrice) || 0),
+      giftQuantity: Math.max(1, Number(data.giftQuantity) || 1),
+      buyProductId: (data.buyProductId || '').toString(),
+      buyProductName: (data.buyProductName || '').toString(),
+      buyQuantity: Math.max(1, Number(data.buyQuantity) || 1),
+      bogoDiscountPercent: data.bogoDiscountPercent != null
+        ? Math.min(100, Math.max(0, Number(data.bogoDiscountPercent)))
+        : 100,
+      promoMode: ['percentage', 'flat', 'announcement'].includes(data.promoMode) ? data.promoMode : 'percentage',
+      customRuleMode: ['percentage', 'flat', 'tiered', 'bogo', 'free_gift'].includes(data.customRuleMode)
+        ? data.customRuleMode
+        : 'percentage',
+      tieredRules: Array.isArray(data.tieredRules) ? data.tieredRules : [],
+      priority: Number(data.priority) || 0,
+      stackable: Boolean(data.stackable),
     });
 
     return coupon;
@@ -89,16 +158,25 @@ class CouponService {
     }
 
     const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
     if (status === 'active') {
       andConditions.push({
         isActive: true,
-        startDate: { $lte: now },
-        $or: [{ endDate: null }, { endDate: { $gte: now } }],
+        $or: [{ startDate: null }, { startDate: { $lte: now } }],
       });
-    } else if (status === 'inactive') {
+      andConditions.push({
+        $or: [{ endDate: null }, { endDate: { $gte: startOfToday } }],
+      });
+    } else if (status === 'scheduled') {
+      andConditions.push({
+        isActive: true,
+        startDate: { $gt: now },
+        $or: [{ endDate: null }, { endDate: { $gte: startOfToday } }],
+      });
+    } else if (status === 'inactive' || status === 'paused') {
       andConditions.push({ isActive: false });
     } else if (status === 'expired') {
-      andConditions.push({ endDate: { $lt: now } });
+      andConditions.push({ endDate: { $lt: startOfToday } });
     }
 
     const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
@@ -108,16 +186,25 @@ class CouponService {
     const skip = (parsedPage - 1) * parsedLimit;
 
     const [coupons, total] = await Promise.all([
-      Coupon.find(filter).sort({ createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
+      Coupon.find(filter).sort({ priority: -1, createdAt: -1 }).skip(skip).limit(parsedLimit).lean(),
       Coupon.countDocuments(filter),
     ]);
 
-    // Format id and attach live expiration status flag
+    // Format id and attach live lifecycle status flag
     const formatted = coupons.map((c) => {
       c.id = c._id.toString();
-      const isExpired = c.endDate ? new Date(c.endDate) < now : false;
+      const endBound = effectiveEndDate(c.endDate);
+      const isExpired = endBound ? endBound < now : false;
+      const isScheduled = !isExpired && c.isActive && c.startDate && new Date(c.startDate) > now;
       c.isExpired = isExpired;
-      c.effectiveStatus = !c.isActive ? 'Inactive' : isExpired ? 'Expired' : 'Active';
+      c.isScheduled = Boolean(isScheduled);
+      c.effectiveStatus = isExpired
+        ? 'Expired'
+        : !c.isActive
+          ? 'Inactive'
+          : isScheduled
+            ? 'Scheduled'
+            : 'Active';
       return c;
     });
 
@@ -142,8 +229,16 @@ class CouponService {
     }
     coupon.id = coupon._id.toString();
     const now = new Date();
-    coupon.isExpired = coupon.endDate ? new Date(coupon.endDate) < now : false;
-    coupon.effectiveStatus = !coupon.isActive ? 'Inactive' : coupon.isExpired ? 'Expired' : 'Active';
+    const endBound = effectiveEndDate(coupon.endDate);
+    coupon.isExpired = endBound ? endBound < now : false;
+    coupon.isScheduled = Boolean(!coupon.isExpired && coupon.isActive && coupon.startDate && new Date(coupon.startDate) > now);
+    coupon.effectiveStatus = coupon.isExpired
+      ? 'Expired'
+      : !coupon.isActive
+        ? 'Inactive'
+        : coupon.isScheduled
+          ? 'Scheduled'
+          : 'Active';
     return coupon;
   }
 
@@ -167,10 +262,15 @@ class CouponService {
 
     if (data.title !== undefined) coupon.title = data.title.trim();
     if (data.description !== undefined) coupon.description = data.description.trim();
-    if (data.discountType !== undefined) coupon.discountType = data.discountType === 'flat' ? 'flat' : 'percentage';
+    if (data.discountType !== undefined) coupon.discountType = normalizeDiscountType(data.discountType);
+    if (data.rewardScope !== undefined && ['whole_bill', 'chosen_products', 'chosen_categories'].includes(data.rewardScope)) {
+      coupon.rewardScope = data.rewardScope;
+    }
     if (data.discountValue !== undefined) {
-      const dv = Number(data.discountValue) || 0;
-      if (dv <= 0) throw ApiError.badRequest('Discount value must be greater than zero');
+      const dv = Math.max(0, Number(data.discountValue) || 0);
+      if (['percentage', 'flat', 'cashback'].includes(coupon.discountType) && dv <= 0) {
+        throw ApiError.badRequest('Discount value must be greater than zero');
+      }
       if (coupon.discountType === 'percentage' && dv > 100) {
         throw ApiError.badRequest('Percentage discount cannot exceed 100%');
       }
@@ -189,7 +289,7 @@ class CouponService {
     if (data.endDate !== undefined) {
       coupon.endDate = data.endDate ? new Date(data.endDate) : null;
     }
-    if (coupon.endDate && coupon.endDate < coupon.startDate) {
+    if (coupon.endDate && effectiveEndDate(coupon.endDate) < coupon.startDate) {
       throw ApiError.badRequest('End date must be greater than or equal to start date');
     }
 
@@ -205,6 +305,31 @@ class CouponService {
     if (Array.isArray(data.validDays)) coupon.validDays = data.validDays;
     if (Array.isArray(data.timeSlots)) coupon.timeSlots = data.timeSlots;
     if (Array.isArray(data.termsAndConditions)) coupon.termsAndConditions = data.termsAndConditions;
+
+    if (data.showInProfile !== undefined) coupon.showInProfile = Boolean(data.showInProfile);
+    if (data.displayPosition !== undefined) {
+      coupon.displayPosition = data.displayPosition === 'top_banner' ? 'top_banner' : 'offers_section';
+    }
+    if (data.allowOnlineOrders !== undefined) coupon.allowOnlineOrders = Boolean(data.allowOnlineOrders);
+    if (data.allowTableQrOrders !== undefined) coupon.allowTableQrOrders = Boolean(data.allowTableQrOrders);
+    if (data.allowPosOrders !== undefined) coupon.allowPosOrders = Boolean(data.allowPosOrders);
+    if (data.freeGiftProductId !== undefined) coupon.freeGiftProductId = String(data.freeGiftProductId || '');
+    if (data.freeGiftProductName !== undefined) coupon.freeGiftProductName = String(data.freeGiftProductName || '');
+    if (data.freeGiftProductPrice !== undefined) coupon.freeGiftProductPrice = Math.max(0, Number(data.freeGiftProductPrice) || 0);
+    if (data.giftQuantity !== undefined) coupon.giftQuantity = Math.max(1, Number(data.giftQuantity) || 1);
+    if (data.buyProductId !== undefined) coupon.buyProductId = String(data.buyProductId || '');
+    if (data.buyProductName !== undefined) coupon.buyProductName = String(data.buyProductName || '');
+    if (data.buyQuantity !== undefined) coupon.buyQuantity = Math.max(1, Number(data.buyQuantity) || 1);
+    if (data.bogoDiscountPercent !== undefined) coupon.bogoDiscountPercent = Math.min(100, Math.max(0, Number(data.bogoDiscountPercent) || 0));
+    if (data.promoMode !== undefined && ['percentage', 'flat', 'announcement'].includes(data.promoMode)) {
+      coupon.promoMode = data.promoMode;
+    }
+    if (data.customRuleMode !== undefined && ['percentage', 'flat', 'tiered', 'bogo', 'free_gift'].includes(data.customRuleMode)) {
+      coupon.customRuleMode = data.customRuleMode;
+    }
+    if (Array.isArray(data.tieredRules)) coupon.tieredRules = data.tieredRules;
+    if (data.priority !== undefined) coupon.priority = Number(data.priority) || 0;
+    if (data.stackable !== undefined) coupon.stackable = Boolean(data.stackable);
 
     await coupon.save();
     return coupon;
@@ -244,6 +369,7 @@ class CouponService {
       subtotal,
       cartSubtotal,
       orderType = 'dineIn',
+      channel = 'pos',
       customerPhone,
       customerId,
     } = payload;
@@ -283,12 +409,25 @@ class CouponService {
       }
     }
 
-    // 5. Coupon has not expired
+    // 5. Coupon schedule & expiry window
     if (coupon.startDate && new Date(coupon.startDate) > now) {
       return { valid: false, message: `Coupon "${cleanCode}" is not active yet` };
     }
-    if (coupon.endDate && new Date(coupon.endDate) < now) {
+    const endBound = effectiveEndDate(coupon.endDate);
+    if (endBound && endBound < now) {
       return { valid: false, message: 'This campaign coupon has expired.' };
+    }
+
+    // Channel gate (Online Orders, Table QR Orders, POS)
+    const normChannel = String(channel || 'pos').toLowerCase();
+    if (normChannel === 'online' && coupon.allowOnlineOrders === false) {
+      return { valid: false, message: `Coupon "${cleanCode}" is not enabled for online orders.` };
+    }
+    if (normChannel === 'table_qr' && coupon.allowTableQrOrders === false) {
+      return { valid: false, message: `Coupon "${cleanCode}" is not enabled for Table QR orders.` };
+    }
+    if (normChannel === 'pos' && coupon.allowPosOrders === false) {
+      return { valid: false, message: `Coupon "${cleanCode}" is not enabled on POS counter.` };
     }
 
     // Day of week check
@@ -440,42 +579,116 @@ class CouponService {
       };
     }
 
-    // 10. Reward calculation is valid & 11. Maximum cashback cap is respected
+    // 10. Reward calculation across all 6 offer types & 11. Maximum cap respected
     let discountAmount = 0;
     const discType = coupon.discountType || 'percentage';
+    const effectiveMode = discType === 'custom'
+      ? (coupon.customRuleMode || 'percentage')
+      : discType === 'promotional'
+        ? (coupon.promoMode || 'percentage')
+        : discType;
 
-    if (discType === 'flat') {
-      discountAmount = Math.min(coupon.discountValue, eligibleSubtotal);
-    } else if (discType === 'percentage' || discType === 'cashback') {
-      const calcDiscount = (eligibleSubtotal * coupon.discountValue) / 100;
+    let freeGiftName = null;
+    let freeGiftQty = 0;
+
+    if (discType === 'custom' && coupon.customRuleMode === 'tiered' && Array.isArray(coupon.tieredRules) && coupon.tieredRules.length > 0) {
+      const sorted = [...coupon.tieredRules].sort((a, b) => Number(a.minSpend) - Number(b.minSpend));
+      let unlocked = null;
+      for (const tier of sorted) {
+        if (eligibleSubtotal >= Number(tier.minSpend || 0)) unlocked = tier;
+      }
+      if (!unlocked) {
+        return {
+          valid: false,
+          message: `Add products worth ₹${Math.round(Number(sorted[0].minSpend || 0))} or more to unlock this tiered offer.`,
+        };
+      }
+      if (unlocked.discountType === 'flat') {
+        discountAmount = Math.min(Number(unlocked.discountValue || 0), eligibleSubtotal);
+      } else {
+        const calc = (eligibleSubtotal * Number(unlocked.discountValue || 0)) / 100;
+        discountAmount = (unlocked.maxDiscountAmount && unlocked.maxDiscountAmount > 0)
+          ? Math.min(calc, unlocked.maxDiscountAmount)
+          : calc;
+        discountAmount = Math.min(discountAmount, eligibleSubtotal);
+      }
+    } else if (effectiveMode === 'announcement') {
+      discountAmount = 0;
+    } else if (effectiveMode === 'flat') {
+      discountAmount = Math.min(Number(coupon.discountValue || 0), eligibleSubtotal);
+    } else if (effectiveMode === 'percentage' || effectiveMode === 'cashback') {
+      const calcDiscount = (eligibleSubtotal * Number(coupon.discountValue || 0)) / 100;
       discountAmount = (coupon.maxDiscountAmount && coupon.maxDiscountAmount > 0)
         ? Math.min(calcDiscount, coupon.maxDiscountAmount)
         : calcDiscount;
       discountAmount = Math.min(discountAmount, eligibleSubtotal);
-    } else if (coupon.giftQuantity && ['free_gift', 'bogo'].includes(discType)) {
-      const lines = cartItems.map(item => {
+    } else if (effectiveMode === 'free_gift' || effectiveMode === 'bogo') {
+      const lines = cartItems.map((item) => {
         const quantity = Math.max(0, Math.floor(Number(item.quantity) || 0));
-        const unit = quantity && item.totalPrice != null ? Number(item.totalPrice) / quantity : Number(item.price);
+        const unit = quantity && item.totalPrice != null ? Number(item.totalPrice) / quantity : Number(item.price || 0);
         return { id: String(item.productId || item.item?.productId || item.id || ''), quantity, unit };
-      }).filter(line => line.quantity && Number.isFinite(line.unit) && line.unit >= 0);
-      const gifts = lines.filter(line => line.id === coupon.freeGiftProductId).sort((a, b) => a.unit - b.unit);
-      let freeUnits = coupon.giftQuantity;
-      if (discType === 'bogo') {
-        const bought = lines.filter(line => line.id === coupon.buyProductId).reduce((sum, line) => sum + line.quantity, 0);
-        const bundleSize = coupon.buyQuantity + (coupon.buyProductId === coupon.freeGiftProductId ? coupon.giftQuantity : 0);
-        freeUnits = Math.floor(bought / bundleSize) * coupon.giftQuantity;
+      }).filter((line) => line.quantity > 0 && Number.isFinite(line.unit) && line.unit >= 0);
+
+      const giftQty = Math.max(1, Number(coupon.giftQuantity) || 1);
+      const buyQty = Math.max(1, Number(coupon.buyQuantity) || 1);
+      const pctFactor = Math.min(100, Math.max(0, Number(coupon.bogoDiscountPercent ?? 100))) / 100;
+
+      if (effectiveMode === 'bogo') {
+        if (coupon.buyProductId && coupon.freeGiftProductId) {
+          const gifts = lines.filter((line) => line.id === coupon.freeGiftProductId).sort((a, b) => a.unit - b.unit);
+          const bought = lines.filter((line) => line.id === coupon.buyProductId).reduce((sum, line) => sum + line.quantity, 0);
+          const bundleSize = buyQty + (coupon.buyProductId === coupon.freeGiftProductId ? giftQty : 0);
+          let freeUnits = Math.floor(bought / bundleSize) * giftQty;
+          if (freeUnits < 1 || !gifts.length) {
+            return { valid: false, message: 'Add the qualifying items and gift to use this offer.' };
+          }
+          for (const line of gifts) {
+            const units = Math.min(freeUnits, line.quantity);
+            discountAmount += units * line.unit * pctFactor;
+            freeUnits -= units;
+          }
+          freeGiftQty = giftQty;
+          freeGiftName = coupon.freeGiftProductName || null;
+        } else {
+          // Cart-wide cheapest-N-free BOGO
+          const unitPrices = [];
+          for (const line of lines) {
+            for (let i = 0; i < line.quantity; i++) unitPrices.push(line.unit);
+          }
+          const bundleSize = buyQty + giftQty;
+          if (unitPrices.length < bundleSize) {
+            return { valid: false, message: `Add ${bundleSize - unitPrices.length} more item(s) to unlock Buy ${buyQty} Get ${giftQty}.` };
+          }
+          unitPrices.sort((a, b) => a - b);
+          const freeUnits = Math.floor(unitPrices.length / bundleSize) * giftQty;
+          for (let i = 0; i < freeUnits && i < unitPrices.length; i++) {
+            discountAmount += unitPrices[i] * pctFactor;
+          }
+          freeGiftQty = freeUnits;
+        }
+        discountAmount = Math.min(discountAmount, eligibleSubtotal);
+      } else {
+        // free_gift
+        freeGiftName = coupon.freeGiftProductName || 'Free Gift';
+        freeGiftQty = giftQty;
+        if (coupon.freeGiftProductId && lines.length > 0) {
+          const gifts = lines.filter((line) => line.id === coupon.freeGiftProductId).sort((a, b) => a.unit - b.unit);
+          let rem = giftQty;
+          for (const line of gifts) {
+            const units = Math.min(rem, line.quantity);
+            discountAmount += units * line.unit;
+            rem -= units;
+          }
+          if (gifts.length === 0 && coupon.campaignId) {
+            return { valid: false, message: 'Add the qualifying items and gift to use this offer.' };
+          }
+        }
+        if (discountAmount <= 0) {
+          discountAmount = Math.min(Number(coupon.freeGiftProductPrice || coupon.discountValue || 0) * giftQty, eligibleSubtotal);
+        }
       }
-      if (freeUnits < 1 || !gifts.length) return { valid: false, message: 'Add the qualifying items and gift to use this offer.' };
-      for (const line of gifts) {
-        const units = Math.min(freeUnits, line.quantity);
-        discountAmount += units * line.unit;
-        freeUnits -= units;
-      }
-      discountAmount = Math.min(discountAmount, eligibleSubtotal);
-    } else if (discType === 'free_gift') {
-      discountAmount = Math.min(Number(coupon.freeGiftProductPrice || coupon.discountValue || 0), eligibleSubtotal);
     } else {
-      discountAmount = Math.min(coupon.discountValue, eligibleSubtotal);
+      discountAmount = Math.min(Number(coupon.discountValue || 0), eligibleSubtotal);
     }
 
     discountAmount = Math.round(discountAmount * 100) / 100;
@@ -496,10 +709,17 @@ class CouponService {
         maxDiscountAmount: coupon.maxDiscountAmount,
         minCartAmount: coupon.minCartAmount,
         rewardScope: coupon.rewardScope || 'whole_bill',
+        showInProfile: coupon.showInProfile !== false,
+        displayPosition: coupon.displayPosition || 'offers_section',
+        allowOnlineOrders: coupon.allowOnlineOrders !== false,
+        allowTableQrOrders: coupon.allowTableQrOrders !== false,
+        freeGiftProductName: coupon.freeGiftProductName || '',
       },
       discountAmount,
       eligibleSubtotal,
       finalPayableAmount: Math.round(finalPayable * 100) / 100,
+      freeGiftName,
+      freeGiftQty,
       message: `Coupon "${coupon.code}" applied! You save ₹${discountAmount.toFixed(2)}`,
     };
   }

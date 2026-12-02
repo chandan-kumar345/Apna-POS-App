@@ -196,17 +196,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Delivery Settings'), findsOneWidget);
-      expect(
-        find.text('Configure delivery options, charges and coverage for online orders.'),
-        findsOneWidget,
-      );
       expect(find.byType(Image), findsOneWidget);
-      expect(find.text('Enable Delivery'), findsOneWidget);
-      expect(find.text('Delivery Charges Type'), findsOneWidget);
+      expect(find.text('Enable Delivery'), findsNothing);
+      expect(find.text('Delivery Type'), findsOneWidget);
       expect(find.text('Delivery Charges'), findsOneWidget);
       expect(find.text('Standard Delivery'), findsOneWidget);
-      expect(find.text('Free Delivery on All Orders'), findsOneWidget);
+      expect(find.text('Free Delivery'), findsOneWidget);
       expect(find.text('Base Fee'), findsOneWidget);
+      expect(find.text('for first'), findsOneWidget);
       expect(find.text('Per KM Charge'), findsOneWidget);
       expect(find.text('Free Delivery Above'), findsOneWidget);
       expect(find.text('Max Delivery Distance'), findsOneWidget);
@@ -214,6 +211,22 @@ void main() {
       expect(find.text('Delivery Availability'), findsOneWidget);
       expect(find.text('Save Settings'), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      expect(scaffold.backgroundColor, const Color(0xFFEDF3FA));
+
+      // Verify full header title shows without overflow or truncation inside rounded header banner
+      final headerBannerClip = find.descendant(
+        of: find.byType(DeliverySettingsScreen),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is ClipRRect &&
+              w.borderRadius == BorderRadius.circular(22.5),
+        ),
+      );
+      expect(headerBannerClip, findsOneWidget);
+      final titleBox = tester.getSize(find.text('Delivery Settings'));
+      expect(titleBox.width, greaterThan(0));
 
       // Edit base fee & switch to Custom Days & Time
       await tester.enterText(
@@ -263,8 +276,12 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Delivery Settings'), findsOneWidget);
-        expect(find.text('Delivery Charges Type'), findsOneWidget);
-        expect(find.text('Free delivery on orders ≥ ₹499'), findsOneWidget);
+        expect(find.text('Delivery Type'), findsOneWidget);
+
+        final freeMinField = tester.widget<TextField>(
+          find.byKey(const ValueKey('delivery_free_min_input')),
+        );
+        expect(freeMinField.controller?.text, '499');
 
         final gesture = await tester.createGesture(
           kind: PointerDeviceKind.mouse,
@@ -285,12 +302,12 @@ void main() {
           '699',
         );
         await tester.pump();
-        expect(find.text('Free delivery on orders ≥ ₹699'), findsOneWidget);
+        expect(freeMinField.controller?.text, '699');
         expect(tester.takeException(), isNull);
       }
     });
 
-    testWidgets('switching to Free Delivery on All Orders saves free_all mode', (tester) async {
+    testWidgets('switching to Free Delivery saves free_all mode', (tester) async {
       tester.view.physicalSize = const Size(520, 960);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -337,7 +354,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DeliverySettingsScreen), findsOneWidget);
-      expect(find.text('Enable Delivery'), findsOneWidget);
+      expect(find.text('Delivery Type'), findsOneWidget);
+      expect(find.text('Enable Delivery'), findsNothing);
     });
   });
 }

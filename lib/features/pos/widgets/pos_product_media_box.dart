@@ -210,7 +210,8 @@ class _PosProductMediaBoxState extends State<PosProductMediaBox>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
+    final isRouteCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    final enabled = TickerMode.valuesOf(context).enabled && isRouteCurrent;
     if (_playbackEnabled == enabled) return;
     _playbackEnabled = enabled;
     if (!enabled) {

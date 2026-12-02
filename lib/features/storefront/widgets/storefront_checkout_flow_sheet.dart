@@ -322,7 +322,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
       builder: (bottomCtx) {
         return Container(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.of(bottomCtx).viewInsets.bottom,
+            bottom: MediaQuery.viewInsetsOf(bottomCtx).bottom,
           ),
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -1001,7 +1001,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenHeight = MediaQuery.sizeOf(context).height;
 
     return Container(
       height: screenHeight * 0.92,
@@ -1541,7 +1541,14 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
     List<CouponModel> availableCoupons = [];
     try {
       final res = await ApiClient().get('/storefront/${widget.restaurant.id}/coupons');
-      availableCoupons = [for (final c in res['data']) CouponModel.fromJson(c)];
+      final channel = _isTableOrder ? 'table_qr' : 'online';
+      availableCoupons = [
+        for (final c in res['data'])
+          CouponModel.fromJson(Map<String, dynamic>.from(c as Map))
+      ].where((c) =>
+          c.showInProfile &&
+          c.isCurrentlyActive &&
+          (channel == 'table_qr' ? c.allowTableQrOrders : c.allowOnlineOrders)).toList();
     } catch (e) {
       debugPrint('[CheckoutSheet] getCoupons error: $e');
     }
@@ -1597,9 +1604,11 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
             Future<void> applyVerified(String code, {VoidCallback? defaultOffer}) async {
               try {
                 final response = await ApiClient().post('/storefront/${widget.restaurant.id}/coupon-quote', data: {
-                  'code': code, 'subtotal': _itemTotal,
+                  'code': code,
+                  'subtotal': _itemTotal,
                   'customerPhone': _currentCustomer?.phone,
                   'orderType': _isTableOrder ? 'dineIn' : widget.orderType.name,
+                  'channel': _isTableOrder ? 'table_qr' : 'online',
                   'cartItems': widget.cartItems.map((line) => {
                     'productId': line.item.productId, 'price': line.unitPrice,
                     'name': line.item.name, 'category': line.item.category, 'quantity': line.quantity,
@@ -1690,10 +1699,10 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
 
             return Container(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.85,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.85,
               ),
               padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
               decoration: const BoxDecoration(
                 color: Color(0xFFF8FAFC),
@@ -3059,6 +3068,97 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
               subtitle: 'Paytm, Amazon Pay, etc.',
               icon: Icons.account_balance_wallet_rounded,
               value: 'Wallets',
+            ),
+          ] else if (resolved.showOptionsMode == 'dropdown') ...[
+            Builder(
+              builder: (context) {
+                final eligibleOpts =
+                    resolved.options.where((o) => o.eligible).toList();
+                final effectiveVal =
+                    eligibleOpts.any((o) => o.value == _selectedPaymentMethod)
+                        ? _selectedPaymentMethod
+                        : (eligibleOpts.isNotEmpty
+                            ? eligibleOpts.first.value
+                            : resolved.defaultMethodValue);
+                final activeOpt = resolved.findByValue(effectiveVal);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: widget.themeColor.withValues(alpha: 0.45),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: effectiveVal,
+                          isExpanded: true,
+                          items: resolved.options
+                              .map(
+                                (opt) => DropdownMenuItem<String>(
+                                  value: opt.value,
+                                  enabled: opt.eligible,
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        _iconForPaymentOption(opt.id),
+                                        size: 18,
+                                        color: opt.eligible
+                                            ? widget.themeColor
+                                            : const Color(0xFF94A3B8),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          opt.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: opt.eligible
+                                                ? const Color(0xFF0F172A)
+                                                : const Color(0xFF94A3B8),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (next) {
+                            if (next == null) return;
+                            setState(() => _selectedPaymentMethod = next);
+                          },
+                        ),
+                      ),
+                    ),
+                    if (activeOpt != null) ...[
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          activeOpt.ineligibleReason ?? activeOpt.subtitle,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ] else ...[
             for (final opt in resolved.options)

@@ -1,3 +1,10 @@
+enum CouponLifecycleStatus {
+  active,
+  scheduled,
+  expired,
+  paused,
+}
+
 class CouponTimeSlot {
   final String startTime;
   final String endTime;
@@ -17,14 +24,49 @@ class CouponTimeSlot {
       };
 }
 
+/// Tiered spend slab for Custom Offers (e.g. Spend ₹500 -> 10% OFF, Spend ₹1000 -> 20% OFF)
+class CouponTierRule {
+  final double minSpend;
+  final String discountType; // 'percentage' | 'flat'
+  final double discountValue;
+  final double? maxDiscountAmount;
+
+  const CouponTierRule({
+    required this.minSpend,
+    this.discountType = 'percentage',
+    required this.discountValue,
+    this.maxDiscountAmount,
+  });
+
+  factory CouponTierRule.fromJson(Map<String, dynamic> json) {
+    return CouponTierRule(
+      minSpend: (json['minSpend'] as num?)?.toDouble() ?? 0.0,
+      discountType: (json['discountType'] ?? 'percentage').toString(),
+      discountValue: (json['discountValue'] as num?)?.toDouble() ?? 0.0,
+      maxDiscountAmount: (json['maxDiscountAmount'] as num?)?.toDouble(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'minSpend': minSpend,
+        'discountType': discountType,
+        'discountValue': discountValue,
+        if (maxDiscountAmount != null) 'maxDiscountAmount': maxDiscountAmount,
+      };
+}
+
 class CouponModel {
   final String id;
   final String? campaignId;
   final String code;
   final String title;
   final String description;
-  final String discountType; // 'percentage' | 'flat' | 'cashback' | 'free_gift' | 'bogo'
-  final String rewardScope; // 'whole_bill' | 'chosen_products'
+
+  /// 'percentage' | 'flat' | 'free_gift' | 'bogo' | 'promotional' | 'custom' | 'cashback'
+  final String discountType;
+
+  /// 'whole_bill' | 'chosen_products' | 'chosen_categories'
+  final String rewardScope;
   final double discountValue;
   final double? maxDiscountAmount;
   final double minCartAmount;
@@ -43,6 +85,29 @@ class CouponModel {
   final List<int> validDays; // 0: Sunday, 1: Monday, ..., 6: Saturday
   final List<CouponTimeSlot> timeSlots;
   final List<String> termsAndConditions;
+
+  // Profile & Channel Display Settings (Step 3)
+  final bool showInProfile;
+  final String displayPosition; // 'top_banner' | 'offers_section'
+  final bool allowOnlineOrders;
+  final bool allowTableQrOrders;
+  final bool allowPosOrders;
+
+  // Free Gift & BOGO & Promotional & Custom Rules
+  final String freeGiftProductId;
+  final String freeGiftProductName;
+  final double freeGiftProductPrice;
+  final int giftQuantity;
+  final String buyProductId;
+  final String buyProductName;
+  final int buyQuantity;
+  final double bogoDiscountPercent; // 100.0 = completely free
+  final String promoMode; // 'percentage' | 'flat' | 'announcement'
+  final String customRuleMode; // 'percentage' | 'flat' | 'tiered' | 'bogo' | 'free_gift'
+  final List<CouponTierRule> tieredRules;
+  final int priority;
+  final bool stackable;
+
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -72,36 +137,154 @@ class CouponModel {
     this.validDays = const [0, 1, 2, 3, 4, 5, 6],
     this.timeSlots = const [],
     this.termsAndConditions = const [],
+    this.showInProfile = true,
+    this.displayPosition = 'offers_section',
+    this.allowOnlineOrders = true,
+    this.allowTableQrOrders = true,
+    this.allowPosOrders = true,
+    this.freeGiftProductId = '',
+    this.freeGiftProductName = '',
+    this.freeGiftProductPrice = 0.0,
+    this.giftQuantity = 1,
+    this.buyProductId = '',
+    this.buyProductName = '',
+    this.buyQuantity = 1,
+    this.bogoDiscountPercent = 100.0,
+    this.promoMode = 'percentage',
+    this.customRuleMode = 'percentage',
+    this.tieredRules = const [],
+    this.priority = 0,
+    this.stackable = false,
     this.createdAt,
     this.updatedAt,
   });
 
-  bool get isPercentage => discountType.toLowerCase() == 'percentage';
-  bool get isFlat => !isPercentage;
+  String get normalizedType => discountType.trim().toLowerCase();
 
-  bool get isExpired {
-    if (endDate == null) return false;
-    return DateTime.now().isAfter(endDate!);
+  bool get isPercentage =>
+      normalizedType == 'percentage' ||
+      normalizedType == 'percent' ||
+      normalizedType == 'cashback' ||
+      (normalizedType == 'promotional' && promoMode == 'percentage') ||
+      (normalizedType == 'custom' && customRuleMode == 'percentage');
+
+  bool get isFlat =>
+      normalizedType == 'flat' ||
+      (normalizedType == 'promotional' && promoMode == 'flat') ||
+      (normalizedType == 'custom' && customRuleMode == 'flat');
+
+  bool get isFreeGift =>
+      normalizedType == 'free_gift' ||
+      (normalizedType == 'custom' && customRuleMode == 'free_gift');
+
+  bool get isBogo =>
+      normalizedType == 'bogo' ||
+      (normalizedType == 'custom' && customRuleMode == 'bogo');
+
+  bool get isPromotional => normalizedType == 'promotional';
+  bool get isCustom => normalizedType == 'custom';
+
+  static DateTime _effectiveStart(DateTime dt) {
+    if (dt.hour == 0 && dt.minute == 0 && dt.second == 0 && dt.millisecond == 0) {
+      return DateTime(dt.year, dt.month, dt.day, 0, 0, 0);
+    }
+    return dt;
   }
 
+  static DateTime _effectiveEnd(DateTime dt) {
+    if (dt.hour == 0 && dt.minute == 0 && dt.second == 0 && dt.millisecond == 0) {
+      return DateTime(dt.year, dt.month, dt.day, 23, 59, 59, 999);
+    }
+    return dt;
+  }
+
+  CouponLifecycleStatus lifecycleAt([DateTime? reference]) {
+    final now = reference ?? DateTime.now();
+    if (endDate != null && now.isAfter(_effectiveEnd(endDate!))) {
+      return CouponLifecycleStatus.expired;
+    }
+    if (!isActive) {
+      return CouponLifecycleStatus.paused;
+    }
+    if (startDate != null && now.isBefore(_effectiveStart(startDate!))) {
+      return CouponLifecycleStatus.scheduled;
+    }
+    return CouponLifecycleStatus.active;
+  }
+
+  CouponLifecycleStatus get lifecycleStatus => lifecycleAt();
+
+  bool get isExpired => lifecycleStatus == CouponLifecycleStatus.expired;
+  bool get isScheduled => lifecycleStatus == CouponLifecycleStatus.scheduled;
+  bool get isCurrentlyActive => lifecycleStatus == CouponLifecycleStatus.active;
+
+  static String _fmtNum(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
   String get formattedDiscount {
-    if (isPercentage) {
-      final val = discountValue == discountValue.roundToDouble()
-          ? discountValue.toStringAsFixed(0)
-          : discountValue.toStringAsFixed(1);
-      final cap = maxDiscountAmount != null && maxDiscountAmount! > 0
-          ? ' up to ₹${maxDiscountAmount!.toStringAsFixed(0)}'
-          : '';
-      return '$val% OFF$cap';
-    } else {
-      final val = discountValue == discountValue.roundToDouble()
-          ? discountValue.toStringAsFixed(0)
-          : discountValue.toStringAsFixed(1);
-      return '₹$val FLAT OFF';
+    switch (normalizedType) {
+      case 'free_gift':
+        final giftLabel = freeGiftProductName.trim().isNotEmpty
+            ? freeGiftProductName.trim()
+            : (freeGiftProductPrice > 0
+                ? 'Gift worth ₹${_fmtNum(freeGiftProductPrice)}'
+                : 'Free Gift');
+        return giftQuantity > 1 ? '$giftQuantity× $giftLabel FREE' : 'FREE $giftLabel';
+      case 'bogo':
+        final pct = bogoDiscountPercent >= 100
+            ? 'FREE'
+            : '${_fmtNum(bogoDiscountPercent)}% OFF';
+        return 'Buy $buyQuantity Get $giftQuantity $pct';
+      case 'promotional':
+        if (promoMode == 'announcement' || discountValue <= 0) {
+          return title.isNotEmpty ? title : 'Special Promo Offer';
+        }
+        if (promoMode == 'flat') {
+          return '₹${_fmtNum(discountValue)} FLAT OFF';
+        }
+        final cap = maxDiscountAmount != null && maxDiscountAmount! > 0
+            ? ' up to ₹${_fmtNum(maxDiscountAmount!)}'
+            : '';
+        return '${_fmtNum(discountValue)}% OFF$cap';
+      case 'custom':
+        if (customRuleMode == 'tiered' && tieredRules.isNotEmpty) {
+          final sorted = [...tieredRules]..sort((a, b) => b.discountValue.compareTo(a.discountValue));
+          final top = sorted.first;
+          return top.discountType == 'flat'
+              ? 'Up to ₹${_fmtNum(top.discountValue)} OFF'
+              : 'Up to ${_fmtNum(top.discountValue)}% OFF';
+        }
+        if (customRuleMode == 'bogo') {
+          return 'Buy $buyQuantity Get $giftQuantity FREE';
+        }
+        if (customRuleMode == 'free_gift') {
+          return freeGiftProductName.isNotEmpty ? 'FREE $freeGiftProductName' : 'FREE Gift';
+        }
+        if (customRuleMode == 'flat') {
+          return '₹${_fmtNum(discountValue)} OFF';
+        }
+        final cap = maxDiscountAmount != null && maxDiscountAmount! > 0
+            ? ' up to ₹${_fmtNum(maxDiscountAmount!)}'
+            : '';
+        return '${_fmtNum(discountValue)}% OFF$cap';
+      case 'flat':
+        return '₹${_fmtNum(discountValue)} FLAT OFF';
+      case 'percentage':
+      case 'percent':
+      case 'cashback':
+      default:
+        final cap = maxDiscountAmount != null && maxDiscountAmount! > 0
+            ? ' up to ₹${_fmtNum(maxDiscountAmount!)}'
+            : '';
+        return '${_fmtNum(discountValue)}% OFF$cap';
     }
   }
 
   factory CouponModel.fromJson(Map<String, dynamic> json) {
+    final orderTypes = (json['orderTypes'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const ['dineIn', 'takeaway', 'delivery'];
     return CouponModel(
       id: (json['id'] ?? json['_id'] ?? '').toString(),
       campaignId: json['campaignId']?.toString(),
@@ -116,8 +299,7 @@ class CouponModel {
       startDate: json['startDate'] != null ? DateTime.tryParse(json['startDate'].toString()) : null,
       endDate: json['endDate'] != null ? DateTime.tryParse(json['endDate'].toString()) : null,
       isActive: json['isActive'] ?? true,
-      orderTypes: (json['orderTypes'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
-          const ['dineIn', 'takeaway', 'delivery'],
+      orderTypes: orderTypes,
       applicableCategories: (json['applicableCategories'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
       applicableProducts: (json['applicableProducts'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
       excludedProducts: (json['excludedProducts'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
@@ -131,10 +313,37 @@ class CouponModel {
               .toList() ??
           const [0, 1, 2, 3, 4, 5, 6],
       timeSlots: (json['timeSlots'] as List<dynamic>?)
-              ?.map((e) => CouponTimeSlot.fromJson(e as Map<String, dynamic>))
+              ?.whereType<Map>()
+              .map((e) => CouponTimeSlot.fromJson(Map<String, dynamic>.from(e)))
               .toList() ??
           const [],
       termsAndConditions: (json['termsAndConditions'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
+      showInProfile: json['showInProfile'] is bool ? json['showInProfile'] as bool : true,
+      displayPosition: (json['displayPosition'] ?? 'offers_section').toString(),
+      allowOnlineOrders: json['allowOnlineOrders'] is bool
+          ? json['allowOnlineOrders'] as bool
+          : (orderTypes.contains('delivery') || orderTypes.contains('takeaway')),
+      allowTableQrOrders: json['allowTableQrOrders'] is bool
+          ? json['allowTableQrOrders'] as bool
+          : orderTypes.contains('dineIn'),
+      allowPosOrders: json['allowPosOrders'] is bool ? json['allowPosOrders'] as bool : true,
+      freeGiftProductId: (json['freeGiftProductId'] ?? '').toString(),
+      freeGiftProductName: (json['freeGiftProductName'] ?? '').toString(),
+      freeGiftProductPrice: (json['freeGiftProductPrice'] as num?)?.toDouble() ?? 0.0,
+      giftQuantity: (json['giftQuantity'] as num?)?.toInt() ?? 1,
+      buyProductId: (json['buyProductId'] ?? '').toString(),
+      buyProductName: (json['buyProductName'] ?? '').toString(),
+      buyQuantity: (json['buyQuantity'] as num?)?.toInt() ?? 1,
+      bogoDiscountPercent: (json['bogoDiscountPercent'] as num?)?.toDouble() ?? 100.0,
+      promoMode: (json['promoMode'] ?? 'percentage').toString(),
+      customRuleMode: (json['customRuleMode'] ?? 'percentage').toString(),
+      tieredRules: (json['tieredRules'] as List<dynamic>?)
+              ?.whereType<Map>()
+              .map((e) => CouponTierRule.fromJson(Map<String, dynamic>.from(e)))
+              .toList() ??
+          const [],
+      priority: (json['priority'] as num?)?.toInt() ?? 0,
+      stackable: json['stackable'] == true,
       createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
       updatedAt: json['updatedAt'] != null ? DateTime.tryParse(json['updatedAt'].toString()) : null,
     );
@@ -165,20 +374,43 @@ class CouponModel {
       'validDays': validDays,
       'timeSlots': timeSlots.map((e) => e.toJson()).toList(),
       'termsAndConditions': termsAndConditions,
+      'showInProfile': showInProfile,
+      'displayPosition': displayPosition,
+      'allowOnlineOrders': allowOnlineOrders,
+      'allowTableQrOrders': allowTableQrOrders,
+      'allowPosOrders': allowPosOrders,
+      if (freeGiftProductId.isNotEmpty) 'freeGiftProductId': freeGiftProductId,
+      if (freeGiftProductName.isNotEmpty) 'freeGiftProductName': freeGiftProductName,
+      if (freeGiftProductPrice > 0) 'freeGiftProductPrice': freeGiftProductPrice,
+      'giftQuantity': giftQuantity,
+      if (buyProductId.isNotEmpty) 'buyProductId': buyProductId,
+      if (buyProductName.isNotEmpty) 'buyProductName': buyProductName,
+      'buyQuantity': buyQuantity,
+      'bogoDiscountPercent': bogoDiscountPercent,
+      'promoMode': promoMode,
+      'customRuleMode': customRuleMode,
+      if (tieredRules.isNotEmpty)
+        'tieredRules': tieredRules.map((e) => e.toJson()).toList(),
+      'priority': priority,
+      'stackable': stackable,
     };
   }
 
   CouponModel copyWith({
     String? id,
+    String? campaignId,
     String? code,
     String? title,
     String? description,
     String? discountType,
+    String? rewardScope,
     double? discountValue,
     double? maxDiscountAmount,
+    bool clearMaxDiscount = false,
     double? minCartAmount,
     DateTime? startDate,
     DateTime? endDate,
+    bool clearEndDate = false,
     bool? isActive,
     List<String>? orderTypes,
     List<String>? applicableCategories,
@@ -192,18 +424,38 @@ class CouponModel {
     List<int>? validDays,
     List<CouponTimeSlot>? timeSlots,
     List<String>? termsAndConditions,
+    bool? showInProfile,
+    String? displayPosition,
+    bool? allowOnlineOrders,
+    bool? allowTableQrOrders,
+    bool? allowPosOrders,
+    String? freeGiftProductId,
+    String? freeGiftProductName,
+    double? freeGiftProductPrice,
+    int? giftQuantity,
+    String? buyProductId,
+    String? buyProductName,
+    int? buyQuantity,
+    double? bogoDiscountPercent,
+    String? promoMode,
+    String? customRuleMode,
+    List<CouponTierRule>? tieredRules,
+    int? priority,
+    bool? stackable,
   }) {
     return CouponModel(
       id: id ?? this.id,
+      campaignId: campaignId ?? this.campaignId,
       code: code ?? this.code,
       title: title ?? this.title,
       description: description ?? this.description,
       discountType: discountType ?? this.discountType,
+      rewardScope: rewardScope ?? this.rewardScope,
       discountValue: discountValue ?? this.discountValue,
-      maxDiscountAmount: maxDiscountAmount ?? this.maxDiscountAmount,
+      maxDiscountAmount: clearMaxDiscount ? null : (maxDiscountAmount ?? this.maxDiscountAmount),
       minCartAmount: minCartAmount ?? this.minCartAmount,
       startDate: startDate ?? this.startDate,
-      endDate: endDate ?? this.endDate,
+      endDate: clearEndDate ? null : (endDate ?? this.endDate),
       isActive: isActive ?? this.isActive,
       orderTypes: orderTypes ?? this.orderTypes,
       applicableCategories: applicableCategories ?? this.applicableCategories,
@@ -217,6 +469,24 @@ class CouponModel {
       validDays: validDays ?? this.validDays,
       timeSlots: timeSlots ?? this.timeSlots,
       termsAndConditions: termsAndConditions ?? this.termsAndConditions,
+      showInProfile: showInProfile ?? this.showInProfile,
+      displayPosition: displayPosition ?? this.displayPosition,
+      allowOnlineOrders: allowOnlineOrders ?? this.allowOnlineOrders,
+      allowTableQrOrders: allowTableQrOrders ?? this.allowTableQrOrders,
+      allowPosOrders: allowPosOrders ?? this.allowPosOrders,
+      freeGiftProductId: freeGiftProductId ?? this.freeGiftProductId,
+      freeGiftProductName: freeGiftProductName ?? this.freeGiftProductName,
+      freeGiftProductPrice: freeGiftProductPrice ?? this.freeGiftProductPrice,
+      giftQuantity: giftQuantity ?? this.giftQuantity,
+      buyProductId: buyProductId ?? this.buyProductId,
+      buyProductName: buyProductName ?? this.buyProductName,
+      buyQuantity: buyQuantity ?? this.buyQuantity,
+      bogoDiscountPercent: bogoDiscountPercent ?? this.bogoDiscountPercent,
+      promoMode: promoMode ?? this.promoMode,
+      customRuleMode: customRuleMode ?? this.customRuleMode,
+      tieredRules: tieredRules ?? this.tieredRules,
+      priority: priority ?? this.priority,
+      stackable: stackable ?? this.stackable,
       createdAt: createdAt,
       updatedAt: updatedAt,
     );
@@ -231,6 +501,8 @@ class CouponValidationResult {
   final String discountType;
   final double discountValue;
   final String message;
+  final String? freeGiftName;
+  final int freeGiftQty;
   final CouponModel? coupon;
 
   const CouponValidationResult({
@@ -241,6 +513,8 @@ class CouponValidationResult {
     this.discountType = 'percentage',
     this.discountValue = 0.0,
     this.message = '',
+    this.freeGiftName,
+    this.freeGiftQty = 0,
     this.coupon,
   });
 
@@ -255,6 +529,8 @@ class CouponValidationResult {
       discountType: (data['discountType'] ?? details?['discountType'] ?? 'percentage').toString(),
       discountValue: ((data['discountValue'] ?? details?['discountValue']) as num?)?.toDouble() ?? 0.0,
       message: (data['message'] ?? json['message'] ?? '').toString(),
+      freeGiftName: data['freeGiftName']?.toString() ?? details?['freeGiftProductName']?.toString(),
+      freeGiftQty: (data['freeGiftQty'] as num?)?.toInt() ?? 0,
       coupon: details == null ? null : CouponModel.fromJson(details),
     );
   }

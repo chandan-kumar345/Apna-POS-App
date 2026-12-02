@@ -6,6 +6,7 @@ import '../../core/database/database_service.dart';
 import '../../core/services/email_service.dart';
 import '../../core/services/network_service.dart';
 import '../../core/utils/form_validators.dart';
+import '../../core/widgets/field_tap_focus_wrapper.dart';
 import '../../core/widgets/otp_pin_input.dart';
 import '../onboarding/restaurant_onboarding_screen.dart';
 import 'create_profile_screen.dart';
@@ -966,92 +967,94 @@ class _RegisterFormWidgetState extends State<RegisterFormWidget> {
           ),
         ),
         const SizedBox(height: 4),
-        Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEEF4FB),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: const Color(0xFFDEE7F5),
-              width: 1.5,
+        FieldTapFocusWrapper(
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF4FB),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: const Color(0xFFDEE7F5),
+                width: 1.5,
+              ),
+              boxShadow: [
+                const BoxShadow(
+                  color: Color(0x0C002870),
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+                BoxShadow(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  blurRadius: 4,
+                  offset: const Offset(0, -2),
+                ),
+              ],
             ),
-            boxShadow: [
-              const BoxShadow(
-                color: Color(0x0C002870),
-                blurRadius: 6,
-                offset: Offset(0, 2),
-              ),
-              BoxShadow(
-                color: Colors.white.withValues(alpha: 0.9),
-                blurRadius: 4,
-                offset: const Offset(0, -2),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              if (prefixWidget != null)
-                prefixWidget
-              else
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(
-                      color: const Color(0xFFE5EEF9),
-                      width: 1.2,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x100038A8),
-                        blurRadius: 5,
-                        offset: Offset(0, 2),
+            child: Row(
+              children: [
+                if (prefixWidget != null)
+                  prefixWidget
+                else
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: const Color(0xFFE5EEF9),
+                        width: 1.2,
                       ),
-                    ],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x100038A8),
+                          blurRadius: 5,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Icon(
+                        icon,
+                        color: const Color(0xFF0066FF),
+                        size: 18,
+                      ),
+                    ),
                   ),
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      color: const Color(0xFF0066FF),
-                      size: 18,
+                Container(
+                  height: 18,
+                  width: 1.2,
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  color: const Color(0xFFD4E0F0),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    scrollPadding: const EdgeInsets.only(bottom: 90),
+                    obscureText: obscureText,
+                    keyboardType: keyboardType,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0F172A),
+                    ),
+                    decoration: InputDecoration(
+                      hintText: hint,
+                      hintStyle: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w400,
+                        color: Color(0xFF90A1B8),
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     ),
                   ),
                 ),
-              Container(
-                height: 18,
-                width: 1.2,
-                margin: const EdgeInsets.symmetric(horizontal: 8),
-                color: const Color(0xFFD4E0F0),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  scrollPadding: const EdgeInsets.only(bottom: 90),
-                  obscureText: obscureText,
-                  keyboardType: keyboardType,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
-                  ),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w400,
-                      color: Color(0xFF90A1B8),
-                    ),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-              ),
-              ?suffixWidget,
-            ],
+                ?suffixWidget,
+              ],
+            ),
           ),
         ),
       ],
@@ -1154,8 +1157,8 @@ class SignupScreen extends StatefulWidget {
 class _SignupScreenState extends State<SignupScreen> {
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final topPadding = MediaQuery.of(context).padding.top;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final topPadding = MediaQuery.paddingOf(context).top;
     final fullHeaderHeight = (screenHeight * 0.28 - topPadding).clamp(130.0, 220.0);
 
     return Scaffold(
@@ -1249,11 +1252,11 @@ class _SignupScreenState extends State<SignupScreen> {
                           parent: AlwaysScrollableScrollPhysics(),
                         ),
                         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: EdgeInsets.fromLTRB(
+                        padding: const EdgeInsets.fromLTRB(
                           18,
                           16,
                           18,
-                          20 + MediaQuery.of(context).viewInsets.bottom,
+                          20,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1335,6 +1338,11 @@ class _SignupScreenState extends State<SignupScreen> {
                             initialPassword: widget.initialPassword,
                             initialPhone: widget.initialPhone,
                             onSwitchToLogin: () => Navigator.pop(context),
+                          ),
+                          Builder(
+                            builder: (insetCtx) => SizedBox(
+                              height: MediaQuery.viewInsetsOf(insetCtx).bottom,
+                            ),
                           ),
                         ],
                       ),

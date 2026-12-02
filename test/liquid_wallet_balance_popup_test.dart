@@ -101,8 +101,9 @@ void main() {
       expect(find.byTooltip('Khazana Wallet'), findsOneWidget);
       expect(find.byTooltip('Notifications'), findsOneWidget);
 
-      // Initially, popup is not open
+      // Initially, neither popup nor inline balance is visible in top header
       expect(find.text('Available Balance'), findsNothing);
+      expect(find.textContaining('78.01'), findsNothing);
 
       // Tap on top wallet button
       final walletButton = find.byTooltip('Khazana Wallet');

@@ -73,8 +73,11 @@ class ChannelPaymentConfig {
   final double codLimit;
   final bool applyCodCharges;
   final double codChargeAmount;
+  final String codPaymentMode; // 'full' | 'partial'
+  final String minOnlinePaymentType; // 'percent' | 'fixed'
+  final double minOnlinePaymentValue;
   final String defaultMethod; // 'pay_at_store' | 'online_payment' | 'cod'
-  final String showOptionsMode; // 'all_enabled' | 'selected_only'
+  final String showOptionsMode; // 'all_enabled' | 'dropdown' | 'selected_only'
 
   const ChannelPaymentConfig({
     this.payAtStoreEnabled = true,
@@ -86,6 +89,9 @@ class ChannelPaymentConfig {
     this.codLimit = 2000,
     this.applyCodCharges = false,
     this.codChargeAmount = 0,
+    this.codPaymentMode = 'full',
+    this.minOnlinePaymentType = 'percent',
+    this.minOnlinePaymentValue = 20,
     this.defaultMethod = 'online_payment',
     this.showOptionsMode = 'all_enabled',
   });
@@ -110,6 +116,9 @@ class ChannelPaymentConfig {
       codLimit: isTableQr ? 0 : 2000,
       applyCodCharges: false,
       codChargeAmount: 0,
+      codPaymentMode: 'full',
+      minOnlinePaymentType: 'percent',
+      minOnlinePaymentValue: 20,
       defaultMethod: isTableQr ? 'pay_at_store' : 'online_payment',
       showOptionsMode: 'all_enabled',
     );
@@ -140,6 +149,9 @@ class ChannelPaymentConfig {
     double? codLimit,
     bool? applyCodCharges,
     double? codChargeAmount,
+    String? codPaymentMode,
+    String? minOnlinePaymentType,
+    double? minOnlinePaymentValue,
     String? defaultMethod,
     String? showOptionsMode,
   }) {
@@ -153,6 +165,10 @@ class ChannelPaymentConfig {
       codLimit: codLimit ?? this.codLimit,
       applyCodCharges: applyCodCharges ?? this.applyCodCharges,
       codChargeAmount: codChargeAmount ?? this.codChargeAmount,
+      codPaymentMode: codPaymentMode ?? this.codPaymentMode,
+      minOnlinePaymentType: minOnlinePaymentType ?? this.minOnlinePaymentType,
+      minOnlinePaymentValue:
+          minOnlinePaymentValue ?? this.minOnlinePaymentValue,
       defaultMethod: defaultMethod ?? this.defaultMethod,
       showOptionsMode: showOptionsMode ?? this.showOptionsMode,
     );
@@ -171,6 +187,9 @@ class ChannelPaymentConfig {
           'limit': codLimit,
           'applyCharges': applyCodCharges,
           'chargeAmount': codChargeAmount,
+          'paymentMode': codPaymentMode,
+          'minOnlinePaymentType': minOnlinePaymentType,
+          'minOnlinePaymentValue': minOnlinePaymentValue,
         },
         'defaultMethod': resolvedDefaultMethod,
         'showOptionsMode': showOptionsMode,
@@ -225,7 +244,19 @@ class ChannelPaymentConfig {
 
     final rawMode = json['showOptionsMode']?.toString() ?? defaults.showOptionsMode;
     final showOptionsMode =
-        rawMode == 'selected_only' ? 'selected_only' : 'all_enabled';
+        (rawMode == 'selected_only' || rawMode == 'dropdown')
+            ? rawMode
+            : 'all_enabled';
+
+    final rawCodMode = codMap['paymentMode']?.toString() ?? defaults.codPaymentMode;
+    final codPaymentMode = rawCodMode == 'partial' ? 'partial' : 'full';
+    final rawMinType = codMap['minOnlinePaymentType']?.toString() ??
+        defaults.minOnlinePaymentType;
+    final minOnlinePaymentType = rawMinType == 'fixed' ? 'fixed' : 'percent';
+    final minOnlinePaymentValue = ((codMap['minOnlinePaymentValue'] as num?)
+                ?.toDouble() ??
+            defaults.minOnlinePaymentValue)
+        .clamp(0.0, 100000.0);
 
     final candidateDefault =
         json['defaultMethod']?.toString() ?? defaults.defaultMethod;
@@ -249,6 +280,9 @@ class ChannelPaymentConfig {
           ((codMap['chargeAmount'] as num?)?.toDouble() ??
                   defaults.codChargeAmount)
               .clamp(0.0, 5000.0),
+      codPaymentMode: codPaymentMode,
+      minOnlinePaymentType: minOnlinePaymentType,
+      minOnlinePaymentValue: minOnlinePaymentValue,
       defaultMethod: candidateDefault,
       showOptionsMode: showOptionsMode,
     );

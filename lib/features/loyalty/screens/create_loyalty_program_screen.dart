@@ -109,7 +109,7 @@ class _CreateLoyaltyProgramScreenState
     _messageController = TextEditingController(
       text: edit?.messageTemplate.isNotEmpty == true
           ? edit!.messageTemplate
-          : 'Hi {{name}}! 🎉 Earn {{cashback}} cashback on your next order at {{store}}. Valid till {{expiry}}. T&C apply.',
+          : 'Hi {{name}}, Cashback has been credited for your recent purchase at *{{store}}*.\n\nCashback Earned: *{{cashback}}*\nUpdated Balance: *{{balance}}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!',
     );
     _activateImmediately = edit?.isActive ?? true;
     _initMetaChannels(edit);
@@ -1267,7 +1267,8 @@ class _CreateLoyaltyProgramScreenState
                     Text(
                       _messageController.text
                           .replaceAll('{{name}}', 'Rahul')
-                          .replaceAll('{{cashback}}', _cashbackType == 'percentage' ? '${_currentRateValue.toStringAsFixed(0)}%' : '₹${_currentRateValue.toStringAsFixed(0)}')
+                          .replaceAll('{{cashback}}', _cashbackType == 'percentage' ? '₹50' : '₹${_currentRateValue.toStringAsFixed(0)}')
+                          .replaceAll('{{balance}}', '₹125')
                           .replaceAll('{{store}}', _db.restaurant?.name.trim().isNotEmpty == true ? _db.restaurant!.name.trim() : 'Our Store')
                           .replaceAll('{{expiry}}', _validityController.text.contains('–') ? _validityController.text.split('–').last.trim() : '30 days'),
                       style: campaignText(13, color: ink, weight: FontWeight.w500),

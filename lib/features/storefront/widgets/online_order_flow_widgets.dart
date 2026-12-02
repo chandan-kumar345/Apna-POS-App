@@ -999,7 +999,7 @@ class _OnlineLoginModalSheetState extends State<OnlineLoginModalSheet> {
         20,
         10,
         20,
-        MediaQuery.of(context).viewInsets.bottom + 20,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
       ),
       child: SafeArea(
         top: false,
@@ -2516,7 +2516,7 @@ class _DeliveryAddressBottomSheetState
           20,
           10,
           20,
-          MediaQuery.of(context).viewInsets.bottom + 18,
+          MediaQuery.viewInsetsOf(context).bottom + 18,
         ),
         child: SafeArea(
           top: false,

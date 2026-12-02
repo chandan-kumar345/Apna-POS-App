@@ -8,6 +8,7 @@ import '../../core/theme/glass_theme.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/user_model.dart';
 import '../../core/utils/form_validators.dart';
+import '../../core/widgets/field_tap_focus_wrapper.dart';
 import '../../core/widgets/otp_pin_input.dart';
 
 import '../../features/auth/data/repositories/auth_repository_factory.dart';
@@ -1587,7 +1588,7 @@ class _LoginScreenState extends State<LoginScreen> {
             builder: (context, setModalState) {
               return AnimatedPadding(
                 padding: EdgeInsets.only(
-                  bottom: MediaQuery.of(context).viewInsets.bottom,
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
                 ),
                 duration: const Duration(milliseconds: 160),
                 curve: Curves.easeOutCubic,
@@ -1596,7 +1597,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   borderRadius:
                       const BorderRadius.vertical(top: Radius.circular(28)),
                   child: Container(
-                    height: MediaQuery.of(context).size.height * 0.70,
+                    height: MediaQuery.sizeOf(context).height * 0.70,
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
                     child: buildPickerContent(setModalState),
                   ),
@@ -2007,78 +2008,80 @@ class _LoginScreenState extends State<LoginScreen> {
                                                   crossAxisAlignment: CrossAxisAlignment.start,
                                                   children: [
                                                     // Mobile Input Field
-                                                    Container(
-                                                      height: 48,
-                                                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                                                      decoration: BoxDecoration(
-                                                        color: Colors.white,
-                                                        borderRadius: BorderRadius.circular(10),
-                                                        border: Border.all(
-                                                          color: const Color(0xFFE2E8F0),
-                                                          width: 1.2,
-                                                        ),
-                                                      ),
-                                                      child: Row(
-                                                        children: [
-                                                          InkWell(
-                                                            onTap: _showCountryCodePicker,
-                                                            borderRadius: BorderRadius.circular(6),
-                                                            child: Padding(
-                                                              padding: const EdgeInsets.symmetric(
-                                                                  vertical: 4, horizontal: 2),
-                                                              child: Row(
-                                                                mainAxisSize: MainAxisSize.min,
-                                                                children: [
-                                                                  Text(_selectedCountry.flag,
-                                                                      style: const TextStyle(fontSize: 18)),
-                                                                  const SizedBox(width: 6),
-                                                                  Text(
-                                                                    _selectedCountry.dialCode,
-                                                                    style: const TextStyle(
-                                                                      fontSize: 13.5,
-                                                                      fontWeight: FontWeight.w700,
-                                                                      color: Color(0xFF0F172A),
-                                                                    ),
-                                                                  ),
-                                                                  const SizedBox(width: 2),
-                                                                  const Icon(
-                                                                    Icons.keyboard_arrow_down_rounded,
-                                                                    color: Color(0xFF94A3B8),
-                                                                    size: 16,
-                                                                  ),
-                                                                ],
-                                                              ),
-                                                            ),
-                                                          ),
-                                                          Container(
-                                                            height: 20,
-                                                            width: 1,
-                                                            margin: const EdgeInsets.symmetric(horizontal: 10),
+                                                    FieldTapFocusWrapper(
+                                                      child: Container(
+                                                        height: 48,
+                                                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.white,
+                                                          borderRadius: BorderRadius.circular(10),
+                                                          border: Border.all(
                                                             color: const Color(0xFFE2E8F0),
+                                                            width: 1.2,
                                                           ),
-                                                          Expanded(
-                                                            child: TextField(
-                                                              controller: _phoneController,
-                                                              keyboardType: TextInputType.phone,
-                                                              style: const TextStyle(
-                                                                fontSize: 14,
-                                                                fontWeight: FontWeight.w600,
-                                                                color: Color(0xFF0F172A),
-                                                              ),
-                                                              decoration: const InputDecoration(
-                                                                hintText: 'Email address or mobile number',
-                                                                hintStyle: TextStyle(
-                                                                  fontSize: 13,
-                                                                  fontWeight: FontWeight.w400,
-                                                                  color: Color(0xFF94A3B8),
+                                                        ),
+                                                        child: Row(
+                                                          children: [
+                                                            InkWell(
+                                                              onTap: _showCountryCodePicker,
+                                                              borderRadius: BorderRadius.circular(6),
+                                                              child: Padding(
+                                                                padding: const EdgeInsets.symmetric(
+                                                                    vertical: 4, horizontal: 2),
+                                                                child: Row(
+                                                                  mainAxisSize: MainAxisSize.min,
+                                                                  children: [
+                                                                    Text(_selectedCountry.flag,
+                                                                        style: const TextStyle(fontSize: 18)),
+                                                                    const SizedBox(width: 6),
+                                                                    Text(
+                                                                      _selectedCountry.dialCode,
+                                                                      style: const TextStyle(
+                                                                        fontSize: 13.5,
+                                                                        fontWeight: FontWeight.w700,
+                                                                        color: Color(0xFF0F172A),
+                                                                      ),
+                                                                    ),
+                                                                    const SizedBox(width: 2),
+                                                                    const Icon(
+                                                                      Icons.keyboard_arrow_down_rounded,
+                                                                      color: Color(0xFF94A3B8),
+                                                                      size: 16,
+                                                                    ),
+                                                                  ],
                                                                 ),
-                                                                border: InputBorder.none,
-                                                                isDense: true,
-                                                                contentPadding: EdgeInsets.zero,
                                                               ),
                                                             ),
-                                                          ),
-                                                        ],
+                                                            Container(
+                                                              height: 20,
+                                                              width: 1,
+                                                              margin: const EdgeInsets.symmetric(horizontal: 10),
+                                                              color: const Color(0xFFE2E8F0),
+                                                            ),
+                                                            Expanded(
+                                                              child: TextField(
+                                                                controller: _phoneController,
+                                                                keyboardType: TextInputType.phone,
+                                                                style: const TextStyle(
+                                                                  fontSize: 14,
+                                                                  fontWeight: FontWeight.w600,
+                                                                  color: Color(0xFF0F172A),
+                                                                ),
+                                                                decoration: const InputDecoration(
+                                                                  hintText: 'Email address or mobile number',
+                                                                  hintStyle: TextStyle(
+                                                                    fontSize: 13,
+                                                                    fontWeight: FontWeight.w400,
+                                                                    color: Color(0xFF94A3B8),
+                                                                  ),
+                                                                  border: InputBorder.none,
+                                                                  isDense: true,
+                                                                  contentPadding: EdgeInsets.symmetric(vertical: 8),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
                                                       ),
                                                     ),
                                                   ],
@@ -2285,8 +2288,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // Mobile / Android Login UI
   Widget _buildMobileLogin(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-    final topPadding = MediaQuery.of(context).padding.top;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final topPadding = MediaQuery.paddingOf(context).top;
     final fullHeaderHeight = (screenHeight * 0.28 - topPadding).clamp(130.0, 220.0);
 
     return Scaffold(
@@ -2396,11 +2399,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           parent: AlwaysScrollableScrollPhysics(),
                         ),
                         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: EdgeInsets.fromLTRB(
+                        padding: const EdgeInsets.fromLTRB(
                           18,
                           16,
                           18,
-                          20 + MediaQuery.of(context).viewInsets.bottom,
+                          20,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2621,112 +2624,114 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                   const SizedBox(height: 4),
                                   // Phone Number Neumorphic Input Pill
-                                  Container(
-                                    height: 48,
-                                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFEEF4FB),
-                                      borderRadius: BorderRadius.circular(24),
-                                      border: Border.all(
-                                        color: const Color(0xFFDEE7F5),
-                                        width: 1.5,
+                                  FieldTapFocusWrapper(
+                                    child: Container(
+                                      height: 48,
+                                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEEF4FB),
+                                        borderRadius: BorderRadius.circular(24),
+                                        border: Border.all(
+                                          color: const Color(0xFFDEE7F5),
+                                          width: 1.5,
+                                        ),
+                                        boxShadow: [
+                                          const BoxShadow(
+                                            color: Color(0x0C002870),
+                                            blurRadius: 6,
+                                            offset: Offset(0, 2),
+                                          ),
+                                          BoxShadow(
+                                            color: Colors.white.withValues(alpha: 0.9),
+                                            blurRadius: 4,
+                                            offset: const Offset(0, -2),
+                                          ),
+                                        ],
                                       ),
-                                      boxShadow: [
-                                        const BoxShadow(
-                                          color: Color(0x0C002870),
-                                          blurRadius: 6,
-                                          offset: Offset(0, 2),
-                                        ),
-                                        BoxShadow(
-                                          color: Colors.white.withValues(alpha: 0.9),
-                                          blurRadius: 4,
-                                          offset: const Offset(0, -2),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        // Clickable Country Selector Box
-                                        InkWell(
-                                          onTap: _showCountryCodePicker,
-                                          borderRadius: BorderRadius.circular(11),
-                                          child: Container(
-                                            height: 34,
-                                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white,
-                                              borderRadius: BorderRadius.circular(11),
-                                              border: Border.all(
-                                                color: const Color(0xFFE5EEF9),
-                                                width: 1.2,
-                                              ),
-                                              boxShadow: const [
-                                                BoxShadow(
-                                                  color: Color(0x100038A8),
-                                                  blurRadius: 5,
-                                                  offset: Offset(0, 2),
+                                      child: Row(
+                                        children: [
+                                          // Clickable Country Selector Box
+                                          InkWell(
+                                            onTap: _showCountryCodePicker,
+                                            borderRadius: BorderRadius.circular(11),
+                                            child: Container(
+                                              height: 34,
+                                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius: BorderRadius.circular(11),
+                                                border: Border.all(
+                                                  color: const Color(0xFFE5EEF9),
+                                                  width: 1.2,
                                                 ),
-                                              ],
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Text(
-                                                  _selectedCountry.flag,
-                                                  style: const TextStyle(fontSize: 16),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  _selectedCountry.dialCode,
-                                                  style: const TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: Color(0xFF0F172A),
+                                                boxShadow: const [
+                                                  BoxShadow(
+                                                    color: Color(0x100038A8),
+                                                    blurRadius: 5,
+                                                    offset: Offset(0, 2),
                                                   ),
-                                                ),
-                                                const Icon(
-                                                  Icons.keyboard_arrow_down_rounded,
-                                                  color: Color(0xFF94A3B8),
-                                                  size: 15,
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-
-                                        // Vertical Separator Line
-                                        Container(
-                                          height: 18,
-                                          width: 1.2,
-                                          margin: const EdgeInsets.symmetric(horizontal: 8),
-                                          color: const Color(0xFFD4E0F0),
-                                        ),
-
-                                        // Phone Input Field
-                                        Expanded(
-                                          child: TextField(
-                                            controller: _phoneController,
-                                            scrollPadding: const EdgeInsets.only(bottom: 90),
-                                            keyboardType: TextInputType.phone,
-                                            style: const TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFF0F172A),
-                                            ),
-                                            decoration: const InputDecoration(
-                                              hintText: 'Enter mobile number',
-                                              hintStyle: TextStyle(
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w400,
-                                                color: Color(0xFF90A1B8),
+                                                ],
                                               ),
-                                              border: InputBorder.none,
-                                              isDense: true,
-                                              contentPadding: EdgeInsets.zero,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    _selectedCountry.flag,
+                                                    style: const TextStyle(fontSize: 16),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    _selectedCountry.dialCode,
+                                                    style: const TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: Color(0xFF0F172A),
+                                                    ),
+                                                  ),
+                                                  const Icon(
+                                                    Icons.keyboard_arrow_down_rounded,
+                                                    color: Color(0xFF94A3B8),
+                                                    size: 15,
+                                                  ),
+                                                ],
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+
+                                          // Vertical Separator Line
+                                          Container(
+                                            height: 18,
+                                            width: 1.2,
+                                            margin: const EdgeInsets.symmetric(horizontal: 8),
+                                            color: const Color(0xFFD4E0F0),
+                                          ),
+
+                                          // Phone Input Field
+                                          Expanded(
+                                            child: TextField(
+                                              controller: _phoneController,
+                                              scrollPadding: const EdgeInsets.only(bottom: 90),
+                                              keyboardType: TextInputType.phone,
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: Color(0xFF0F172A),
+                                              ),
+                                              decoration: const InputDecoration(
+                                                hintText: 'Enter mobile number',
+                                                hintStyle: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w400,
+                                                  color: Color(0xFF90A1B8),
+                                                ),
+                                                border: InputBorder.none,
+                                                isDense: true,
+                                                contentPadding: EdgeInsets.symmetric(vertical: 8),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -3087,6 +3092,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                             ),
+                            Builder(
+                              builder: (insetCtx) => SizedBox(
+                                height: MediaQuery.viewInsetsOf(insetCtx).bottom,
+                              ),
+                            ),
                           ],
                         ],
                       ),
@@ -3125,43 +3135,45 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
         const SizedBox(height: 6),
-        Container(
-          height: 46,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: const Color(0xFF0066FF), size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  obscureText: obscureText,
-                  keyboardType: keyboardType,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
-                  ),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w400,
-                      color: Color(0xFF94A3B8),
+        FieldTapFocusWrapper(
+          child: Container(
+            height: 46,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0), width: 1.2),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, color: const Color(0xFF0066FF), size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    obscureText: obscureText,
+                    keyboardType: keyboardType,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0F172A),
                     ),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
+                    decoration: InputDecoration(
+                      hintText: hint,
+                      hintStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: Color(0xFF94A3B8),
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
                   ),
                 ),
-              ),
-              ?suffixWidget,
-            ],
+                ?suffixWidget,
+              ],
+            ),
           ),
         ),
       ],
@@ -3192,92 +3204,94 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
         const SizedBox(height: 4),
-        Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEEF4FB),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: const Color(0xFFDEE7F5),
-              width: 1.5,
+        FieldTapFocusWrapper(
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF4FB),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: const Color(0xFFDEE7F5),
+                width: 1.5,
+              ),
+              boxShadow: [
+                const BoxShadow(
+                  color: Color(0x0C002870),
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+                BoxShadow(
+                  color: Colors.white.withValues(alpha: 0.9),
+                  blurRadius: 4,
+                  offset: const Offset(0, -2),
+                ),
+              ],
             ),
-            boxShadow: [
-              const BoxShadow(
-                color: Color(0x0C002870),
-                blurRadius: 6,
-                offset: Offset(0, 2),
-              ),
-              BoxShadow(
-                color: Colors.white.withValues(alpha: 0.9),
-                blurRadius: 4,
-                offset: const Offset(0, -2),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              if (prefixWidget != null)
-                prefixWidget
-              else
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(
-                      color: const Color(0xFFE5EEF9),
-                      width: 1.2,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x100038A8),
-                        blurRadius: 5,
-                        offset: Offset(0, 2),
+            child: Row(
+              children: [
+                if (prefixWidget != null)
+                  prefixWidget
+                else
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: const Color(0xFFE5EEF9),
+                        width: 1.2,
                       ),
-                    ],
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x100038A8),
+                          blurRadius: 5,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: Icon(
+                        icon,
+                        color: const Color(0xFF0066FF),
+                        size: 18,
+                      ),
+                    ),
                   ),
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      color: const Color(0xFF0066FF),
-                      size: 18,
+                Container(
+                  height: 18,
+                  width: 1.2,
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  color: const Color(0xFFD4E0F0),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    scrollPadding: const EdgeInsets.only(bottom: 90),
+                    obscureText: obscureText,
+                    keyboardType: keyboardType,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0F172A),
+                    ),
+                    decoration: InputDecoration(
+                      hintText: hint,
+                      hintStyle: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w400,
+                        color: Color(0xFF90A1B8),
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     ),
                   ),
                 ),
-              Container(
-                height: 18,
-                width: 1.2,
-                margin: const EdgeInsets.symmetric(horizontal: 8),
-                color: const Color(0xFFD4E0F0),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  scrollPadding: const EdgeInsets.only(bottom: 90),
-                  obscureText: obscureText,
-                  keyboardType: keyboardType,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0F172A),
-                  ),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w400,
-                      color: Color(0xFF90A1B8),
-                    ),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-              ),
-              ?suffixWidget,
-            ],
+                ?suffixWidget,
+              ],
+            ),
           ),
         ),
       ],

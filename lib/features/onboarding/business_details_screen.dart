@@ -153,7 +153,7 @@ class _BusinessDetailsScreenState extends State<BusinessDetailsScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Container(
-                  height: MediaQuery.of(context).size.height * 0.60,
+                  height: MediaQuery.sizeOf(context).height * 0.60,
                   width: double.infinity,
                   decoration: const BoxDecoration(
                     color: Color(0xFFF8FAFC),
@@ -395,7 +395,7 @@ class _BusinessDetailsScreenState extends State<BusinessDetailsScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 480),
                 child: Container(
-                  height: MediaQuery.of(context).size.height * 0.60,
+                  height: MediaQuery.sizeOf(context).height * 0.60,
                   width: double.infinity,
                   decoration: const BoxDecoration(
                     color: Color(0xFFF8FAFC),

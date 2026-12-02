@@ -439,7 +439,7 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 480,
-          maxHeight: MediaQuery.of(context).size.height * 0.88,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
         ),
         child: Container(
           width: double.infinity,

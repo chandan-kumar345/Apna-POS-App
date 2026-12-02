@@ -354,5 +354,95 @@ describe('Payment Settings API, Resolution Engine & Storefront Integration', () 
       expect(dbTableOrder.paymentMethod).toBe('UPI');
       expect(dbTableOrder.paymentChannel).toBe('table_qr');
     });
+
+    test('supports partial COD split calculation, validation, and Show as Dropdown mode', async () => {
+      const saveRes = await request(app)
+        .put('/api/v1/payment-settings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          activeScope: 'profile',
+          channels: {
+            profile: {
+              payAtStore: { enabled: true },
+              onlinePayment: {
+                enabled: true,
+                gatewayType: 'upi',
+                upiId: 'yourbusiness@upi',
+                acceptedMethods: { upi: true, cards: true, netBanking: true, wallets: true },
+              },
+              cod: {
+                enabled: true,
+                limit: 2000,
+                applyCharges: false,
+                chargeAmount: 0,
+                paymentMode: 'partial',
+                minOnlinePaymentType: 'percent',
+                minOnlinePaymentValue: 20,
+              },
+              defaultMethod: 'online_payment',
+              showOptionsMode: 'dropdown',
+            },
+          },
+        });
+      expect(saveRes.status).toBe(200);
+      const profileSaved = saveRes.body.data.paymentSettings.channels.profile;
+      expect(profileSaved.cod.paymentMode).toBe('partial');
+      expect(profileSaved.cod.minOnlinePaymentType).toBe('percent');
+      expect(profileSaved.cod.minOnlinePaymentValue).toBe(20);
+      expect(profileSaved.showOptionsMode).toBe('dropdown');
+
+      // Invalid percentage (> 100%) should be rejected
+      const badPctRes = await request(app)
+        .put('/api/v1/payment-settings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          scope: 'profile',
+          cod: {
+            enabled: true,
+            limit: 2000,
+            paymentMode: 'partial',
+            minOnlinePaymentType: 'percent',
+            minOnlinePaymentValue: 120,
+          },
+        });
+      expect(badPctRes.status).toBe(400);
+
+      // Quote for ₹1000 order calculates ₹200 advance online and ₹800 COD balance
+      const slug = business.profile.slug;
+      const quoteRes = await request(app)
+        .post(`/api/v1/storefront/${slug}/payment-quote`)
+        .send({
+          channel: 'profile',
+          orderType: 'delivery',
+          subtotal: 1000,
+          paymentMethod: 'Cash on Delivery',
+        });
+      expect(quoteRes.status).toBe(200);
+      expect(quoteRes.body.data.showOptionsMode).toBe('dropdown');
+      expect(quoteRes.body.data.codPaymentMode).toBe('partial');
+      expect(quoteRes.body.data.advanceOnlineAmount).toBe(200);
+      expect(quoteRes.body.data.remainingCodAmount).toBe(800);
+
+      // Order placement records codAdvanceAmount & codBalanceDue
+      const orderRes = await request(app)
+        .post(`/api/v1/storefront/${slug}/order`)
+        .send({
+          orderType: 'delivery',
+          paymentMethod: 'Cash on Delivery',
+          subtotal: 1000,
+          taxAmount: 0,
+          deliveryCharge: 0,
+          totalAmount: 1000,
+          deliveryAddress: 'MG Road',
+          customerName: 'Neha',
+          customerPhone: '9876543210',
+          items: [{ productId: product._id, name: product.name, price: 500, quantity: 2 }],
+        });
+      expect(orderRes.status).toBe(201);
+      const dbPartialOrder = await Order.findById(orderRes.body.data.orderId).lean();
+      expect(dbPartialOrder.codPaymentMode).toBe('partial');
+      expect(dbPartialOrder.codAdvanceAmount).toBe(200);
+      expect(dbPartialOrder.codBalanceDue).toBe(800);
+    });
   });
 });

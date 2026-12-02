@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +9,10 @@ import '../../core/navigation/merchant_section.dart';
 import '../../core/navigation/merchant_web_router.dart';
 import '../../core/database/database_service.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/widgets/connection_status_badge.dart';
 import '../../core/widgets/glass_company_name_badge.dart';
 import '../../core/widgets/liquid_wallet_balance_popup.dart';
+import '../../core/widgets/neumorphic_top_header.dart';
 import '../pos/pos_register_screen.dart';
 import '../tables/table_management_screen.dart';
 import '../orders/orders_screen.dart';
@@ -101,6 +104,15 @@ class _MainLayoutState extends State<MainLayout>
   OrderType? _selectedOrderTypeForPos;
   int _posTableSelectionToken = 0;
   final db = DatabaseService();
+  static const MethodChannel _navigationChannel = MethodChannel('com.apnapos.app/navigation');
+
+  Future<void> _moveAppTaskToBack() async {
+    try {
+      await _navigationChannel.invokeMethod('moveTaskToBack');
+    } catch (_) {
+      SystemNavigator.pop();
+    }
+  }
 
   bool _canAccessTab(int index) {
     final user = db.currentUser;
@@ -446,6 +458,7 @@ class _MainLayoutState extends State<MainLayout>
     }
 
     if (_selectedIndex != index) {
+      FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
         if (!fromHistory) _tabHistory.add(_selectedIndex);
         _selectedIndex = index;
@@ -778,32 +791,128 @@ class _MainLayoutState extends State<MainLayout>
         ? user!.name
         : (rest?.name.isNotEmpty == true ? rest!.name : 'chandan kumar');
 
+    final String restName = (rest?.name.isNotEmpty == true)
+        ? rest!.name
+        : ((user?.companyName?.isNotEmpty == true) ? user!.companyName! : 'Apna POS');
+
     return Container(
+      key: isSmallScreen ? const ValueKey('mobile_neumorphic_sidebar') : null,
       margin: isSmallScreen
-          ? const EdgeInsets.fromLTRB(8, 8, 0, 8)
+          ? const EdgeInsets.fromLTRB(10, 8, 0, 10)
           : const EdgeInsets.fromLTRB(8, 8, 0, 8),
       padding: EdgeInsets.only(
         top: isSmallScreen ? 10 : 10,
-        left: isSmallScreen ? 8 : (4.0 + 4.0 * expansionFactor),
-        right: isSmallScreen ? 8 : (4.0 + 4.0 * expansionFactor),
+        left: isSmallScreen ? 10 : (4.0 + 4.0 * expansionFactor),
+        right: isSmallScreen ? 10 : (4.0 + 4.0 * expansionFactor),
         bottom: isSmallScreen ? 10 : 10,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFAFDFE),
+            Color(0xFFEDF3FA),
+          ],
+        ),
         borderRadius: isSmallScreen
-            ? BorderRadius.circular(24)
-            : BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
+            ? BorderRadius.circular(28)
+            : BorderRadius.circular(22),
+        border: Border.all(color: Colors.white, width: 1.5),
         boxShadow: [
+          if (!isSmallScreen)
+            const BoxShadow(
+              color: Colors.white,
+              offset: Offset(-2, -2),
+              blurRadius: 6,
+            ),
           BoxShadow(
-            color: isSmallScreen ? Colors.black.withOpacity(0.18) : const Color(0x0A000000),
-            blurRadius: isSmallScreen ? 24 : 16,
-            offset: isSmallScreen ? const Offset(4, 4) : const Offset(0, 4),
+            color: isSmallScreen
+                ? const Color(0xFF071A38).withValues(alpha: 0.18)
+                : const Color(0xFFA6B9D0).withValues(alpha: 0.40),
+            blurRadius: isSmallScreen ? 28 : 14,
+            offset: isSmallScreen ? const Offset(6, 10) : const Offset(2, 4),
           ),
         ],
       ),
       child: Column(
         children: [
+          if (isSmallScreen) ...[
+            // Top drawer brand capsule matching Option 5B header with quick close button
+            Container(
+              padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    NeumorphicHeaderColors.capsuleTop,
+                    NeumorphicHeaderColors.capsuleBottom,
+                  ],
+                ),
+                border: Border.all(color: Colors.white, width: 1.3),
+                boxShadow: [
+                  const BoxShadow(
+                    color: Colors.white,
+                    offset: Offset(-2, -2),
+                    blurRadius: 5,
+                  ),
+                  BoxShadow(
+                    color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.42),
+                    offset: const Offset(2, 4),
+                    blurRadius: 8,
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    padding: const EdgeInsets.all(2.4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFFFFFFF), Color(0xFFE9F1FA)],
+                      ),
+                      border: Border.all(color: Colors.white, width: 1.2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.45),
+                          offset: const Offset(1.5, 2.5),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: ClipOval(child: _buildCompanyProfileLogo(33)),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: NeumorphicHeaderTitlePill(
+                        title: restName,
+                        leadingDot: const ConnectionStatusDot(size: 8.5, showTooltip: false),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  NeumorphicHeaderCircleButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Close menu',
+                    size: 34,
+                    iconSize: 17.5,
+                    onTap: _closeSidebar,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
           // Dynamic Navigation Items strictly filtered by staff permissions
           Expanded(
             child: SingleChildScrollView(
@@ -831,8 +940,7 @@ class _MainLayoutState extends State<MainLayout>
             ),
           ),
 
-          const Divider(color: Color(0xFFE2E8F0), height: 16, thickness: 1),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
 
           // User Profile & Logout Bottom Row with Smooth Fade & Slide Transition
           if (!isSmallScreen && isCollapsed && expansionFactor < 0.25)
@@ -898,8 +1006,32 @@ class _MainLayoutState extends State<MainLayout>
               ],
             )
           else
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    NeumorphicHeaderColors.pillTop,
+                    NeumorphicHeaderColors.pillBottom,
+                  ],
+                ),
+                border: Border.all(color: Colors.white, width: 1.3),
+                boxShadow: [
+                  const BoxShadow(
+                    color: Colors.white,
+                    offset: Offset(-2, -2),
+                    blurRadius: 4,
+                  ),
+                  BoxShadow(
+                    color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.42),
+                    offset: const Offset(2, 3),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
               child: Row(
                 children: [
                   Expanded(
@@ -914,22 +1046,22 @@ class _MainLayoutState extends State<MainLayout>
                         child: Row(
                           children: [
                             Container(
-                              width: isSmallScreen ? 42 : (38.0 + 6.0 * expansionFactor),
-                              height: isSmallScreen ? 42 : (38.0 + 6.0 * expansionFactor),
+                              width: isSmallScreen ? 40 : (36.0 + 6.0 * expansionFactor),
+                              height: isSmallScreen ? 40 : (36.0 + 6.0 * expansionFactor),
                               decoration: BoxDecoration(
                                 color: const Color(0xFFDBEAFE),
                                 shape: BoxShape.circle,
-                                border: Border.all(color: const Color(0xFFE2E8F0), width: 1.5),
+                                border: Border.all(color: Colors.white, width: 1.5),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.04),
+                                    color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.35),
                                     blurRadius: 4,
-                                    offset: const Offset(0, 1.5),
+                                    offset: const Offset(1, 2),
                                   ),
                                 ],
                               ),
                               child: ClipOval(
-                                child: _buildProfileAvatarImage(isSmallScreen ? 42 : 44),
+                                child: _buildProfileAvatarImage(isSmallScreen ? 40 : 42),
                               ),
                             ),
                             if (isSmallScreen || textOpacity > 0.0) ...[
@@ -946,20 +1078,20 @@ class _MainLayoutState extends State<MainLayout>
                                         Text(
                                           userName,
                                           style: TextStyle(
-                                            color: const Color(0xFF0F172A),
-                                            fontSize: isSmallScreen ? 14 : 14.5,
+                                            color: NeumorphicHeaderColors.navyText,
+                                            fontSize: isSmallScreen ? 13.5 : 14.0,
                                             fontWeight: FontWeight.w800,
-                                            letterSpacing: 0.1,
+                                            letterSpacing: -0.1,
                                           ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
-                                        const SizedBox(height: 2),
+                                        const SizedBox(height: 1.5),
                                         Text(
                                           roleDisplay,
-                                          style: TextStyle(
-                                            color: const Color(0xFF64748B),
-                                            fontSize: isSmallScreen ? 12 : 12,
+                                          style: const TextStyle(
+                                            color: Color(0xFF64748B),
+                                            fontSize: 11.5,
                                             fontWeight: FontWeight.w600,
                                           ),
                                           maxLines: 1,
@@ -994,23 +1126,34 @@ class _MainLayoutState extends State<MainLayout>
                               );
                             }
                           },
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           child: Container(
-                            width: isSmallScreen ? 40 : 40,
-                            height: isSmallScreen ? 40 : 40,
+                            width: 38,
+                            height: 38,
                             decoration: BoxDecoration(
-                              color: const Color(0xFFFFEBEB),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFFFCDD2),
-                                width: 1,
+                              gradient: const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Color(0xFFFFF1F2), Color(0xFFFFE4E6)],
                               ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                                  blurRadius: 5,
+                                  offset: const Offset(1.5, 2.5),
+                                ),
+                              ],
                             ),
                             alignment: Alignment.center,
                             child: Icon(
                               Icons.logout_rounded,
                               color: const Color(0xFFEF4444),
-                              size: isSmallScreen ? 19 : 20,
+                              size: isSmallScreen ? 18 : 19,
                             ),
                           ),
                         ),
@@ -1686,166 +1829,24 @@ class _MainLayoutState extends State<MainLayout>
     );
   }
 
-  Widget _buildNotificationBellButton({bool isNeumorphic = false}) {
-    return AnimatedBuilder(
-      animation: NotificationService(),
-      builder: (context, _) {
-        final unreadCount = NotificationService().unreadCount;
-        final hasNotification = unreadCount > 0 || NotificationService().notifications.any((n) => !n.isRead);
-
-        return Tooltip(
-          message: hasNotification
-              ? 'Notifications ($unreadCount unread)'
-              : 'Notifications',
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: _openNotificationScreen,
-              borderRadius: BorderRadius.circular(18),
-              child: Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: isNeumorphic
-                    ? BoxDecoration(
-                        color: const Color(0xFFF7FAFD),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFFE2E8F0),
-                          width: 1.0,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0F2B48).withValues(alpha: 0.08),
-                            offset: const Offset(1.5, 2.0),
-                            blurRadius: 4,
-                          ),
-                        ],
-                      )
-                    : BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.25),
-                          width: 1.1,
-                        ),
-                      ),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(
-                      Icons.notifications_none_rounded,
-                      color: isNeumorphic ? const Color(0xFF0F2B48) : Colors.white,
-                      size: 19,
-                    ),
-                    if (hasNotification)
-                      Positioned(
-                        top: 2.5,
-                        right: 2.5,
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: isNeumorphic ? const Color(0xFFF7FAFD) : const Color(0xFF051C48),
-                              width: 1.2,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x66EF4444),
-                                blurRadius: 3,
-                                offset: Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+  Widget _buildNotificationBellButton({bool isNeumorphic = true}) {
+    return NeumorphicNotificationBellButton(
+      onTap: _openNotificationScreen,
     );
   }
 
-  Widget _buildWalletButton({bool isNeumorphic = false}) {
-    final bool isActive = _isWalletBalancePopupOpen;
-
-    return Tooltip(
-      message: 'Khazana Wallet',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            SoundService.playButtonClick();
-            setState(() {
-              _isWalletBalancePopupOpen = !_isWalletBalancePopupOpen;
-            });
-            if (_isWalletBalancePopupOpen) {
-              WalletService().getWalletDetails().then((_) {}, onError: (_) {});
-            }
-          },
-          borderRadius: BorderRadius.circular(18),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: isActive
-                ? BoxDecoration(
-                    color: const Color(0xFF007AFF),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: const Color(0xFF60A5FA),
-                      width: 1.2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF007AFF).withValues(alpha: 0.55),
-                        blurRadius: 10,
-                        spreadRadius: 1,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  )
-                : isNeumorphic
-                    ? BoxDecoration(
-                        color: const Color(0xFFF7FAFD),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFFE2E8F0),
-                          width: 1.0,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0F2B48).withValues(alpha: 0.08),
-                            offset: const Offset(1.5, 2.0),
-                            blurRadius: 4,
-                          ),
-                        ],
-                      )
-                    : BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.25),
-                          width: 1.1,
-                        ),
-                      ),
-            child: Image.asset(
-              'assets/images/wallet_icon.png',
-              width: 22,
-              height: 22,
-              fit: BoxFit.contain,
-            ),
-          ),
-        ),
-      ),
+  Widget _buildWalletButton({bool isNeumorphic = true}) {
+    return NeumorphicWalletBalancePill(
+      balance: db.walletBalance,
+      isActive: _isWalletBalancePopupOpen,
+      onTap: () {
+        setState(() {
+          _isWalletBalancePopupOpen = !_isWalletBalancePopupOpen;
+        });
+        if (_isWalletBalancePopupOpen) {
+          WalletService().getWalletDetails().then((_) {}, onError: (_) {});
+        }
+      },
     );
   }
 
@@ -1892,32 +1893,24 @@ class _MainLayoutState extends State<MainLayout>
           return;
         }
 
-        // 4. User is on root accessible screen -> Close/exit the app cleanly
+        // 4. User is on root accessible screen -> background cleanly on Android (keeping Chotu AI warm), else pop
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+          unawaited(_moveAppTaskToBack());
+          return;
+        }
         SystemNavigator.pop();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF031024),
+        backgroundColor: NeumorphicHeaderColors.pageBackground,
         resizeToAvoidBottomInset: false,
         body: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                Color(0xFF031024), // Deep Midnight Navy
-                Color(0xFF072146), // Rich Royal Navy
-                Color(0xFF0A2E5C), // Deep Indigo Blue
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
+          color: NeumorphicHeaderColors.pageBackground,
           child: AnnotatedRegion<SystemUiOverlayStyle>(
             value: const SystemUiOverlayStyle(
-              statusBarColor: Color(0xFF031024),
-              statusBarIconBrightness: Brightness.light,
-              statusBarBrightness: Brightness.dark,
+              statusBarColor: NeumorphicHeaderColors.pageBackground,
+              statusBarIconBrightness: Brightness.dark,
+              statusBarBrightness: Brightness.light,
             ),
-            child: SafeArea(
-            bottom: true,
             child: LayoutBuilder(
               builder: (context, constraints) {
               final isSmallScreen = constraints.maxWidth < 900;
@@ -1925,105 +1918,65 @@ class _MainLayoutState extends State<MainLayout>
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Column(
-                    children: [
-                      // TOP HEADER BAR (Always on dark navy background like reference UI)
+                  SafeArea(
+                    bottom: true,
+                    maintainBottomViewPadding: true,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Column(
+                          children: [
+                      // TOP HEADER BAR (Option 5B curved porcelain capsule matching all screens)
                       AnimatedCrossFade(
-                        firstChild: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8.5),
-                          color: Colors.transparent,
-                          child: Row(
-                            children: [
-                              // LOGO AND HIGHLIGHTED SEMI-CURVED COMPANY NAME TOGETHER ON LEFT
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    // Circular Brand Logo (Toggles Sidebar)
-                                    InkWell(
-                                      onTap: _toggleSidebar,
-                                      borderRadius: BorderRadius.circular(22),
-                                      child: Container(
-                                        width: 44,
-                                        height: 44,
-                                        padding: const EdgeInsets.all(2.0),
-                                        decoration: const BoxDecoration(
-                                          color: Colors.white,
-                                          shape: BoxShape.circle,
-                                          boxShadow: [
-                                            BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 1.5)),
-                                          ],
-                                        ),
-                                        child: ClipOval(
-                                          child: _buildCompanyProfileLogo(40),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 9),
-
-                                    // HIGHLIGHTED COMPANY NAME WITH LIVE STATUS DOT & STAFF DROPDOWN IF STAFF EXIST
-                                    Flexible(
-                                      child: GlassCompanyNameBadge(
-                                        name: companyTitle,
-                                        hasDropdown: db.staffList.where((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email)).isNotEmpty,
-                                        isDropdownOpen: _isStaffDropdownOpen,
-                                        isNeumorphic: false,
-                                        onTap: () {
-                                          final hasStaff = db.staffList.any((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email));
-                                          if (hasStaff) {
-                                            _openStaffProfileDropdown();
-                                          } else {
-                                            _toggleSidebar();
-                                          }
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 9),
-                              // WALLET KHAZANA BUTTON
-                              _buildWalletButton(isNeumorphic: false),
-                              const SizedBox(width: 9),
-                              // NOTIFICATION BELL BUTTON
-                              _buildNotificationBellButton(isNeumorphic: false),
-                            ],
+                        firstChild: NeumorphicTopHeaderCapsule(
+                          onLogoTap: _toggleSidebar,
+                          leadingLogo: _buildCompanyProfileLogo(38),
+                          brandBadge: GlassCompanyNameBadge(
+                            name: companyTitle,
+                            hasDropdown: db.staffList.where((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email)).isNotEmpty,
+                            isDropdownOpen: _isStaffDropdownOpen,
+                            isNeumorphic: true,
+                            onTap: () {
+                              final hasStaff = db.staffList.any((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email));
+                              if (hasStaff) {
+                                _openStaffProfileDropdown();
+                              } else {
+                                _toggleSidebar();
+                              }
+                            },
                           ),
+                          trailingActions: [
+                            _buildWalletButton(isNeumorphic: true),
+                            _buildNotificationBellButton(isNeumorphic: true),
+                          ],
+                        ),
+                        secondChild: const SizedBox.shrink(),
+                        crossFadeState: (_selectedIndex == 1 && _isPosFullScreen)
+                            ? CrossFadeState.showSecond
+                            : CrossFadeState.showFirst,
+                        duration: const Duration(milliseconds: 250),
+                        sizeCurve: Curves.easeInOutCubic,
                       ),
-                      secondChild: const SizedBox.shrink(),
-                      crossFadeState: (_selectedIndex == 1 && _isPosFullScreen)
-                          ? CrossFadeState.showSecond
-                          : CrossFadeState.showFirst,
-                      duration: const Duration(milliseconds: 250),
-                      sizeCurve: Curves.easeInOutCubic,
-                    ),
 
                     // ACTIVE SCREEN WORKSPACE & MOBILE SIDEBAR OVERLAY (STACKED BELOW HEADER)
                     Expanded(
                       child: Stack(
                         children: [
-                          // ACTIVE SCREEN WORKSPACE (CURVED CONTAINER WRAPPING THE SCREEN UNDER HEADER)
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 250),
-                            curve: Curves.easeInOutCubic,
-                            width: double.infinity,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFEDF3FA),
-                              borderRadius: BorderRadius.vertical(
-                                top: Radius.circular(32),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Color(0x33000000),
-                                  blurRadius: 16,
-                                  offset: Offset(0, -4),
+                            // ACTIVE SCREEN WORKSPACE (Unified light neumorphic surface below header)
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeInOutCubic,
+                              width: double.infinity,
+                              decoration: const BoxDecoration(
+                                color: NeumorphicHeaderColors.pageBackground,
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(24),
                                 ),
-                              ],
-                            ),
-                            child: ClipRRect(
-                              borderRadius: const BorderRadius.vertical(
-                                top: Radius.circular(32),
                               ),
+                              child: ClipRRect(
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(24),
+                                ),
                               child: Row(
                                 children: [
                                   // DESKTOP ANIMATED SLIDING & SCALING SIDEBAR (Collapsed Icon Rail by default, Extended on Hamburger Click)
@@ -2173,105 +2126,127 @@ class _MainLayoutState extends State<MainLayout>
                             ),
                             ),
                           ),
-
-                          // MOBILE / SMALL SCREEN SIDEBAR OVERLAY (TOUCHING HEADER DOWNSIDE & LEFT SCREEN EDGE)
-                          if (isSmallScreen)
-                            AnimatedBuilder(
-                              animation: _sidebarController,
-                              builder: (context, child) {
-                                if (_sidebarController.value <= 0.001 && !_isSidebarOpen) {
-                                  return const SizedBox.shrink();
-                                }
-                                final double mobileDrawerWidth = (constraints.maxWidth * 0.74).clamp(265.0, 295.0);
-
-                                return Stack(
-                                  children: [
-                                    // Smooth Backdrop Fade Overlay (Synchronized with finger drag)
-                                    Positioned.fill(
-                                      child: GestureDetector(
-                                        onTap: _closeSidebar,
-                                        behavior: HitTestBehavior.opaque,
-                                        onHorizontalDragUpdate: (details) {
-                                          if (details.primaryDelta != null) {
-                                            _sidebarController.value = (_sidebarController.value + details.primaryDelta! / mobileDrawerWidth).clamp(0.0, 1.0);
-                                          }
-                                        },
-                                        onHorizontalDragEnd: (details) {
-                                          final velocity = details.primaryVelocity ?? 0.0;
-                                          if (velocity < -250 || _sidebarController.value < 0.5) {
-                                            _closeSidebar();
-                                          } else {
-                                            _openSidebar();
-                                          }
-                                        },
-                                        child: Container(
-                                          color: Colors.black.withOpacity(0.50 * _sidebarController.value),
-                                        ),
-                                      ),
-                                    ),
-                                    // Smooth Sliding Sidebar (1:1 Finger tracking on hold and slide)
-                                    Positioned(
-                                      left: 0,
-                                      top: 0,
-                                      bottom: 0,
-                                      width: mobileDrawerWidth,
-                                      child: SlideTransition(
-                                        position: _sidebarSlideAnimation,
-                                        child: GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onHorizontalDragUpdate: (details) {
-                                            if (details.primaryDelta != null) {
-                                              _sidebarController.value = (_sidebarController.value + details.primaryDelta! / mobileDrawerWidth).clamp(0.0, 1.0);
-                                            }
-                                          },
-                                          onHorizontalDragEnd: (details) {
-                                            final velocity = details.primaryVelocity ?? 0.0;
-                                            if (velocity < -250) {
-                                              _closeSidebar();
-                                            } else if (velocity > 250) {
-                                              _openSidebar();
-                                            } else if (_sidebarController.value < 0.5) {
-                                              _closeSidebar();
-                                            } else {
-                                              _openSidebar();
-                                            }
-                                          },
-                                          child: _buildSidebarContent(true),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
                         ],
                       ),
                     ),
                   ],
                 ),
 
-                // LIQUID AVAILABLE BALANCE POPUP (ANCHORED UNDER TOP WALLET BUTTON)
-                AnimatedBuilder(
-                  animation: db,
-                  builder: (context, _) {
-                    return LiquidWalletBalancePopup(
-                      isOpen: _isWalletBalancePopupOpen,
-                      balance: db.walletBalance,
-                      onClose: () {
-                        if (mounted) {
-                          setState(() => _isWalletBalancePopupOpen = false);
+                        // LIQUID AVAILABLE BALANCE POPUP (ANCHORED UNDER TOP WALLET BUTTON)
+                        AnimatedBuilder(
+                          animation: db,
+                          builder: (context, _) {
+                            return LiquidWalletBalancePopup(
+                              isOpen: _isWalletBalancePopupOpen,
+                              balance: db.walletBalance,
+                              onClose: () {
+                                if (mounted) {
+                                  setState(() => _isWalletBalancePopupOpen = false);
+                                }
+                              },
+                              topOffset: 68,
+                              rightOffset: 16,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // FULL-SCREEN MOBILE SIDEBAR OVERLAY (Frosted scrim wraps edge-to-edge without header seam)
+                  if (isSmallScreen)
+                    AnimatedBuilder(
+                      animation: _sidebarController,
+                      builder: (context, child) {
+                        if (_sidebarController.value <= 0.001 && !_isSidebarOpen) {
+                          return const SizedBox.shrink();
                         }
+                        final double mobileDrawerWidth = (constraints.maxWidth * 0.78).clamp(272.0, 308.0);
+                        final double animVal = _sidebarController.value;
+
+                        return Stack(
+                          children: [
+                            // Full-Screen Frosted Backdrop Overlay (No hard corners below floating header)
+                            Positioned.fill(
+                              child: GestureDetector(
+                                onTap: _closeSidebar,
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragUpdate: (details) {
+                                  if (details.primaryDelta != null) {
+                                    _sidebarController.value =
+                                        (_sidebarController.value + details.primaryDelta! / mobileDrawerWidth)
+                                            .clamp(0.0, 1.0);
+                                  }
+                                },
+                                onHorizontalDragEnd: (details) {
+                                  final velocity = details.primaryVelocity ?? 0.0;
+                                  if (velocity < -250 || _sidebarController.value < 0.5) {
+                                    _closeSidebar();
+                                  } else {
+                                    _openSidebar();
+                                  }
+                                },
+                                child: ClipRect(
+                                  child: BackdropFilter(
+                                    key: const ValueKey('mobile_sidebar_frosted_scrim'),
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 5.0 * animVal,
+                                      sigmaY: 5.0 * animVal,
+                                    ),
+                                    child: Container(
+                                      color: const Color(0xFF0A1D37).withValues(
+                                        alpha: 0.24 * animVal,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // Floating Curved Light-Neumorphic Sidebar Drawer
+                            Positioned(
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: mobileDrawerWidth,
+                              child: SafeArea(
+                                right: false,
+                                maintainBottomViewPadding: true,
+                                child: SlideTransition(
+                                  position: _sidebarSlideAnimation,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onHorizontalDragUpdate: (details) {
+                                      if (details.primaryDelta != null) {
+                                        _sidebarController.value =
+                                            (_sidebarController.value + details.primaryDelta! / mobileDrawerWidth)
+                                                .clamp(0.0, 1.0);
+                                      }
+                                    },
+                                    onHorizontalDragEnd: (details) {
+                                      final velocity = details.primaryVelocity ?? 0.0;
+                                      if (velocity < -250) {
+                                        _closeSidebar();
+                                      } else if (velocity > 250) {
+                                        _openSidebar();
+                                      } else if (_sidebarController.value < 0.5) {
+                                        _closeSidebar();
+                                      } else {
+                                        _openSidebar();
+                                      }
+                                    },
+                                    child: _buildSidebarContent(true),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
                       },
-                      topOffset: 50,
-                      rightOffset: 12,
-                    );
-                  },
-                ),
+                    ),
               ],
             );
               },
             ),
-          ),
           ),
         ),
       ),
@@ -2413,19 +2388,34 @@ class _MainLayoutState extends State<MainLayout>
                     vertical: isSmallScreen ? 6 : 6,
                   ),
                   decoration: BoxDecoration(
-                    color: showTileHighlight
-                        ? const Color(0xFFEBF3FE)
-                        : (isPremium ? const Color(0xFFFFFBEB) : Colors.transparent),
-                    borderRadius: BorderRadius.circular(16),
+                    gradient: showTileHighlight
+                        ? const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFFFFFFFF), Color(0xFFEAF2FE)],
+                          )
+                        : (isPremium
+                            ? const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
+                              )
+                            : null),
+                    borderRadius: BorderRadius.circular(18),
                     border: showTileHighlight
-                        ? Border.all(color: const Color(0xFFBFDBFE), width: 1.2)
+                        ? Border.all(color: const Color(0xFFBFDBFE), width: 1.25)
                         : (isPremium ? Border.all(color: const Color(0xFFFDE68A), width: 1.0) : null),
                     boxShadow: showTileHighlight
                         ? [
+                            const BoxShadow(
+                              color: Colors.white,
+                              offset: Offset(-2, -2),
+                              blurRadius: 4,
+                            ),
                             BoxShadow(
-                              color: const Color(0xFF1D4ED8).withOpacity(0.08),
+                              color: const Color(0xFF1D4ED8).withValues(alpha: 0.12),
                               blurRadius: 8,
-                              offset: const Offset(0, 2),
+                              offset: const Offset(2, 3),
                             ),
                           ]
                         : null,
@@ -2442,36 +2432,51 @@ class _MainLayoutState extends State<MainLayout>
                             duration: const Duration(milliseconds: 200),
                             curve: Curves.easeOutCubic,
                             child: Container(
-                              width: 42,
-                              height: 42,
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
-                                color: isPermitted
+                                gradient: isPermitted
                                     ? (isSelected
-                                        ? const Color(0xFFEFF6FF)
-                                        : (isPremium ? const Color(0xFFFEF3C7) : const Color(0xFFF8FAFC)))
-                                    : const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(14),
+                                        ? const LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [Color(0xFFFFFFFF), Color(0xFFE0ECFF)],
+                                          )
+                                        : (isPremium
+                                            ? const LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
+                                              )
+                                            : const LinearGradient(
+                                                begin: Alignment.topCenter,
+                                                end: Alignment.bottomCenter,
+                                                colors: [Color(0xFFFFFFFF), Color(0xFFF1F6FC)],
+                                              )))
+                                    : null,
+                                color: isPermitted ? null : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(13),
                                 border: isSelected
                                     ? Border.all(
-                                        color: const Color(0xFF3B82F6).withOpacity(0.4),
+                                        color: const Color(0xFF3B82F6).withValues(alpha: 0.42),
                                         width: 1.2,
                                       )
                                     : (isPremium
                                         ? Border.all(color: const Color(0xFFFDE68A), width: 1.0)
-                                        : Border.all(color: const Color(0xFFE2E8F0), width: 1.0)),
+                                        : Border.all(color: Colors.white, width: 1.2)),
                                 boxShadow: isSelected
                                     ? [
                                         BoxShadow(
-                                          color: const Color(0xFF1D4ED8).withOpacity(0.14),
+                                          color: const Color(0xFF1D4ED8).withValues(alpha: 0.14),
                                           blurRadius: 6,
                                           offset: const Offset(0, 2),
                                         ),
                                       ]
                                     : [
                                         BoxShadow(
-                                          color: Colors.black.withOpacity(0.03),
+                                          color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.34),
                                           blurRadius: 4,
-                                          offset: const Offset(0, 1.5),
+                                          offset: const Offset(1.5, 2),
                                         ),
                                       ],
                               ),
@@ -2892,13 +2897,16 @@ class _SmoothAnimatedIndexedStackState extends State<SmoothAnimatedIndexedStack>
         if (isCurrentTab || !_cachedTabWidgets.containsKey(i)) {
           _cachedTabWidgets[i] = widget.tabBuilders[i](context);
         }
-        return TickerMode(
-          enabled: isCurrentTab,
-          child: Offstage(
-            offstage: !isCurrentTab,
-            child: RepaintBoundary(
-              key: ValueKey('tab_boundary_$i'),
-              child: _cachedTabWidgets[i]!,
+        return ExcludeFocus(
+          excluding: !isCurrentTab,
+          child: TickerMode(
+            enabled: isCurrentTab,
+            child: Offstage(
+              offstage: !isCurrentTab,
+              child: RepaintBoundary(
+                key: ValueKey('tab_boundary_$i'),
+                child: _cachedTabWidgets[i]!,
+              ),
             ),
           ),
         );

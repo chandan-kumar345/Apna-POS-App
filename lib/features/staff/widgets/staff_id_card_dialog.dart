@@ -193,7 +193,7 @@ class _StaffIdCardDialogState extends State<StaffIdCardDialog> {
 
     final qrPayload = 'STAFF-ID:$empId|NAME:${staff.name}|ROLE:${staff.role}|DEPT:$department|ORG:$restaurantName';
 
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isMobile = screenWidth < 500;
 
     return Dialog(

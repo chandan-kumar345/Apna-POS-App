@@ -300,13 +300,13 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
       builder: (modalCtx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
-            final screenWidth = MediaQuery.of(ctx).size.width;
+            final screenWidth = MediaQuery.sizeOf(ctx).width;
             return Center(
               child: AnimatedPadding(
                 duration: const Duration(milliseconds: 160),
                 curve: Curves.easeOutCubic,
                 padding: EdgeInsets.only(
-                  bottom: MediaQuery.of(ctx).viewInsets.bottom,
+                  bottom: MediaQuery.viewInsetsOf(ctx).bottom,
                 ),
                 child: Container(
                   constraints:
@@ -634,7 +634,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen>
       context: context,
       barrierDismissible: true,
       builder: (ctx) {
-        final screenWidth = MediaQuery.of(ctx).size.width;
+        final screenWidth = MediaQuery.sizeOf(ctx).width;
         return Dialog(
           backgroundColor: Colors.transparent,
           insetPadding:

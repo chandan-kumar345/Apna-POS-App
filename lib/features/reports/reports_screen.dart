@@ -466,7 +466,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final renderBox = key.currentContext?.findRenderObject() as RenderBox?;
     final offset = renderBox?.localToGlobal(Offset.zero) ?? const Offset(20, 80);
     final size = renderBox?.size ?? const Size(220, 36);
-    final screenSize = MediaQuery.of(context).size;
+    final screenSize = MediaQuery.sizeOf(context);
 
     final now = DateTime.now();
     final initialStart = _customDateRange?.start ?? DateTime(now.year, now.month, 1);

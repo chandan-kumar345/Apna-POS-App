@@ -10,6 +10,8 @@ import '../../../core/models/restaurant_model.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/services/youtube_service.dart';
 import '../../../core/utils/delivery_calculator.dart';
+import '../../coupon/domain/coupon_engine.dart';
+import '../../coupon/widgets/offer_graphics.dart';
 import '../../pos/widgets/pos_product_media_box.dart';
 import '../models/customer_order_status.dart';
 import '../models/customer_storefront_flow_models.dart';
@@ -209,8 +211,19 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         restaurant.id,
         preview: widget.preview,
       );
+      final filtered = coupons.where((c) {
+        if (!c.showInProfile || !c.isCurrentlyActive) return false;
+        if (widget.tableSession) return c.allowTableQrOrders;
+        return c.allowOnlineOrders;
+      }).toList()
+        ..sort((a, b) {
+          final aTop = a.displayPosition == 'top_banner' ? 1 : 0;
+          final bTop = b.displayPosition == 'top_banner' ? 1 : 0;
+          if (aTop != bTop) return bTop.compareTo(aTop);
+          return b.priority.compareTo(a.priority);
+        });
       if (mounted) {
-        setState(() => _coupons = coupons);
+        setState(() => _coupons = filtered);
       }
     } catch (_) {}
   }
@@ -346,6 +359,22 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
     }
   }
 
+  List<OfferCartLine> _toOfferLines() {
+    return (widget.cartItems ?? const <StorefrontCartItem>[])
+        .map(
+          (line) => OfferCartLine(
+            productId: line.item.productId.isNotEmpty
+                ? line.item.productId
+                : line.item.id,
+            name: line.item.name,
+            category: line.item.category,
+            unitPrice: line.unitPrice,
+            quantity: line.quantity,
+          ),
+        )
+        .toList();
+  }
+
   void _recalculateLocalCouponDiscount() {
     if (_appliedCouponCode == null) return;
     final match = _coupons.cast<CouponModel?>().firstWhere(
@@ -355,20 +384,16 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
     if (match == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_subtotal < match.minCartAmount) {
-        setState(() => _couponDiscount = 0.0);
-        return;
-      }
-      double disc = match.isPercentage
-          ? (_subtotal * match.discountValue) / 100.0
-          : match.discountValue;
-      if (match.maxDiscountAmount != null &&
-          match.maxDiscountAmount! > 0 &&
-          disc > match.maxDiscountAmount!) {
-        disc = match.maxDiscountAmount!;
-      }
-      if (disc > _subtotal) disc = _subtotal;
-      setState(() => _couponDiscount = disc);
+      final eval = CouponEngine.evaluate(
+        match,
+        OfferCartContext(
+          subtotal: _subtotal,
+          items: _toOfferLines(),
+          orderType: widget.tableSession ? 'dineIn' : widget.orderType.name,
+          channel: widget.tableSession ? OfferChannel.tableQr : OfferChannel.online,
+        ),
+      );
+      setState(() => _couponDiscount = eval.valid ? eval.discountAmount : 0.0);
     });
   }
 
@@ -387,13 +412,21 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
       }
       return;
     }
-    if (_subtotal < coupon.minCartAmount) {
+
+    final localEval = CouponEngine.evaluate(
+      coupon,
+      OfferCartContext(
+        subtotal: _subtotal,
+        items: _toOfferLines(),
+        orderType: widget.tableSession ? 'dineIn' : widget.orderType.name,
+        channel: widget.tableSession ? OfferChannel.tableQr : OfferChannel.online,
+      ),
+    );
+    if (!localEval.valid && localEval.reasonCode != 'ok') {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'Add ${money(coupon.minCartAmount - _subtotal)} more to use ${coupon.code}',
-            ),
+            content: Text(localEval.message),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -401,18 +434,19 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
       return;
     }
 
-    double discount = 0.0;
+    double discount = localEval.discountAmount;
     try {
       final quote = await _apiService.quoteStorefrontCoupon(
         restaurantId: restaurant.id,
         code: coupon.code,
         subtotal: _subtotal,
-        orderType: widget.orderType.name,
+        orderType: widget.tableSession ? 'dineIn' : widget.orderType.name,
+        channel: widget.tableSession ? 'table_qr' : 'online',
         cartItems: widget.cartItems ?? const [],
         customerPhone: _localCustomer?.phone,
       );
       if (quote != null && quote['valid'] == true) {
-        discount = (quote['discountAmount'] as num?)?.toDouble() ?? 0.0;
+        discount = (quote['discountAmount'] as num?)?.toDouble() ?? discount;
       } else if (quote != null && quote['allowDefaultOffer'] != true) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -427,27 +461,9 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         return;
       }
     } catch (_) {
-      // Preview / offline fallback calculation
-      discount = coupon.isPercentage
-          ? (_subtotal * coupon.discountValue) / 100.0
-          : coupon.discountValue;
-      if (coupon.maxDiscountAmount != null &&
-          coupon.maxDiscountAmount! > 0 &&
-          discount > coupon.maxDiscountAmount!) {
-        discount = coupon.maxDiscountAmount!;
-      }
+      // Offline / Preview fallback already computed via CouponEngine above
     }
 
-    if (discount <= 0) {
-      discount = coupon.isPercentage
-          ? (_subtotal * coupon.discountValue) / 100.0
-          : coupon.discountValue;
-      if (coupon.maxDiscountAmount != null &&
-          coupon.maxDiscountAmount! > 0 &&
-          discount > coupon.maxDiscountAmount!) {
-        discount = coupon.maxDiscountAmount!;
-      }
-    }
     if (discount > _subtotal) discount = _subtotal;
 
     if (mounted) {
@@ -871,7 +887,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
       context: context,
       builder: (ctx) => Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
         ),
         decoration: const BoxDecoration(
           color: Colors.white,
@@ -1079,7 +1095,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
               .toList();
           return Container(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
             ),
             decoration: const BoxDecoration(
               color: Colors.white,
@@ -1830,6 +1846,35 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
   }
 
   Widget _buildHeroSlide(StorefrontBanner? banner) {
+    final isStudioTemplate = banner != null &&
+        (banner.gradientStartHex != null ||
+            banner.imageUrl.startsWith('assets/images/banner_food_') ||
+            banner.imageUrl.startsWith('assets/images/coupon_type_'));
+    if (isStudioTemplate) {
+      return BannerArtworkCard(
+        banner: banner,
+        height: double.infinity,
+        borderRadius: 0,
+        onTap: () {
+          widget.onBanner(banner);
+          if (banner.redirectType == 'coupon' &&
+              (banner.couponCode ?? '').isNotEmpty) {
+            final match = _coupons.cast<CouponModel?>().firstWhere(
+              (c) => c?.code.toUpperCase() == banner.couponCode!.toUpperCase(),
+              orElse: () => null,
+            );
+            if (match != null) {
+              unawaited(_applyCoupon(match));
+            }
+          } else if (banner.redirectType == 'category' &&
+              (banner.redirectTarget ?? '').isNotEmpty) {
+            widget.onCategory(banner.redirectTarget!);
+          }
+          setState(() => _currentTab = 1);
+        },
+      );
+    }
+
     final headline = banner?.headline.trim().isNotEmpty == true
         ? banner!.headline.trim()
         : 'Order Food Online';
@@ -2335,12 +2380,13 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
     String title;
     String subtitle;
     if (_coupons.isNotEmpty) {
-      final c = _coupons.first;
+      final highlighted = _coupons
+          .where((c) => c.displayPosition == 'top_banner')
+          .firstOrNull;
+      final c = highlighted ?? _coupons.first;
       title = c.title.isNotEmpty
           ? c.title
-          : (c.isPercentage
-                ? 'Flat ${c.discountValue.toInt()}% OFF'
-                : 'Flat ${money(c.discountValue)} OFF');
+          : c.formattedDiscount;
       subtitle = c.description.isNotEmpty
           ? c.description
           : 'Use code ${c.code} at checkout';

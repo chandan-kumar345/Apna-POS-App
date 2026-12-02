@@ -2129,7 +2129,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
-          final screenWidth = MediaQuery.of(ctx).size.width;
+          final screenWidth = MediaQuery.sizeOf(ctx).width;
 
           return Dialog(
             backgroundColor: Colors.white,
@@ -2138,7 +2138,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: min(screenWidth * 0.94, 520),
-                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -2436,7 +2436,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
-          final screenWidth = MediaQuery.of(ctx).size.width;
+          final screenWidth = MediaQuery.sizeOf(ctx).width;
 
           // Live Costing calculation
           double liveFoodCost = 0.0;
@@ -2471,7 +2471,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: min(screenWidth * 0.94, 540),
-                maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
               ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -2772,7 +2772,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
-          final screenWidth = MediaQuery.of(ctx).size.width;
+          final screenWidth = MediaQuery.sizeOf(ctx).width;
           final qty = double.tryParse(qtyCtrl.text) ?? 0.0;
           final unitCost = double.tryParse(costCtrl.text) ?? 0.0;
           final totalCost = qty * unitCost;
@@ -2952,7 +2952,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
-          final screenWidth = MediaQuery.of(ctx).size.width;
+          final screenWidth = MediaQuery.sizeOf(ctx).width;
 
           return Dialog(
             backgroundColor: Colors.white,
@@ -3104,7 +3104,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
-          final screenWidth = MediaQuery.of(ctx).size.width;
+          final screenWidth = MediaQuery.sizeOf(ctx).width;
           final expected = selectedMat.currentStock;
           final actual = double.tryParse(countCtrl.text) ?? expected;
           final variance = actual - expected;
@@ -3304,7 +3304,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         future: _inventoryService.fetchMaterialMovements(material.id),
         builder: (ctx, snapshot) {
           final movements = snapshot.data ?? [];
-          final screenWidth = MediaQuery.of(ctx).size.width;
+          final screenWidth = MediaQuery.sizeOf(ctx).width;
 
           return Dialog(
             backgroundColor: Colors.white,

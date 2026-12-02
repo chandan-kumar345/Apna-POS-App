@@ -1012,7 +1012,7 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
                 top: 18,
                 left: 20,
                 right: 20,
-                bottom: MediaQuery.of(dialogCtx).viewInsets.bottom + 20,
+                bottom: MediaQuery.viewInsetsOf(dialogCtx).bottom + 20,
               ),
               decoration: const BoxDecoration(
                 color: Colors.white,

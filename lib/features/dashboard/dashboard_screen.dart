@@ -236,7 +236,7 @@ class GlassDashboardScreenState extends State<GlassDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
+    final size = MediaQuery.sizeOf(context);
     final isMobile = size.width < 768;
 
     return Scaffold(

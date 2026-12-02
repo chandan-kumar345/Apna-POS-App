@@ -203,8 +203,8 @@ class LoyaltyController {
   async getCashbackNotifications(req, res, next) {
     try {
       const businessId = this._getBusinessId(req);
-      const { status = '', limit = 50 } = req.query;
-      const result = await loyaltyService.getCashbackNotifications(businessId, { status, limit });
+      const { status = '', type = '', limit = 50 } = req.query;
+      const result = await loyaltyService.getCashbackNotifications(businessId, { status, type, limit });
       res.json({
         success: true,
         data: result,

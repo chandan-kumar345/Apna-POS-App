@@ -33,13 +33,13 @@ const couponSchema = new mongoose.Schema(
     },
     discountType: {
       type: String,
-      enum: ['percentage', 'flat', 'cashback', 'free_gift', 'bogo'],
+      enum: ['percentage', 'flat', 'cashback', 'free_gift', 'bogo', 'promotional', 'custom'],
       default: 'percentage',
       required: true,
     },
     rewardScope: {
       type: String,
-      enum: ['whole_bill', 'chosen_products'],
+      enum: ['whole_bill', 'chosen_products', 'chosen_categories'],
       default: 'whole_bill',
     },
     freeGiftProductId: {
@@ -55,12 +55,61 @@ const couponSchema = new mongoose.Schema(
       default: 0,
     },
     // Present on item-specific mobile offers. Older gift coupons retain their original calculation.
-    giftQuantity: { type: Number, min: 1 },
-    buyProductId: String,
-    buyQuantity: { type: Number, min: 1 },
+    giftQuantity: { type: Number, min: 1, default: 1 },
+    buyProductId: { type: String, default: '' },
+    buyProductName: { type: String, default: '' },
+    buyQuantity: { type: Number, min: 1, default: 1 },
+    bogoDiscountPercent: { type: Number, min: 0, max: 100, default: 100 },
+    promoMode: {
+      type: String,
+      enum: ['percentage', 'flat', 'announcement'],
+      default: 'percentage',
+    },
+    customRuleMode: {
+      type: String,
+      enum: ['percentage', 'flat', 'tiered', 'bogo', 'free_gift'],
+      default: 'percentage',
+    },
+    tieredRules: [
+      {
+        minSpend: { type: Number, min: 0, required: true },
+        discountType: { type: String, enum: ['percentage', 'flat'], default: 'percentage' },
+        discountValue: { type: Number, min: 0, required: true },
+        maxDiscountAmount: { type: Number, default: null },
+      },
+    ],
+    showInProfile: {
+      type: Boolean,
+      default: true,
+    },
+    displayPosition: {
+      type: String,
+      enum: ['top_banner', 'offers_section'],
+      default: 'offers_section',
+    },
+    allowOnlineOrders: {
+      type: Boolean,
+      default: true,
+    },
+    allowTableQrOrders: {
+      type: Boolean,
+      default: true,
+    },
+    allowPosOrders: {
+      type: Boolean,
+      default: true,
+    },
+    priority: {
+      type: Number,
+      default: 0,
+    },
+    stackable: {
+      type: Boolean,
+      default: false,
+    },
     discountValue: {
       type: Number,
-      required: [true, 'Discount value is required'],
+      default: 0,
       min: [0, 'Discount value cannot be negative'],
     },
     maxDiscountAmount: {

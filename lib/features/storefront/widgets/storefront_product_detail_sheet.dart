@@ -228,7 +228,7 @@ class _StorefrontProductDetailSheetState
   }
 
   Widget _buildSheet(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenHeight = MediaQuery.sizeOf(context).height;
 
     return Container(
       height: screenHeight * 0.60,

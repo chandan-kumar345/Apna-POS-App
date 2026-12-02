@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../models/coupon_model.dart';
 import '../models/order_model.dart';
 
 /// Centralized result object holding every calculated component of an order.
@@ -68,7 +69,7 @@ class OrderCalculator {
     if (clean.isEmpty) return 0.0;
 
     // 1. Direct percentage string, e.g. "10%", "15.5 %", "20%"
-    final directPercentMatch = RegExp(r'^(\\d+(?:\\.\\d+)?)\\s*%\\s*$$').firstMatch(clean);
+    final directPercentMatch = RegExp(r'^(\d+(?:\.\d+)?)\s*%$').firstMatch(clean);
     if (directPercentMatch != null) {
       final val = double.tryParse(directPercentMatch.group(1)!);
       if (val != null && val > 0) {
@@ -86,6 +87,14 @@ class OrderCalculator {
     if (availableCoupons != null) {
       final cleanUpper = clean.toUpperCase();
       for (final extra in availableCoupons) {
+        if (extra is CouponModel) {
+          if (extra.code.trim().toUpperCase() == cleanUpper &&
+              extra.isPercentage &&
+              extra.discountValue > 0) {
+            return extra.discountValue.clamp(0.0, 100.0);
+          }
+          continue;
+        }
         try {
           final code = (extra.code ?? extra.name ?? '').toString().trim().toUpperCase();
           if (code.isNotEmpty && (code == cleanUpper || code == clean)) {
@@ -111,7 +120,7 @@ class OrderCalculator {
 
     // 5. Embedded percentage in promo code words (e.g. "OFF20", "PROMO15", "DISC25", "FESTIVAL30", "SPECIAL10")
     final regex = RegExp(
-      r'(?:SAVE|OFF|DISC|DISCOUNT|PROMO|EXTRA|SPECIAL|WELCOME|DEAL|FESTIVAL|FLAT|NEW|CODE|FOOD|EAT)?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*%?',
+      r'(?:SAVE|OFF|DISC|DISCOUNT|PROMO|EXTRA|SPECIAL|WELCOME|DEAL|FESTIVAL|FLAT|NEW|CODE|FOOD|EAT)?\s*([0-9]+(?:\.[0-9]+)?)\s*%?',
       caseSensitive: false,
     );
     final match = regex.firstMatch(upper);
@@ -146,6 +155,7 @@ class OrderCalculator {
     String discountMode = 'percent', // 'percent' or 'flat'
     String? selectedDiscountProductType,
     double manualDiscountOverride = 0.0,
+    bool allowHeuristicCouponFallback = true,
     double tipAmount = 0.0,
     double deliveryCharge = 0.0,
     bool isRounded = false,
@@ -191,31 +201,48 @@ class OrderCalculator {
 
     if (manualDiscountOverride > 0) {
       orderDiscount = manualDiscountOverride;
+      appliedCouponCode = (appliedCoupon ?? '').trim();
+      if (appliedCouponCode.isNotEmpty &&
+          discountMode == 'percent' &&
+          discountInputValue > 0 &&
+          discountInputValue <= 100 &&
+          (grossSubtotal * (discountInputValue / 100.0) - manualDiscountOverride).abs() < 0.05) {
+        appliedCouponPercent = discountInputValue;
+      }
     } else {
       final coupon = (appliedCoupon ?? '').trim();
       if (coupon.isNotEmpty) {
         appliedCouponCode = coupon;
         final upperCoupon = coupon.toUpperCase();
 
-        // Check if flat coupon code (e.g. FLAT100, FLAT500)
-        if (upperCoupon.startsWith('FLAT') && !upperCoupon.endsWith('%')) {
-          final flatNumMatch = RegExp(r'^FLAT\\s*(\\d+(?:\\.\\d+)?)\$\$').firstMatch(upperCoupon);
-          if (flatNumMatch != null) {
-            final flatVal = double.tryParse(flatNumMatch.group(1)!);
-            if (flatVal != null && flatVal > 100) {
-              orderDiscount = flatVal;
+        if (allowHeuristicCouponFallback) {
+          // Check if flat coupon code (e.g. FLAT100, FLAT500)
+          if (upperCoupon.startsWith('FLAT') && !upperCoupon.endsWith('%')) {
+            final flatNumMatch = RegExp(r'^FLAT\s*(\d+(?:\.\d+)?)$').firstMatch(upperCoupon);
+            if (flatNumMatch != null) {
+              final flatVal = double.tryParse(flatNumMatch.group(1)!);
+              if (flatVal != null && flatVal > 100) {
+                orderDiscount = flatVal;
+              }
             }
           }
-        }
 
-        if (orderDiscount <= 0) {
-          appliedCouponPercent = parsePromoDiscountPercent(coupon, availableCoupons: availableCoupons);
-          if (appliedCouponPercent > 0) {
-            orderDiscount = grossSubtotal * (appliedCouponPercent / 100.0);
-          } else {
-            // Check if coupon matched an extra with flat discount
-            if (availableCoupons != null) {
+          if (orderDiscount <= 0) {
+            appliedCouponPercent = parsePromoDiscountPercent(coupon, availableCoupons: availableCoupons);
+            if (appliedCouponPercent > 0) {
+              orderDiscount = grossSubtotal * (appliedCouponPercent / 100.0);
+            } else if (availableCoupons != null) {
+              // Check if coupon matched an extra/coupon with flat discount
               for (final extra in availableCoupons) {
+                if (extra is CouponModel) {
+                  if (extra.code.trim().toUpperCase() == upperCoupon &&
+                      extra.isFlat &&
+                      extra.discountValue > 0) {
+                    orderDiscount = extra.discountValue;
+                    break;
+                  }
+                  continue;
+                }
                 final code = (extra.code ?? extra.name ?? '').toString().trim().toUpperCase();
                 if (code.isNotEmpty && code == upperCoupon) {
                   final discType = (extra.discountType ?? 'percent').toString();

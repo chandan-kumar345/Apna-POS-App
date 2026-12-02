@@ -122,13 +122,73 @@ void main() {
       );
       expect(tableSelectedOnly.options.map((o) => o.value), ['UPI']);
     });
+
+    test('computes partial COD advance online amount and balance due accurately', () {
+      final partialBiz = RestaurantModel(
+        id: 'rest_partial_1',
+        name: 'Royal Biryani',
+        tagline: '',
+        phone: '9709593705',
+        address: 'Delhi',
+        cuisineType: 'Indian',
+        upiId: 'yourbusiness@upi',
+        paymentSettings: PaymentSettingsModel(
+          configured: true,
+          activeScope: 'profile',
+          profile: const ChannelPaymentConfig(
+            payAtStoreEnabled: true,
+            onlinePaymentEnabled: true,
+            upiId: 'yourbusiness@upi',
+            codEnabled: true,
+            codLimit: 2000,
+            codPaymentMode: 'partial',
+            minOnlinePaymentType: 'percent',
+            minOnlinePaymentValue: 20,
+            defaultMethod: 'online_payment',
+            showOptionsMode: 'dropdown',
+          ),
+        ),
+      );
+
+      final resolvedPct = PaymentSettingsResolver.resolveCheckoutOptions(
+        partialBiz,
+        channel: 'profile',
+        orderType: 'delivery',
+        subtotal: 1000,
+      );
+      expect(resolvedPct.showOptionsMode, 'dropdown');
+      expect(resolvedPct.codPaymentMode, 'partial');
+      expect(resolvedPct.advanceOnlineAmount, 200.0);
+      expect(resolvedPct.remainingCodAmount, 800.0);
+      expect(resolvedPct.findByValue('Cash on Delivery')?.eligible, isTrue);
+
+      final resolvedFixed = PaymentSettingsResolver.resolveCheckoutOptions(
+        partialBiz.copyWith(
+          paymentSettings: partialBiz.paymentSettings.copyWith(
+            profile: partialBiz.paymentSettings.profile.copyWith(
+              minOnlinePaymentType: 'fixed',
+              minOnlinePaymentValue: 250,
+            ),
+          ),
+        ),
+        channel: 'profile',
+        orderType: 'delivery',
+        subtotal: 1000,
+      );
+      expect(resolvedFixed.advanceOnlineAmount, 250.0);
+      expect(resolvedFixed.remainingCodAmount, 750.0);
+    });
   });
 
   group('PaymentSettingsScreen UI & dynamic persistence tests', () {
     testWidgets(
-      'renders redesigned Payment Settings matching layout across viewports without overflow',
+      'renders redesigned Payment Settings matching mockup across viewports without overflow',
       (tester) async {
-        for (final size in const [Size(360, 800), Size(412, 915)]) {
+        for (final size in const [
+          Size(360, 800),
+          Size(412, 915),
+          Size(900, 800),
+        ]) {
           tester.view.physicalSize = size;
           tester.view.devicePixelRatio = 1.0;
           addTearDown(tester.view.resetPhysicalSize);
@@ -136,6 +196,7 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               home: PaymentSettingsScreen(
+                key: ValueKey('payment_settings_view_${size.width}'),
                 onFetchSettings: () async => DatabaseService().restaurant,
               ),
             ),
@@ -144,29 +205,68 @@ void main() {
 
           expect(find.text('Payment Settings'), findsOneWidget);
           expect(
-            find.text('Configure payment methods for your ordering profiles.'),
+            find.byWidgetPredicate(
+              (w) =>
+                  w is Image &&
+                  w.image is AssetImage &&
+                  (w.image as AssetImage).assetName ==
+                      'assets/images/payment_header_light_art.png',
+            ),
             findsOneWidget,
           );
-          expect(find.byType(PaymentSettingsHeaderGraphic), findsOneWidget);
           expect(find.text('Apply Settings For'), findsOneWidget);
-          expect(find.text('Profile Ordering'), findsOneWidget);
-          expect(find.text('Table Ordering (QR)'), findsOneWidget);
+          expect(find.text('Online Order'), findsOneWidget);
+          expect(find.text('Table QR Order'), findsOneWidget);
           expect(find.text('Payment Methods'), findsOneWidget);
           expect(find.text('Pay at Store'), findsOneWidget);
           expect(find.text('Online Payment'), findsWidgets);
           expect(find.text('Cash on Delivery (COD)'), findsOneWidget);
-          expect(find.text('9709593705@ybl'), findsOneWidget);
+          expect(find.text('Full Payment Only'), findsOneWidget);
+          expect(find.text('Allow Partial Payment'), findsOneWidget);
+          expect(find.text('Max COD Limit'), findsOneWidget);
           expect(find.text('Additional Settings'), findsOneWidget);
           expect(find.text('Default Payment Method'), findsOneWidget);
           expect(find.text('Show Payment Options'), findsOneWidget);
-          expect(find.text('Save Payment Settings'), findsOneWidget);
+          expect(find.text('Show All Enabled'), findsOneWidget);
+          expect(find.text('Show as Dropdown'), findsOneWidget);
+          expect(find.text('Save Settings'), findsOneWidget);
+
+          expect(
+            find.byIcon(Icons.account_balance_wallet_outlined),
+            findsNothing,
+          );
+          final sheetWidget = tester.widget<Container>(
+            find.byKey(const ValueKey('payment_curved_sheet')),
+          );
+          final sheetDeco = sheetWidget.decoration! as BoxDecoration;
+          expect(
+            sheetDeco.borderRadius,
+            const BorderRadius.vertical(top: Radius.circular(26)),
+          );
+          final titleWidget = tester.widget<Text>(find.text('Payment Settings'));
+          expect(titleWidget.overflow, isNot(TextOverflow.ellipsis));
+          final qrWidget = tester.widget<Text>(find.text('Table QR Order'));
+          expect(qrWidget.overflow, isNot(TextOverflow.ellipsis));
+
+          final artRect = tester.getRect(
+            find.byKey(const ValueKey('payment_header_art_box')),
+          );
+          final titleRect = tester.getRect(find.text('Payment Settings'));
+          final saveFinder = find.byKey(const ValueKey('payment_save_button'));
+          final saveRect = tester.getRect(saveFinder);
+          expect(artRect.bottom, greaterThan(0));
+          expect(saveRect.width, lessThanOrEqualTo(600));
+          if (size == const Size(412, 915)) {
+            expect(saveRect.bottom, lessThanOrEqualTo(915));
+          }
+          expect(titleRect.top, lessThan(artRect.bottom));
           expect(tester.takeException(), isNull);
         }
       },
     );
 
     testWidgets(
-      'switches independently between Profile Ordering and Table Ordering (QR) and saves updated payload',
+      'switches independently between Online Order and Table QR Order and saves partial COD & dropdown payload',
       (tester) async {
         tester.view.physicalSize = const Size(412, 950);
         tester.view.devicePixelRatio = 1.0;
@@ -204,34 +304,52 @@ void main() {
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
 
-        // Update COD Limit and enable Apply COD Charges on Profile Ordering
-        await tester.enterText(find.byType(TextField).at(0), '1500');
-        await tester.ensureVisible(find.text('Apply COD Charges'));
-        await tester.tap(find.text('Apply COD Charges'));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField).at(1), '40');
-        await tester.pumpAndSettle();
-
-        // Switch to Table Ordering (QR) and select Show Selected Only
-        await tester.ensureVisible(find.text('Table Ordering (QR)'));
-        await tester.tap(find.text('Table Ordering (QR)'));
+        // Update inline UPI ID, enable Allow Partial Payment, set Minimum Online Payment = 25% & Max COD Limit = 1500
+        await tester.enterText(
+          find.byKey(const ValueKey('payment_upi_input')),
+          'yourbusiness@okicici',
+        );
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('Show Selected Only'));
-        await tester.tap(find.text('Show Selected Only'));
+        await tester.ensureVisible(find.text('Allow Partial Payment'));
+        await tester.tap(find.text('Allow Partial Payment'));
         await tester.pumpAndSettle();
 
-        // Save Payment Settings
-        await tester.tap(find.text('Save Payment Settings'));
+        await tester.enterText(
+          find.byKey(const ValueKey('payment_min_online_input')),
+          '25',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('payment_cod_limit_input')),
+          '1500',
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to Table QR Order and select Show as Dropdown
+        await tester.ensureVisible(find.text('Table QR Order'));
+        await tester.tap(find.text('Table QR Order'));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('Show as Dropdown'));
+        await tester.tap(find.text('Show as Dropdown'));
+        await tester.pumpAndSettle();
+
+        // Save Settings
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('payment_save_button')),
+        );
+        await tester.tap(find.byKey(const ValueKey('payment_save_button')));
         await tester.pumpAndSettle();
 
         expect(savedModel, isNotNull);
         expect(savedModel!.configured, isTrue);
         expect(savedModel!.activeScope, 'table_qr');
+        expect(savedModel!.profile.upiId, 'yourbusiness@okicici');
         expect(savedModel!.profile.codLimit, 1500);
-        expect(savedModel!.profile.applyCodCharges, isTrue);
-        expect(savedModel!.profile.codChargeAmount, 40);
-        expect(savedModel!.tableQr.showOptionsMode, 'selected_only');
+        expect(savedModel!.profile.codPaymentMode, 'partial');
+        expect(savedModel!.profile.minOnlinePaymentType, 'percent');
+        expect(savedModel!.profile.minOnlinePaymentValue, 25);
+        expect(savedModel!.tableQr.showOptionsMode, 'dropdown');
         expect(savedModel!.tableQr.defaultMethod, 'pay_at_store');
       },
     );

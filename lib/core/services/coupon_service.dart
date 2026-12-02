@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../features/coupon/domain/coupon_engine.dart';
 import '../database/database_service.dart';
 import '../models/coupon_model.dart';
 import '../network/api_client.dart';
@@ -70,6 +71,119 @@ class CouponService {
         debugPrint('[CouponService] _mergeFromCloud notice: $e');
       }
     }
+  }
+
+  bool _isOfflineOrServerError(Object error) {
+    if (error is! ApiException) return true;
+    final status = error.statusCode;
+    return status == null ||
+        status >= 500 ||
+        error.code == 'CONNECTION_ERROR' ||
+        error.code == 'TIMEOUT' ||
+        error.code == 'UNKNOWN_NETWORK_ERROR';
+  }
+
+  CouponModel? _findCachedCouponByCode(String code) {
+    final upper = code.trim().toUpperCase();
+    if (upper.isEmpty) return null;
+    for (final c in _cachedCoupons) {
+      if (c.code.trim().toUpperCase() == upper) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  List<CouponModel> _filterCouponList(
+    List<CouponModel> source, {
+    String? search,
+    String? status,
+  }) {
+    var filtered = List<CouponModel>.from(source);
+    if (search != null && search.trim().isNotEmpty) {
+      final q = search.trim().toLowerCase();
+      filtered = filtered
+          .where((c) =>
+              c.code.toLowerCase().contains(q) ||
+              c.title.toLowerCase().contains(q) ||
+              c.description.toLowerCase().contains(q))
+          .toList();
+    }
+    if (status != null && status.isNotEmpty && status != 'all') {
+      filtered = filtered.where((c) {
+        switch (status) {
+          case 'active':
+            return c.lifecycleStatus == CouponLifecycleStatus.active;
+          case 'scheduled':
+            return c.lifecycleStatus == CouponLifecycleStatus.scheduled;
+          case 'expired':
+            return c.lifecycleStatus == CouponLifecycleStatus.expired;
+          case 'inactive':
+          case 'paused':
+            return c.lifecycleStatus == CouponLifecycleStatus.paused;
+          default:
+            return true;
+        }
+      }).toList();
+    }
+    return filtered;
+  }
+
+  Future<CouponValidationResult?> _evaluateLocalCoupon({
+    required String code,
+    required double cartSubtotal,
+    String? orderType,
+    String? channel,
+    List<Map<String, dynamic>>? cartItems,
+    bool mergeCloudIfMissing = true,
+  }) async {
+    var found = _findCachedCouponByCode(code);
+    if (found == null && mergeCloudIfMissing) {
+      await _mergeFromCloud();
+      found = _findCachedCouponByCode(code);
+    }
+    if (found == null) return null;
+    if (found.campaignId != null) {
+      return const CouponValidationResult(
+        valid: false,
+        campaignManaged: true,
+        message: 'Reconnect to validate this campaign offer.',
+      );
+    }
+    final offerChannel = channel == 'online'
+        ? OfferChannel.online
+        : (channel == 'table_qr' ? OfferChannel.tableQr : OfferChannel.pos);
+    final lines = (cartItems ?? const <Map<String, dynamic>>[])
+        .map(
+          (m) => OfferCartLine(
+            productId: (m['productId'] ?? m['id'] ?? '').toString(),
+            name: (m['name'] ?? '').toString(),
+            category: (m['category'] ?? '').toString(),
+            unitPrice: (m['price'] as num?)?.toDouble() ?? 0.0,
+            quantity: (m['quantity'] as num?)?.toInt() ?? 1,
+          ),
+        )
+        .toList();
+    final eval = CouponEngine.evaluate(
+      found,
+      OfferCartContext(
+        subtotal: cartSubtotal,
+        items: lines,
+        orderType: orderType ?? 'dineIn',
+        channel: offerChannel,
+      ),
+    );
+    return CouponValidationResult(
+      valid: eval.valid,
+      code: found.code,
+      discountAmount: eval.discountAmount,
+      discountType: found.discountType,
+      discountValue: found.discountValue,
+      message: eval.message,
+      freeGiftName: eval.freeGiftName,
+      freeGiftQty: eval.freeGiftQuantity,
+      coupon: found,
+    );
   }
 
   /// Initialize local memory cache from persistent SharedPreferences
@@ -161,16 +275,24 @@ class CouponService {
         }
 
         final coupons = list.map((e) => CouponModel.fromJson(e as Map<String, dynamic>)).toList();
+        final serverCodes = coupons.map((c) => c.code.toUpperCase()).toSet();
+        final localOnlyCoupons = _cachedCoupons
+            .where((c) =>
+                (c.id.isEmpty || c.id.startsWith('local_')) &&
+                !serverCodes.contains(c.code.toUpperCase()))
+            .toList();
 
-        // Update local cache for default list queries
+        // Update local cache for default list queries while preserving unsynced local coupons
         if (page == 1 && (search == null || search.trim().isEmpty) && (status == null || status == 'all')) {
-          _cachedCoupons = List.from(coupons);
+          _cachedCoupons = [...localOnlyCoupons, ...coupons];
           _saveCacheToPrefs();
           _syncToCloud();
         } else {
           // Merge newly fetched coupons into cache
           for (final c in coupons) {
-            final idx = _cachedCoupons.indexWhere((existing) => existing.id == c.id);
+            final idx = _cachedCoupons.indexWhere(
+              (existing) => existing.id == c.id || existing.code.toUpperCase() == c.code.toUpperCase(),
+            );
             if (idx != -1) {
               _cachedCoupons[idx] = c;
             } else {
@@ -181,9 +303,15 @@ class CouponService {
           _syncToCloud();
         }
 
+        final matchingLocal = page == 1
+            ? _filterCouponList(localOnlyCoupons, search: search, status: status)
+            : const <CouponModel>[];
+        final combinedCoupons = [...matchingLocal, ...coupons];
+        final baseTotal = (pagination['total'] as num?)?.toInt() ?? coupons.length;
+
         return CouponPaginatedResult(
-          coupons: coupons,
-          total: (pagination['total'] as num?)?.toInt() ?? coupons.length,
+          coupons: combinedCoupons,
+          total: baseTotal + matchingLocal.length,
           page: (pagination['page'] as num?)?.toInt() ?? page,
           totalPages: (pagination['totalPages'] as num?)?.toInt() ?? 1,
         );
@@ -193,21 +321,11 @@ class CouponService {
       debugPrint('[CouponService] getCoupons network fetch failed or timed out: $e');
       // If we have cached coupons, fallback immediately to offline cache instead of failing or getting stuck
       if (_cachedCoupons.isNotEmpty) {
-        var filtered = List<CouponModel>.from(_cachedCoupons);
-        if (search != null && search.trim().isNotEmpty) {
-          final q = search.trim().toLowerCase();
-          filtered = filtered.where((c) =>
-              c.code.toLowerCase().contains(q) ||
-              c.title.toLowerCase().contains(q) ||
-              c.description.toLowerCase().contains(q)).toList();
-        }
-        if (status != null && status.isNotEmpty && status != 'all') {
-          if (status == 'active') {
-            filtered = filtered.where((c) => c.isActive && !c.isExpired).toList();
-          } else if (status == 'inactive') {
-            filtered = filtered.where((c) => !c.isActive).toList();
-          }
-        }
+        final filtered = _filterCouponList(
+          _cachedCoupons,
+          search: search,
+          status: status,
+        );
         return CouponPaginatedResult(
           coupons: filtered,
           total: filtered.length,
@@ -222,13 +340,16 @@ class CouponService {
 
   /// Create a new coupon
   Future<CouponModel> createCoupon(CouponModel coupon) async {
+    await initCache();
     try {
       final res = await _client
           .post('/coupons', data: coupon.toJson())
           .timeout(const Duration(seconds: 5));
       if (res != null && res['success'] == true && res['data'] != null) {
         final created = CouponModel.fromJson(res['data'] as Map<String, dynamic>);
-        _cachedCoupons.removeWhere((c) => c.id == created.id || c.code == created.code);
+        _cachedCoupons.removeWhere(
+          (c) => c.id == created.id || c.code.toUpperCase() == created.code.toUpperCase(),
+        );
         _cachedCoupons.insert(0, created);
         _saveCacheToPrefs();
         _syncToCloud();
@@ -237,11 +358,13 @@ class CouponService {
       throw ApiException(message: res?['message'] ?? 'Failed to create coupon');
     } catch (e) {
       debugPrint('[CouponService] createCoupon error: $e');
-      if (e is! ApiException) {
+      if (_isOfflineOrServerError(e)) {
         final localCoupon = coupon.copyWith(
           id: coupon.id.isNotEmpty ? coupon.id : 'local_${DateTime.now().millisecondsSinceEpoch}',
         );
-        _cachedCoupons.removeWhere((c) => c.code == localCoupon.code);
+        _cachedCoupons.removeWhere(
+          (c) => c.code.toUpperCase() == localCoupon.code.toUpperCase(),
+        );
         _cachedCoupons.insert(0, localCoupon);
         _saveCacheToPrefs();
         _syncToCloud();
@@ -337,59 +460,95 @@ class CouponService {
     required String code,
     required double cartSubtotal,
     String? orderType,
+    String? channel, // 'pos' | 'online' | 'table_qr'
     String? customerId,
     List<Map<String, dynamic>>? cartItems,
   }) async {
+    await initCache();
     try {
       final res = await _client.post('/coupons/validate', data: {
         'code': code.trim().toUpperCase(),
         'cartSubtotal': cartSubtotal,
         'orderType': ?orderType,
+        'channel': ?channel,
         'customerId': ?customerId,
         'cartItems': ?cartItems,
       }).timeout(const Duration(seconds: 4));
 
       if (res != null) {
-        return CouponValidationResult.fromJson(res as Map<String, dynamic>);
+        final parsed = CouponValidationResult.fromJson(res as Map<String, dynamic>);
+        if (parsed.valid) {
+          return parsed;
+        }
+        if (!parsed.campaignManaged) {
+          final localCached = _findCachedCouponByCode(code);
+          if (localCached != null &&
+              (localCached.id.isEmpty || localCached.id.startsWith('local_'))) {
+            final localResult = await _evaluateLocalCoupon(
+              code: code,
+              cartSubtotal: cartSubtotal,
+              orderType: orderType,
+              channel: channel,
+              cartItems: cartItems,
+              mergeCloudIfMissing: false,
+            );
+            if (localResult != null) return localResult;
+          }
+        }
+        return parsed;
       }
       return const CouponValidationResult(valid: false, message: 'Invalid response from server');
     } on ApiException catch (e) {
+      final localCached = _findCachedCouponByCode(code);
+      final isLocalOnly = localCached != null &&
+          (localCached.id.isEmpty || localCached.id.startsWith('local_'));
+      if (_isOfflineOrServerError(e) || isLocalOnly) {
+        debugPrint('[CouponService] validateCoupon fallback ($e), checking local cache');
+        final localResult = await _evaluateLocalCoupon(
+          code: code,
+          cartSubtotal: cartSubtotal,
+          orderType: orderType,
+          channel: channel,
+          cartItems: cartItems,
+        );
+        if (localResult != null) return localResult;
+        if (_isOfflineOrServerError(e)) {
+          return CouponValidationResult(valid: false, message: 'Coupon "$code" not found offline.');
+        }
+      }
       return CouponValidationResult(valid: false, message: e.message);
     } catch (e) {
       debugPrint('[CouponService] validateCoupon network error ($e), checking local cache');
-      // Offline fallback validation from local cache
-      final found = _cachedCoupons.where((c) => c.code.toUpperCase() == code.trim().toUpperCase()).firstOrNull;
-      if (found?.campaignId != null) {
-        return const CouponValidationResult(valid: false, campaignManaged: true, message: 'Reconnect to validate this campaign offer.');
-      }
-      if (found != null && found.isActive && !found.isExpired) {
-        if (found.minCartAmount > 0 && cartSubtotal < found.minCartAmount) {
-          return CouponValidationResult(
-            valid: false,
-            message: 'Minimum order amount of ₹${found.minCartAmount.toStringAsFixed(0)} required',
-          );
-        }
-        double discount = 0.0;
-        if (found.isPercentage) {
-          discount = (cartSubtotal * found.discountValue) / 100.0;
-          if (found.maxDiscountAmount != null && found.maxDiscountAmount! > 0) {
-            discount = discount > found.maxDiscountAmount! ? found.maxDiscountAmount! : discount;
-          }
-        } else {
-          discount = found.discountValue > cartSubtotal ? cartSubtotal : found.discountValue;
-        }
-        return CouponValidationResult(
-          valid: true,
-          code: found.code,
-          discountAmount: discount,
-          discountType: found.discountType,
-          discountValue: found.discountValue,
-          message: 'Coupon applied successfully',
-          coupon: found,
-        );
-      }
-      return CouponValidationResult(valid: false, message: e.toString());
+      final localResult = await _evaluateLocalCoupon(
+        code: code,
+        cartSubtotal: cartSubtotal,
+        orderType: orderType,
+        channel: channel,
+        cartItems: cartItems,
+      );
+      return localResult ??
+          CouponValidationResult(valid: false, message: 'Coupon "$code" not found offline.');
     }
+  }
+
+  /// Recommend the best eligible offers for a live cart using CouponEngine
+  OfferRecommendationResult recommendBestOffers({
+    required double cartSubtotal,
+    List<OfferCartLine> items = const [],
+    String orderType = 'dineIn',
+    OfferChannel channel = OfferChannel.pos,
+    List<CouponModel>? couponsOverride,
+  }) {
+    final source = couponsOverride ?? _cachedCoupons;
+    return CouponEngine.recommendOffers(
+      source,
+      OfferCartContext(
+        subtotal: cartSubtotal,
+        items: items,
+        orderType: orderType,
+        channel: channel,
+      ),
+    );
   }
 
   /// Get redemptions for a specific coupon

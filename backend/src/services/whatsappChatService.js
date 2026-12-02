@@ -537,6 +537,10 @@ class WhatsAppChatService {
       renderedText = '👋 Welcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification from the Cloud API, hosted by Meta. Thank you for taking the time to test with us.';
     } else if (templateName === 'ebill_receipt' && Array.isArray(parameters) && parameters.length >= 4) {
       renderedText = `🧾 *Digital Bill Receipt*\nHello ${parameters[0] || 'Valued Customer'},\n\nYour bill from ${parameters[1] || 'Our Store'} has been generated successfully.\n\nBill Number: ${parameters[2] || ''}\nBill Date: ${parameters[3] || ''}\nTotal Amount: ₹${parameters[4] || '0.00'}\nPayment Status: ${parameters[5] || 'Paid'}\nPayment Mode: ${parameters[6] || 'UPI'}\n\nThank you for your purchase. Please keep this message for your records.`;
+    } else if (templateName === 'loyalty_cashback_redeemed' && Array.isArray(parameters) && parameters.length >= 4) {
+      renderedText = `Hi,\n\nYour cashback redeemed for your recent purchase at *${parameters[0] || 'Our Store'}*.\n\nCashback Redeemed: *₹ ${parameters[1] || '0'}*\nCashback Earned: *₹ ${parameters[2] || '0'}*\nUpdated Balance: *₹ ${parameters[3] || '0'}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!`;
+    } else if (templateName === 'loyalty_cashback_earned' && Array.isArray(parameters) && parameters.length >= 4) {
+      renderedText = `Hi ${parameters[0] || 'Valued Customer'},\n\nCashback has been credited for your recent purchase at *${parameters[2] || 'Our Store'}*.\n\nCashback Earned: *₹ ${parameters[1] || '0'}*\nUpdated Balance: *₹ ${parameters[3] || '0'}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!`;
     } else if (Array.isArray(parameters) && parameters.length > 0) {
       renderedText = `📋 Template: ${templateName}\n${parameters.map((p, idx) => `{{${idx + 1}}}: ${p}`).join(', ')}`;
     }

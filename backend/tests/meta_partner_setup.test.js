@@ -173,4 +173,44 @@ test('partner status and templates fall back to channel wabaId when whatsappSett
   const tpl = await service.getTemplates(tenant);
   expect(fetch.mock.calls[1][0]).toContain('/444001/message_templates');
   expect(tpl.templates.some(t => t.name === 'loyalty_cashback_earned' && t.isLiveSynced)).toBe(true);
+  expect(tpl.templates.some(t => t.name === 'loyalty_cashback_redeemed' && t.category === 'UTILITY' && !t.isLiveSynced)).toBe(true);
+});
+
+test('syncDefaultTemplates submits cashback earned and redeemed templates strictly in UTILITY category', async () => {
+  const readyChannel = { ...channel, isActive: true, pinRegistered: true, webhookSubscribed: true };
+  Business.findById.mockReturnValue({ lean: async () => business({
+    whatsappSettings: { enabled: true, accessToken: 'tenant-token', phoneNumberId: '555001', wabaId: '444001' },
+    metaPartnerSettings: { channels: [readyChannel] },
+  }) });
+
+  fetch
+    .mockResolvedValueOnce(response({ data: [] })) // initial getTemplates
+    .mockResolvedValueOnce(response({ id: 'tpl_1', status: 'PENDING' }))
+    .mockResolvedValueOnce(response({ id: 'tpl_2', status: 'PENDING' }))
+    .mockResolvedValueOnce(response({ id: 'tpl_3', status: 'PENDING' }))
+    .mockResolvedValueOnce(response({ id: 'tpl_4', status: 'PENDING' }))
+    .mockResolvedValueOnce(response({ id: 'tpl_5', status: 'PENDING' }));
+
+  const res = await service.syncDefaultTemplates(tenant);
+  expect(res.success).toBe(true);
+  expect(res.submittedCount).toBe(5);
+
+  const postPayloads = fetch.mock.calls.slice(1).map((c) => JSON.parse(c[1].body));
+  const earned = postPayloads.find((p) => p.name === 'loyalty_cashback_earned');
+  const redeemed = postPayloads.find((p) => p.name === 'loyalty_cashback_redeemed');
+
+  expect(earned).toBeDefined();
+  expect(earned.category).toBe('UTILITY');
+  expect(earned.allow_category_change).toBe(false);
+  expect(earned.components[0].text).toContain('Cashback Earned: *₹ {{2}}*');
+  expect(earned.components[0].text).toContain('Updated Balance: *₹ {{4}}*');
+  expect(earned.components[0].example.body_text[0]).toHaveLength(4);
+
+  expect(redeemed).toBeDefined();
+  expect(redeemed.category).toBe('UTILITY');
+  expect(redeemed.allow_category_change).toBe(false);
+  expect(redeemed.components[0].text).toContain('Cashback Redeemed: *₹ {{2}}*');
+  expect(redeemed.components[0].text).toContain('Cashback Earned: *₹ {{3}}*');
+  expect(redeemed.components[0].text).toContain('Updated Balance: *₹ {{4}}*');
+  expect(redeemed.components[0].example.body_text[0]).toHaveLength(4);
 });

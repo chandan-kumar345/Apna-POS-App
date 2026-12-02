@@ -993,7 +993,7 @@ class _StaffSettingsScreenState extends State<StaffSettingsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 650;
+    final isMobile = MediaQuery.sizeOf(context).width < 650;
 
     return Theme(
       data: ThemeData.light().copyWith(

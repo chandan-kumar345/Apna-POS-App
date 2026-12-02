@@ -1142,8 +1142,7 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
     final double cgstAmount = order.taxAmount / 2;
     final double sgstAmount = order.taxAmount / 2;
 
-    final mediaQuery = MediaQuery.of(context);
-    final screenSize = mediaQuery.size;
+    final screenSize = MediaQuery.sizeOf(context);
     final isSmallPhone = screenSize.width < 380;
     final isLandscape = screenSize.width > screenSize.height;
 

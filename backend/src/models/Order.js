@@ -134,7 +134,41 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    loyaltyDiscountAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    loyaltyPointsRedeemed: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    loyaltyStageId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    loyaltyRedeemed: {
+      type: Boolean,
+      default: false,
+    },
     codCharge: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    codPaymentMode: {
+      type: String,
+      enum: ['full', 'partial', ''],
+      default: '',
+    },
+    codAdvanceAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    codBalanceDue: {
       type: Number,
       default: 0,
       min: 0,

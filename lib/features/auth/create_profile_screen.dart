@@ -174,7 +174,7 @@ class _CreateProfileScreenState extends State<CreateProfileScreen> {
             }).toList();
 
             return Container(
-              height: MediaQuery.of(context).size.height * 0.7,
+              height: MediaQuery.sizeOf(context).height * 0.7,
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: Column(
                 children: [

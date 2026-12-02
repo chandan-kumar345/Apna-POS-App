@@ -249,8 +249,19 @@ class StorefrontController {
       const categoryNames = [...new Set(categories.length
         ? categories.map(c => c.name).filter(Boolean)
         : products.map(p => p.category).filter(Boolean))];
-      let banners = (config.banners || []).filter(b => b.isActive !== false)
-        .sort((a,b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+      const now = new Date();
+      let banners = (config.banners || []).filter((b) => {
+        if (b.isActive === false) return false;
+        if (b.startDate && new Date(b.startDate) > now) return false;
+        if (b.endDate) {
+          const end = new Date(b.endDate);
+          if (end.getHours() === 0 && end.getMinutes() === 0 && end.getSeconds() === 0) {
+            end.setHours(23, 59, 59, 999);
+          }
+          if (end < now) return false;
+        }
+        return true;
+      }).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
 
       if (banners.length === 0) {
         banners = [{
@@ -535,6 +546,9 @@ class StorefrontController {
         taxAmount: orderPayload.taxAmount || 0,
         deliveryCharge: effectiveDeliveryCharge,
         codCharge: effectiveCodCharge,
+        codPaymentMode: paymentCheck.codPaymentMode || '',
+        codAdvanceAmount: paymentCheck.advanceOnlineAmount || 0,
+        codBalanceDue: paymentCheck.remainingCodAmount || 0,
         paymentChannel: paymentCheck.channel,
         totalAmount: effectiveTotalAmount,
         paymentMethod: paymentCheck.normalizedMethod,
