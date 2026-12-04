@@ -249,9 +249,18 @@ class StorefrontController {
       const categoryNames = [...new Set(categories.length
         ? categories.map(c => c.name).filter(Boolean)
         : products.map(p => p.category).filter(Boolean))];
+      // Parse optional table ordering query parameters (e.g. ?R=R1&T=T01)
+      const tableQuery = (req.query.T || req.query.t || req.query.table || req.query.tableNumber || '').toString().trim();
+      const restaurantCodeQuery = (req.query.R || req.query.r || req.query.restaurant || '').toString().trim();
+      const isTableQrRequest = Boolean(tableQuery);
+
       const now = new Date();
-      let banners = (config.banners || []).filter((b) => {
+      const configuredBanners = config.banners || [];
+      let banners = configuredBanners.filter((b) => {
         if (b.isActive === false) return false;
+        const showInOnlineStore = b.showInOnlineStore !== false;
+        const showInTableQr = b.showInTableQr !== false;
+        if (isTableQrRequest ? !showInTableQr : !showInOnlineStore) return false;
         if (b.startDate && new Date(b.startDate) > now) return false;
         if (b.endDate) {
           const end = new Date(b.endDate);
@@ -263,7 +272,7 @@ class StorefrontController {
         return true;
       }).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
 
-      if (banners.length === 0) {
+      if (configuredBanners.length === 0 && banners.length === 0) {
         banners = [{
           id: 'combo-hero',
           headline: 'COMBO DELIGHT BOX',
@@ -275,13 +284,12 @@ class StorefrontController {
           ctaLink: '',
           imageUrl: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=900&auto=format&fit=crop&q=80',
           isActive: true,
+          showInOnlineStore: true,
+          showInTableQr: true,
           displayOrder: 0,
         }];
       }
 
-      // Parse optional table ordering query parameters (e.g. ?R=R1&T=T01)
-      const tableQuery = (req.query.T || req.query.t || req.query.table || req.query.tableNumber || '').toString().trim();
-      const restaurantCodeQuery = (req.query.R || req.query.r || req.query.restaurant || '').toString().trim();
       let tableInfo = null;
       if (tableQuery) {
         const cleanTable = tableQuery.toUpperCase();

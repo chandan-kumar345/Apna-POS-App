@@ -30,6 +30,10 @@ import 'widgets/pos_product_detail_dialog.dart';
 
 enum ManualItemPersistenceMode { temporary, permanent }
 
+const Color _posButtonBlue = Color(0xFF205284);
+const Color _posButtonBlueSoft = Color(0xFFEBF3FC);
+const Color _posButtonBlueBorder = Color(0xFFC3D7EC);
+
 class PosRegisterScreen extends StatefulWidget {
   /// Whether the POS register screen is actively open and mounted
   static bool isPosScreenActive = false;
@@ -1130,7 +1134,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         mainAxisSize: width != null ? MainAxisSize.max : MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Circular Solid Dark Blue Minus Button
+          // Circular Solid Slate-Navy Minus Button
           GestureDetector(
             onTap: onDecrement,
             behavior: HitTestBehavior.opaque,
@@ -1138,7 +1142,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               width: buttonSize,
               height: buttonSize,
               decoration: const BoxDecoration(
-                color: Color(0xFF0F2B48),
+                color: _posButtonBlue,
                 shape: BoxShape.circle,
               ),
               child: Center(
@@ -1180,7 +1184,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               ),
             ),
 
-          // Circular Solid Dark Blue Plus Button
+          // Circular Solid Slate-Navy Plus Button
           GestureDetector(
             onTap: onIncrement,
             behavior: HitTestBehavior.opaque,
@@ -1188,7 +1192,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               width: buttonSize,
               height: buttonSize,
               decoration: const BoxDecoration(
-                color: Color(0xFF0F2B48),
+                color: _posButtonBlue,
                 shape: BoxShape.circle,
               ),
               child: Center(
@@ -5808,19 +5812,19 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // 1. Header with Soft Cyan Icon Box, Title, and Circular Close (X) Button
+                        // 1. Header with Soft Blue Icon Box, Title, and Circular Close (X) Button
                         Row(
                           children: [
                             Container(
                               width: 34,
                               height: 34,
                               decoration: BoxDecoration(
-                                color: const Color(0xFFE0F2FE),
+                                color: _posButtonBlueSoft,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: const Color(0xFFBAE6FD), width: 1.0),
+                                border: Border.all(color: _posButtonBlueBorder, width: 1.0),
                               ),
                               child: const Center(
-                                child: Icon(Icons.local_offer_rounded, color: Color(0xFF0284C7), size: 18),
+                                child: Icon(Icons.local_offer_rounded, color: _posButtonBlue, size: 18),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -5870,15 +5874,15 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
-                                colors: [Color(0xFF0F2B48), Color(0xFF1E3A8A)],
+                                colors: [_posButtonBlue, Color(0xFF163D65)],
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                               ),
                               borderRadius: BorderRadius.circular(12),
-                              boxShadow: const [
+                              boxShadow: [
                                 BoxShadow(
-                                  color: Color(0x180F2B48),
-                                  offset: Offset(0, 2),
+                                  color: _posButtonBlue.withValues(alpha: 0.22),
+                                  offset: const Offset(0, 2),
                                   blurRadius: 4,
                                 ),
                               ],
@@ -5916,7 +5920,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 ElevatedButton(
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: Colors.white,
-                                    foregroundColor: const Color(0xFF0F2B48),
+                                    foregroundColor: _posButtonBlue,
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                     elevation: 0,
@@ -6015,7 +6019,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                                             decoration: BoxDecoration(
                                               color: (tempDiscountMode == 'percent' || tempDiscountMode == '%')
-                                                  ? const Color(0xFF0F2B48)
+                                                  ? _posButtonBlue
                                                   : Colors.transparent,
                                               borderRadius: BorderRadius.circular(14),
                                             ),
@@ -6038,7 +6042,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                                             decoration: BoxDecoration(
                                               color: (tempDiscountMode == 'flat' || tempDiscountMode == '₹')
-                                                  ? const Color(0xFF0F2B48)
+                                                  ? _posButtonBlue
                                                   : Colors.transparent,
                                               borderRadius: BorderRadius.circular(14),
                                             ),
@@ -6083,7 +6087,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         style: const TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w900,
-                                          color: Color(0xFF0F2B48),
+                                          color: _posButtonBlue,
                                         ),
                                       ),
                                     ),
@@ -6093,7 +6097,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         controller: discCtrl,
                                         scrollPadding: const EdgeInsets.only(bottom: 90),
                                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                        cursorColor: const Color(0xFF0F2B48),
+                                        cursorColor: _posButtonBlue,
                                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                                         decoration: InputDecoration(
                                           hintText: (tempDiscountMode == 'percent' || tempDiscountMode == '%') ? '10' : '50',
@@ -6127,7 +6131,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                                     ? 'Discount of ${(tempDiscountMode == "percent" || tempDiscountMode == "%") ? "$val%" : "₹$val"} Applied!'
                                                     : 'Discount reset.'),
                                                 duration: const Duration(seconds: 1),
-                                                backgroundColor: const Color(0xFF0F2B48),
+                                                backgroundColor: _posButtonBlue,
                                                 behavior: SnackBarBehavior.floating,
                                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                               ),
@@ -6135,7 +6139,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                           }
                                         },
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF0F2B48),
+                                          backgroundColor: _posButtonBlue,
                                           elevation: 0,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -6223,7 +6227,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w900,
-                                          color: Color(0xFF0F2B48),
+                                          color: _posButtonBlue,
                                         ),
                                       ),
                                     ),
@@ -6233,7 +6237,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         controller: tipCtrl,
                                         scrollPadding: const EdgeInsets.only(bottom: 90),
                                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                        cursorColor: const Color(0xFF0F2B48),
+                                        cursorColor: _posButtonBlue,
                                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                                         decoration: const InputDecoration(
                                           hintText: '10',
@@ -6256,14 +6260,14 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                             SnackBar(
                                               content: Text(val > 0 ? 'Tip of ₹${val.toStringAsFixed(0)} Added!' : 'Tip cleared.'),
                                               duration: const Duration(seconds: 1),
-                                              backgroundColor: const Color(0xFF0F2B48),
+                                              backgroundColor: _posButtonBlue,
                                               behavior: SnackBarBehavior.floating,
                                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                             ),
                                           );
                                         },
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF0F2B48),
+                                          backgroundColor: _posButtonBlue,
                                           elevation: 0,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -6306,12 +6310,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     width: 30,
                                     height: 30,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFEEF2FF),
+                                      color: _posButtonBlueSoft,
                                       borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: const Color(0xFFC7D2FE), width: 1.0),
+                                      border: Border.all(color: _posButtonBlueBorder, width: 1.0),
                                     ),
                                     child: const Center(
-                                      child: Icon(Icons.delivery_dining_rounded, color: Color(0xFF4F46E5), size: 16),
+                                      child: Icon(Icons.delivery_dining_rounded, color: _posButtonBlue, size: 16),
                                     ),
                                   ),
                                   const SizedBox(width: 8),
@@ -6329,7 +6333,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFEEF2FF),
+                                        color: _posButtonBlueSoft,
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                       child: Text(
@@ -6337,7 +6341,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w800,
-                                          color: Color(0xFF4F46E5),
+                                          color: _posButtonBlue,
                                         ),
                                       ),
                                     ),
@@ -6350,94 +6354,48 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 scrollDirection: Axis.horizontal,
                                 child: Row(
                                   children: [
-                                    InkWell(
-                                      onTap: () {
-                                        setDialogState(() {
-                                          tempExtraChargeVal = 40.0;
-                                          tempExtraChargeLabel = 'Delivery Charge';
-                                          extraChargeCtrl.text = '40';
-                                        });
-                                      },
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: tempExtraChargeVal == 40.0 ? const Color(0xFF4F46E5) : const Color(0xFFEEF2FF),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color: tempExtraChargeVal == 40.0 ? const Color(0xFF4F46E5) : const Color(0xFFC7D2FE),
+                                    for (final preset in const [
+                                      (amount: 40.0, label: 'Delivery Charge', text: 'Delivery ₹40'),
+                                      (amount: 20.0, label: 'Packaging Charge', text: 'Packaging ₹20'),
+                                      (amount: 30.0, label: 'Service Charge', text: 'Service ₹30'),
+                                    ]) ...[
+                                      InkWell(
+                                        onTap: () {
+                                          setDialogState(() {
+                                            tempExtraChargeVal = preset.amount;
+                                            tempExtraChargeLabel = preset.label;
+                                            extraChargeCtrl.text = preset.amount.toStringAsFixed(0);
+                                          });
+                                        },
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                          decoration: BoxDecoration(
+                                            color: tempExtraChargeVal == preset.amount
+                                                ? _posButtonBlue
+                                                : _posButtonBlueSoft,
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: tempExtraChargeVal == preset.amount
+                                                  ? _posButtonBlue
+                                                  : _posButtonBlueBorder,
+                                            ),
                                           ),
-                                        ),
-                                        child: Text(
-                                          'Delivery ₹40',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: tempExtraChargeVal == 40.0 ? Colors.white : const Color(0xFF4F46E5),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    InkWell(
-                                      onTap: () {
-                                        setDialogState(() {
-                                          tempExtraChargeVal = 20.0;
-                                          tempExtraChargeLabel = 'Packaging Charge';
-                                          extraChargeCtrl.text = '20';
-                                        });
-                                      },
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: tempExtraChargeVal == 20.0 ? const Color(0xFF4F46E5) : const Color(0xFFEEF2FF),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color: tempExtraChargeVal == 20.0 ? const Color(0xFF4F46E5) : const Color(0xFFC7D2FE),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'Packaging ₹20',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: tempExtraChargeVal == 20.0 ? Colors.white : const Color(0xFF4F46E5),
+                                          child: Text(
+                                            preset.text,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: tempExtraChargeVal == preset.amount
+                                                  ? Colors.white
+                                                  : _posButtonBlue,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    InkWell(
-                                      onTap: () {
-                                        setDialogState(() {
-                                          tempExtraChargeVal = 30.0;
-                                          tempExtraChargeLabel = 'Service Charge';
-                                          extraChargeCtrl.text = '30';
-                                        });
-                                      },
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: tempExtraChargeVal == 30.0 ? const Color(0xFF4F46E5) : const Color(0xFFEEF2FF),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color: tempExtraChargeVal == 30.0 ? const Color(0xFF4F46E5) : const Color(0xFFC7D2FE),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          'Service ₹30',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: tempExtraChargeVal == 30.0 ? Colors.white : const Color(0xFF4F46E5),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    if (tempExtraChargeVal > 0) ...[
                                       const SizedBox(width: 6),
+                                    ],
+                                    if (tempExtraChargeVal > 0) ...[
                                       InkWell(
                                         onTap: () {
                                           setDialogState(() {
@@ -6484,7 +6442,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w900,
-                                          color: Color(0xFF0F2B48),
+                                          color: _posButtonBlue,
                                         ),
                                       ),
                                     ),
@@ -6494,7 +6452,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         controller: extraChargeCtrl,
                                         scrollPadding: const EdgeInsets.only(bottom: 90),
                                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                        cursorColor: const Color(0xFF0F2B48),
+                                        cursorColor: _posButtonBlue,
                                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                                         decoration: const InputDecoration(
                                           hintText: '40',
@@ -6517,14 +6475,14 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                             SnackBar(
                                               content: Text(val > 0 ? 'Additional charge of ₹${val.toStringAsFixed(0)} set!' : 'Charge cleared.'),
                                               duration: const Duration(seconds: 1),
-                                              backgroundColor: const Color(0xFF0F2B48),
+                                              backgroundColor: _posButtonBlue,
                                               behavior: SnackBarBehavior.floating,
                                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                             ),
                                           );
                                         },
                                         style: ElevatedButton.styleFrom(
-                                          backgroundColor: const Color(0xFF0F2B48),
+                                          backgroundColor: _posButtonBlue,
                                           elevation: 0,
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -6607,7 +6565,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         color: Color(0xFFF1F5F9),
                                         borderRadius: BorderRadius.horizontal(left: Radius.circular(9)),
                                       ),
-                                      child: const Icon(Icons.sell_outlined, size: 16, color: Color(0xFF0F2B48)),
+                                      child: const Icon(Icons.sell_outlined, size: 16, color: _posButtonBlue),
                                     ),
                                     Container(width: 1, color: const Color(0xFFCBD5E1)),
                                       Expanded(
@@ -6615,7 +6573,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                           controller: couponCtrl,
                                           scrollPadding: const EdgeInsets.only(bottom: 90),
                                           textCapitalization: TextCapitalization.characters,
-                                          cursorColor: const Color(0xFF0F2B48),
+                                          cursorColor: _posButtonBlue,
                                           onChanged: (_) => setDialogState(() {
                                             if (couponStatusIsError) {
                                               couponStatusMsg = null;
@@ -6662,7 +6620,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                                   couponCtrl.text,
                                                 ),
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor: const Color(0xFF0F2B48),
+                                            backgroundColor: _posButtonBlue,
                                             elevation: 0,
                                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -6790,12 +6748,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                                       decoration: BoxDecoration(
                                                         color: isApplied
                                                             ? const Color(0xFF10B981)
-                                                            : (isBest ? const Color(0xFFEFF6FF) : const Color(0xFFFEF3C7)),
+                                                            : (isBest ? _posButtonBlueSoft : const Color(0xFFFEF3C7)),
                                                         borderRadius: BorderRadius.circular(8),
                                                         border: Border.all(
                                                           color: isApplied
                                                               ? const Color(0xFF10B981)
-                                                              : (isBest ? const Color(0xFF1565FF) : const Color(0xFFFDE68A)),
+                                                              : (isBest ? _posButtonBlueBorder : const Color(0xFFFDE68A)),
                                                         ),
                                                       ),
                                                       child: Text(
@@ -6807,7 +6765,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                                           fontWeight: FontWeight.bold,
                                                           color: isApplied
                                                               ? Colors.white
-                                                              : (isBest ? const Color(0xFF1565FF) : const Color(0xFF92400E)),
+                                                              : (isBest ? _posButtonBlue : const Color(0xFF92400E)),
                                                         ),
                                                       ),
                                                     ),
@@ -6831,11 +6789,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             width: double.infinity,
                             height: 42,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0F2B48),
+                              color: _posButtonBlue,
                               borderRadius: BorderRadius.circular(21),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF0F2B48).withValues(alpha: 0.35),
+                                  color: _posButtonBlue.withValues(alpha: 0.35),
                                   blurRadius: 8,
                                   offset: const Offset(0, 3),
                                 ),
@@ -7081,7 +7039,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF0F2B48),
+                              color: _posButtonBlue,
                             ),
                           ),
                         ],
@@ -7117,7 +7075,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           // Icon(
                           //   _hasDeliveryAddress ? Icons.edit_location_alt_rounded : Icons.add_location_alt_rounded,
                           //   size: 15,
-                          //   color: const Color(0xFF0F2B48),
+                          //   color: _posButtonBlue,
                           // ),
                           const SizedBox(width: 4),
                           Text(
@@ -7125,7 +7083,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
-                              color: Color(0xFF0F2B48),
+                              color: _posButtonBlue,
                             ),
                           ),
                         ],
@@ -7675,11 +7633,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     width: 26,
                                     height: 26,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0F2B48),
+                                      color: _posButtonBlue,
                                       shape: BoxShape.circle,
                                       boxShadow: [
                                         BoxShadow(
-                                          color: const Color(0xFF0F2B48).withValues(alpha: 0.25),
+                                          color: _posButtonBlue.withValues(alpha: 0.25),
                                           offset: const Offset(0, 1.5),
                                           blurRadius: 3,
                                         ),
@@ -7710,11 +7668,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     width: 26,
                                     height: 26,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0F2B48),
+                                      color: _posButtonBlue,
                                       shape: BoxShape.circle,
                                       boxShadow: [
                                         BoxShadow(
-                                          color: const Color(0xFF0F2B48).withValues(alpha: 0.25),
+                                          color: _posButtonBlue.withValues(alpha: 0.25),
                                           offset: const Offset(0, 1.5),
                                           blurRadius: 3,
                                         ),
@@ -7792,11 +7750,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       height: 40,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0F2B48),
+                        color: _posButtonBlue,
                         borderRadius: BorderRadius.circular(22),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFF0F2B48).withValues(alpha: 0.3),
+                            color: _posButtonBlue.withValues(alpha: 0.28),
                             blurRadius: 6,
                             offset: const Offset(0, 2),
                           ),
@@ -7843,7 +7801,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          border: Border.all(color: _posButtonBlueBorder),
                           boxShadow: const [
                             BoxShadow(
                               color: Colors.white,
@@ -7861,7 +7819,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           mainAxisSize: isLoyaltyEnabled ? MainAxisSize.min : MainAxisSize.max,
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.local_offer_rounded, color: Color(0xFF0F2B48), size: 15),
+                            const Icon(Icons.local_offer_rounded, color: _posButtonBlue, size: 15),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
@@ -7869,7 +7827,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     ? 'Extra\'s (₹${(computedDiscountAmount + _tipAmount + _additionalCharge).toStringAsFixed(0)})'
                                     : 'Extra\'s',
                                 style: TextStyle(
-                                  color: const Color(0xFF0F2B48),
+                                  color: _posButtonBlue,
                                   fontWeight: FontWeight.w800,
                                   fontSize: isLoyaltyEnabled ? 12.0 : 13.0,
                                 ),
@@ -8098,7 +8056,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     ),
                     Text(
                       '$currency${cartTotal.toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, color: Color(0xFF0F2B48)),
+                      style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, color: _posButtonBlue),
                     ),
                   ],
                 ),
@@ -8120,13 +8078,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: _appliedCoupon.isNotEmpty ? const Color(0xFF0066FF) : const Color(0xFFCBD5E1),
+                      color: _appliedCoupon.isNotEmpty ? _posButtonBlue : const Color(0xFFCBD5E1),
                       width: _appliedCoupon.isNotEmpty ? 1.4 : 1.0,
                     ),
                     boxShadow: _appliedCoupon.isNotEmpty
                         ? [
                             BoxShadow(
-                              color: const Color(0xFF0066FF).withValues(alpha: 0.08),
+                              color: _posButtonBlue.withValues(alpha: 0.10),
                               blurRadius: 6,
                               offset: const Offset(0, 2),
                             ),
@@ -8139,7 +8097,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       Icon(
                         Icons.sell_outlined,
                         size: 15,
-                        color: _appliedCoupon.isNotEmpty ? const Color(0xFF0066FF) : const Color(0xFF94A3B8),
+                        color: _appliedCoupon.isNotEmpty ? _posButtonBlue : const Color(0xFF94A3B8),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -8205,7 +8163,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           margin: const EdgeInsets.only(right: 3),
                           decoration: BoxDecoration(
-                            color: _appliedCoupon.isNotEmpty ? const Color(0xFF10B981) : const Color(0xFF051C48),
+                            color: _appliedCoupon.isNotEmpty ? const Color(0xFF10B981) : _posButtonBlue,
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
@@ -8226,16 +8184,16 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   height: 38,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
+                    color: _posButtonBlueSoft,
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                    border: Border.all(color: _posButtonBlueBorder),
                   ),
                   child: Center(
                     child: Text(
                       (computedDiscountAmount > 0 || _tipAmount > 0)
                           ? 'Extra\'s (₹${(computedDiscountAmount + _tipAmount).toStringAsFixed(0)})'
                           : 'Extra\'s',
-                      style: const TextStyle(color: Color(0xFF051C48), fontSize: 11.5, fontWeight: FontWeight.bold),
+                      style: const TextStyle(color: _posButtonBlue, fontSize: 11.5, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ),
@@ -8260,14 +8218,14 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       gradient: LinearGradient(
                         colors: _cartItems.isEmpty
                             ? [const Color(0xFF94A3B8), const Color(0xFF64748B)]
-                            : [const Color(0xFF051C48), const Color(0xFF0A2E7A)],
+                            : [_posButtonBlue, const Color(0xFF163D65)],
                       ),
                       borderRadius: BorderRadius.circular(14),
                       boxShadow: _cartItems.isEmpty
                           ? []
                           : [
                               BoxShadow(
-                                color: const Color(0xFF051C48).withValues(alpha: 0.3),
+                                color: _posButtonBlue.withValues(alpha: 0.30),
                                 blurRadius: 8,
                                 offset: const Offset(0, 3),
                               ),
@@ -8313,7 +8271,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 },
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(
-                              color: _cartItems.isEmpty ? const Color(0xFFCBD5E1) : const Color(0xFF0F2B48),
+                              color: _cartItems.isEmpty ? const Color(0xFFCBD5E1) : _posButtonBlue,
                               width: 1.2,
                             ),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -8323,7 +8281,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           child: Text(
                             'Print KOT',
                             style: TextStyle(
-                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F2B48),
+                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
                             ),
@@ -8345,7 +8303,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 },
                           style: OutlinedButton.styleFrom(
                             side: BorderSide(
-                              color: _cartItems.isEmpty ? const Color(0xFFCBD5E1) : const Color(0xFF0F2B48),
+                              color: _cartItems.isEmpty ? const Color(0xFFCBD5E1) : _posButtonBlue,
                               width: 1.2,
                             ),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -8355,12 +8313,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           // icon: Icon(
                           //   //Icons.print_outlined,
                           //   size: 14,
-                          //   color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F2B48),
+                          //   color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
                           // ),
                           label: Text(
                             'Save & Print',
                             style: TextStyle(
-                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F2B48),
+                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
                             ),
@@ -8425,7 +8383,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             Text(
                               'KOT',
                               style: TextStyle(
-                                color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F2B48),
+                                color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
                                 fontWeight: FontWeight.w800,
                                 fontSize: 13.5,
                               ),
@@ -8484,13 +8442,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             Icon(
                               Icons.print_outlined,
                               size: 16,
-                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F2B48),
+                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
                             ),
                             const SizedBox(width: 4),
                             Text(
                               'Save & Print',
                               style: TextStyle(
-                                color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F2B48),
+                                color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
                                 fontWeight: FontWeight.w800,
                                 fontSize: 13.0,
                               ),
@@ -8509,13 +8467,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   child: Container(
                     height: 46,
                     decoration: BoxDecoration(
-                      color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : const Color(0xFF0F2B48),
+                      color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
                       borderRadius: BorderRadius.circular(23),
                       boxShadow: _cartItems.isEmpty
                           ? []
                           : [
                               BoxShadow(
-                                color: const Color(0xFF0F2B48).withValues(alpha: 0.35),
+                                color: _posButtonBlue.withValues(alpha: 0.30),
                                 blurRadius: 6,
                                 offset: const Offset(0, 2),
                               ),
@@ -9394,10 +9352,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                       decoration: BoxDecoration(
-                        color: isSelected ? const Color(0xFF051C48) : const Color(0xFFF1F5F9),
+                        color: isSelected ? _posButtonBlue : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isSelected ? const Color(0xFF051C48) : const Color(0xFFE2E8F0),
+                          color: isSelected ? _posButtonBlue : const Color(0xFFE2E8F0),
                           width: 1,
                         ),
                       ),
@@ -9589,11 +9547,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                 ),
                 padding: EdgeInsets.symmetric(horizontal: isDesktop ? 9 : 7),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0F2B48),
+                  color: _posButtonBlue,
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF0F2B48).withValues(alpha: 0.35),
+                      color: _posButtonBlue.withValues(alpha: 0.28),
                       offset: const Offset(0, 2),
                       blurRadius: 4,
                     ),
@@ -9775,16 +9733,16 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     duration: const Duration(milliseconds: 180),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
-                      color: isSelected ? const Color(0xFF0F2B48) : const Color(0xFFF7FAFD),
+                      color: isSelected ? _posButtonBlue : const Color(0xFFF7FAFD),
                       borderRadius: BorderRadius.circular(22),
                       border: Border.all(
-                        color: isSelected ? const Color(0xFF0F2B48) : Colors.white,
+                        color: isSelected ? _posButtonBlue : Colors.white,
                         width: isSelected ? 1.4 : 1.2,
                       ),
                       boxShadow: isSelected
                           ? [
                               BoxShadow(
-                                color: const Color(0xFF0F2B48).withValues(alpha: 0.3),
+                                color: _posButtonBlue.withValues(alpha: 0.26),
                                 blurRadius: 6,
                                 offset: const Offset(0, 3),
                               ),
@@ -10099,7 +10057,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         child: ElevatedButton(
                           onPressed: () => _showVariantsSelectionDialog(item),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F2B48),
+                            backgroundColor: _posButtonBlue,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
                             padding: EdgeInsets.zero,
                             elevation: 0,
@@ -10144,7 +10102,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         child: ElevatedButton(
                           onPressed: () => _addToCart(item),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F2B48),
+                            backgroundColor: _posButtonBlue,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
                             padding: EdgeInsets.zero,
                             elevation: 0,
@@ -10415,7 +10373,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       child: ElevatedButton(
                         onPressed: () => _showVariantsSelectionDialog(item),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0F2B48),
+                          backgroundColor: _posButtonBlue,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           padding: EdgeInsets.zero,
                           elevation: 0,
@@ -10460,7 +10418,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       child: ElevatedButton(
                         onPressed: () => _addToCart(item),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF0F2B48),
+                          backgroundColor: _posButtonBlue,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           padding: EdgeInsets.zero,
                           elevation: 0,
@@ -11146,14 +11104,14 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         Container(
                           width: 48,
                           height: 48,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF0F2B48),
+                          decoration: BoxDecoration(
+                            color: _posButtonBlue,
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: Color(0x330F2B48),
+                                color: _posButtonBlue.withValues(alpha: 0.28),
                                 blurRadius: 6,
-                                offset: Offset(0, 3),
+                                offset: const Offset(0, 3),
                               ),
                             ],
                           ),
@@ -11197,13 +11155,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0F2B48),
+                            color: _posButtonBlue,
                             borderRadius: BorderRadius.circular(22),
-                            boxShadow: const [
+                            boxShadow: [
                               BoxShadow(
-                                color: Color(0x330F2B48),
+                                color: _posButtonBlue.withValues(alpha: 0.24),
                                 blurRadius: 6,
-                                offset: Offset(0, 3),
+                                offset: const Offset(0, 3),
                               ),
                             ],
                           ),
@@ -11462,14 +11420,14 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE0F2FE),
+                        color: _posButtonBlueSoft,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFBAE6FD), width: 1.2),
+                        border: Border.all(color: _posButtonBlueBorder, width: 1.2),
                       ),
                       child: const Center(
                         child: Icon(
                           Icons.person_add_alt_1_rounded,
-                          color: Color(0xFF0F2B48),
+                          color: _posButtonBlue,
                           size: 22,
                         ),
                       ),
@@ -11537,7 +11495,7 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                     focusNode: _phoneFocusNode,
                     scrollPadding: const EdgeInsets.symmetric(vertical: 12),
                     keyboardType: TextInputType.phone,
-                    cursorColor: const Color(0xFF0F2B48),
+                    cursorColor: _posButtonBlue,
                     onChanged: _onPhoneChanged,
                     style: const TextStyle(
                       color: Color(0xFF0F172A),
@@ -11579,7 +11537,7 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                                 height: 16,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Color(0xFF0F2B48),
+                                  color: _posButtonBlue,
                                 ),
                               ),
                             )
@@ -11634,13 +11592,13 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                                   Container(
                                     padding: const EdgeInsets.all(7),
                                     decoration: const BoxDecoration(
-                                      color: Color(0xFFE0F2FE),
+                                      color: _posButtonBlueSoft,
                                       shape: BoxShape.circle,
                                     ),
                                     child: const Icon(
                                       Icons.person_rounded,
                                       size: 16,
-                                      color: Color(0xFF0F2B48),
+                                      color: _posButtonBlue,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -11671,20 +11629,20 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0F2B48).withValues(alpha: 0.08),
+                                      color: _posButtonBlue.withValues(alpha: 0.08),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: const Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(Icons.touch_app_rounded, size: 12, color: Color(0xFF0F2B48)),
+                                        Icon(Icons.touch_app_rounded, size: 12, color: _posButtonBlue),
                                         SizedBox(width: 4),
                                         Text(
                                           'Select',
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w700,
-                                            color: Color(0xFF0F2B48),
+                                            color: _posButtonBlue,
                                           ),
                                         ),
                                       ],
@@ -11742,7 +11700,7 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                     scrollPadding: const EdgeInsets.symmetric(vertical: 12),
                     keyboardType: TextInputType.name,
                     textCapitalization: TextCapitalization.words,
-                    cursorColor: const Color(0xFF0F2B48),
+                    cursorColor: _posButtonBlue,
                     style: const TextStyle(
                       color: Color(0xFF0F172A),
                       fontSize: 15,
@@ -11760,7 +11718,7 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.person_outline_rounded, color: Color(0xFF0F2B48), size: 20),
+                            const Icon(Icons.person_outline_rounded, color: _posButtonBlue, size: 20),
                             const SizedBox(width: 8),
                             Container(
                               width: 1,
@@ -11785,11 +11743,11 @@ class _CustomerDetailsDialogState extends State<_CustomerDetailsDialog> {
                   width: double.infinity,
                   height: 52,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0F2B48),
+                    color: _posButtonBlue,
                     borderRadius: BorderRadius.circular(26),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF0F2B48).withValues(alpha: 0.35),
+                        color: _posButtonBlue.withValues(alpha: 0.35),
                         blurRadius: 10,
                         offset: const Offset(0, 4),
                       ),

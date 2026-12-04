@@ -77,4 +77,51 @@ describe('Public storefront API data', () => {
     expect(data.restaurant.openingTime).toBe('08:00 AM');
     expect(data.banners.map(b => b.headline)).toEqual(['Today only']);
   });
+
+  test('banners filter cleanly by Online Store vs Table QR profile visibility', async () => {
+    await Business.updateOne({ _id: business._id }, { $set: { 'orderSettings.tableCount': 5 } });
+    await invoke(profile.updateSettings, {
+      user: { _id: business.ownerId },
+      body: {
+        storefrontBanners: [
+          {
+            id: 'online-only',
+            headline: 'Web Delivery Deal',
+            isActive: true,
+            showInOnlineStore: true,
+            showInTableQr: false,
+            displayOrder: 0,
+          },
+          {
+            id: 'table-only',
+            headline: 'Dine-In Table Special',
+            isActive: true,
+            showInOnlineStore: false,
+            showInTableQr: true,
+            displayOrder: 1,
+          },
+          {
+            id: 'both',
+            headline: 'All Channels Offer',
+            isActive: true,
+            showInOnlineStore: true,
+            showInTableQr: true,
+            displayOrder: 2,
+          },
+        ],
+      },
+    });
+
+    const onlineRes = await invoke(storefront.getStorefront, {
+      params: { slug: 'river-kitchen' },
+      query: {},
+    });
+    expect(onlineRes.data.banners.map(b => b.id)).toEqual(['online-only', 'both']);
+
+    const tableRes = await invoke(storefront.getStorefront, {
+      params: { slug: 'river-kitchen' },
+      query: { T: 'T01' },
+    });
+    expect(tableRes.data.banners.map(b => b.id)).toEqual(['table-only', 'both']);
+  });
 });

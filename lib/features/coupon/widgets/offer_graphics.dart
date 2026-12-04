@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
@@ -2206,6 +2207,12 @@ class BannerArtworkCard extends StatelessWidget {
     final rawImage = banner.imageUrl.trim();
     final isAssetCutout = rawImage.startsWith('assets/');
     final isRemoteOrLocal = rawImage.isNotEmpty && !isAssetCutout;
+    final hasCustomArtworkOnly =
+        banner.templateId == 'blank' &&
+        isRemoteOrLocal &&
+        banner.headline.trim().isEmpty &&
+        (banner.discountText ?? '').trim().isEmpty &&
+        banner.subtitle.trim().isEmpty;
 
     return Material(
       color: Colors.transparent,
@@ -2280,22 +2287,23 @@ class BannerArtworkCard extends StatelessWidget {
                         Positioned.fill(
                           child: _buildPhotoImage(rawImage, startColor),
                         ),
-                        Positioned.fill(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                                colors: [
-                                  Colors.black.withValues(alpha: 0.78),
-                                  Colors.black.withValues(alpha: 0.42),
-                                  Colors.transparent,
-                                ],
-                                stops: const [0.0, 0.55, 1.0],
+                        if (!hasCustomArtworkOnly)
+                          Positioned.fill(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: [
+                                    Colors.black.withValues(alpha: 0.78),
+                                    Colors.black.withValues(alpha: 0.42),
+                                    Colors.transparent,
+                                  ],
+                                  stops: const [0.0, 0.55, 1.0],
+                                ),
                               ),
                             ),
                           ),
-                        ),
                       ],
 
                       // Real studio food/3D PNG cutout anchored neatly on right side
@@ -2314,91 +2322,92 @@ class BannerArtworkCard extends StatelessWidget {
                         ),
 
                       // Crisp left-aligned promotional typography
-                      Positioned.fill(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            compact ? 10 : 14,
-                            compact ? 7 : 10,
-                            isAssetCutout ? (cutoutWidth + 4) : 16,
-                            compact ? 7 : 10,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  banner.headline.trim().isNotEmpty
-                                      ? banner.headline.trim()
-                                      : 'Special Offer',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: compact ? 11.5 : 14.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                    height: 1.12,
-                                    letterSpacing: -0.2,
-                                    shadows: const [
-                                      Shadow(
-                                        color: Color(0x40000000),
-                                        blurRadius: 4,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              if ((banner.discountText ?? '')
-                                  .trim()
-                                  .isNotEmpty) ...[
-                                SizedBox(height: compact ? 4 : 5),
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: compact ? 6.5 : 9,
-                                    vertical: compact ? 2 : 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: preset.pillBg,
-                                    borderRadius: BorderRadius.circular(20),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x22000000),
-                                        blurRadius: 4,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
+                      if (!hasCustomArtworkOnly)
+                        Positioned.fill(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              compact ? 10 : 14,
+                              compact ? 7 : 10,
+                              isAssetCutout ? (cutoutWidth + 4) : 16,
+                              compact ? 7 : 10,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
                                   child: Text(
-                                    banner.discountText!.trim(),
-                                    maxLines: 1,
+                                    banner.headline.trim().isNotEmpty
+                                        ? banner.headline.trim()
+                                        : 'Special Offer',
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: compact ? 8.5 : 10,
+                                      fontSize: compact ? 11.5 : 14.5,
                                       fontWeight: FontWeight.w900,
-                                      color: preset.pillText,
+                                      color: Colors.white,
+                                      height: 1.12,
+                                      letterSpacing: -0.2,
+                                      shadows: const [
+                                        Shadow(
+                                          color: Color(0x40000000),
+                                          blurRadius: 4,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
-                              ],
-                              if (!compact &&
-                                  banner.subtitle.trim().isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  banner.subtitle.trim(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white.withValues(alpha: 0.92),
+                                if ((banner.discountText ?? '')
+                                    .trim()
+                                    .isNotEmpty) ...[
+                                  SizedBox(height: compact ? 4 : 5),
+                                  Container(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: compact ? 6.5 : 9,
+                                      vertical: compact ? 2 : 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: preset.pillBg,
+                                      borderRadius: BorderRadius.circular(20),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x22000000),
+                                          blurRadius: 4,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Text(
+                                      banner.discountText!.trim(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: compact ? 8.5 : 10,
+                                        fontWeight: FontWeight.w900,
+                                        color: preset.pillText,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
+                                if (!compact &&
+                                    banner.subtitle.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    banner.subtitle.trim(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white.withValues(alpha: 0.92),
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
-                      ),
 
                       ?overlayAction,
                     ],
@@ -2413,20 +2422,97 @@ class BannerArtworkCard extends StatelessWidget {
   }
 
   Widget _buildPhotoImage(String url, Color fallbackColor) {
-    if (!kIsWeb &&
-        (url.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(url))) {
-      return Image.file(
-        File(url),
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => ColoredBox(color: fallbackColor),
+    return BannerResolvedImage(
+      imageUrl: url,
+      fallback: ColoredBox(color: fallbackColor),
+      fit: BoxFit.cover,
+    );
+  }
+}
+
+/// Shared image resolver supporting base64 data URIs, local files, asset paths, and network URLs.
+class BannerResolvedImage extends StatelessWidget {
+  final String imageUrl;
+  final Widget fallback;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final AlignmentGeometry alignment;
+
+  const BannerResolvedImage({
+    super.key,
+    required this.imageUrl,
+    required this.fallback,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = imageUrl.trim();
+    if (trimmed.isEmpty) return fallback;
+
+    if (trimmed.startsWith('data:image')) {
+      final commaIdx = trimmed.indexOf(',');
+      if (commaIdx != -1) {
+        try {
+          final bytes = base64Decode(trimmed.substring(commaIdx + 1));
+          return Image.memory(
+            bytes,
+            width: width,
+            height: height,
+            fit: fit,
+            alignment: alignment,
+            filterQuality: FilterQuality.high,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => fallback,
+          );
+        } catch (_) {
+          return fallback;
+        }
+      }
+    }
+
+    if (trimmed.startsWith('assets/')) {
+      return Image.asset(
+        trimmed,
+        width: width,
+        height: height,
+        fit: fit,
+        alignment: alignment,
+        filterQuality: FilterQuality.high,
+        errorBuilder: (_, _, _) => fallback,
       );
     }
-    final resolved =
-        url.startsWith('/uploads/') ? ApiEndpoints.resolveMediaUrl(url) : url;
+
+    final resolved = ApiEndpoints.resolveMediaUrl(trimmed);
+    if (!kIsWeb &&
+        (resolved.startsWith('/') ||
+            resolved.startsWith('/storage/') ||
+            resolved.startsWith('/data/') ||
+            RegExp(r'^[A-Za-z]:[\\/]').hasMatch(resolved)) &&
+        !resolved.startsWith('/uploads/')) {
+      return Image.file(
+        File(resolved),
+        width: width,
+        height: height,
+        fit: fit,
+        alignment: alignment,
+        filterQuality: FilterQuality.high,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+
     return Image.network(
       resolved,
-      fit: BoxFit.cover,
-      errorBuilder: (_, _, _) => ColoredBox(color: fallbackColor),
+      width: width,
+      height: height,
+      fit: fit,
+      alignment: alignment,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (_, _, _) => fallback,
     );
   }
 }

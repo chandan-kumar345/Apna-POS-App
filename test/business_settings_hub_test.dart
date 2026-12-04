@@ -56,6 +56,10 @@ void main() {
     expect(find.text('Marketing & Communication'), findsOneWidget);
     expect(find.text('Super Admin & Database'), findsNothing);
 
+    // Verify Storefront controls card is moved out of Hub while Customer Web Menu card stays
+    expect(find.text('Customer Web Storefront'), findsNothing);
+    expect(find.text('Customer Web Menu'), findsOneWidget);
+
     // Verify key cards
     expect(find.text('Order Setting'), findsOneWidget);
     expect(find.text('POS View'), findsOneWidget);

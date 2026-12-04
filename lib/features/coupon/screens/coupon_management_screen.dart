@@ -204,14 +204,18 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
     );
   }
 
-  void _openStorefrontPreview() {
+  void _openStorefrontPreview({String? tableCode}) {
     final slug = _db.restaurant?.storefrontSlug.isNotEmpty == true
         ? _db.restaurant!.storefrontSlug
         : 'pizza-47';
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => CustomerStorefrontScreen(slug: slug, isPreviewMode: true),
+        builder: (_) => CustomerStorefrontScreen(
+          slug: slug,
+          isPreviewMode: true,
+          tableCode: tableCode,
+        ),
       ),
     );
   }
@@ -1085,6 +1089,8 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
                             _openBannerWizard(banner);
                           } else if (action == 'preview') {
                             _openStorefrontPreview();
+                          } else if (action == 'preview_table_qr') {
+                            _openStorefrontPreview(tableCode: 'T01');
                           } else if (action == 'toggle') {
                             await _db.toggleStorefrontBanner(banner.id);
                             if (mounted) setState(() {});
@@ -1103,7 +1109,14 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
                           const PopupMenuItem(
                             value: 'preview',
                             child: Text(
-                              'Preview on Profile',
+                              'Preview Online Store',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _inkDark),
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'preview_table_qr',
+                            child: Text(
+                              'Preview Table QR Profile',
                               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _inkDark),
                             ),
                           ),
@@ -1145,25 +1158,68 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
                     ),
                   ],
                 ),
-                if ((banner.couponCode ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEEF4FF),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      banner.couponCode!,
-                      style: const TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        color: _primaryBlue,
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    if (banner.showInOnlineStore)
+                      _buildBannerProfilePill(
+                        Icons.storefront_rounded,
+                        'Online Store',
                       ),
-                    ),
-                  ),
-                ],
+                    if (banner.showInTableQr)
+                      _buildBannerProfilePill(
+                        Icons.qr_code_2_rounded,
+                        'Table QR',
+                      ),
+                    if ((banner.couponCode ?? '').isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEEF4FF),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          banner.couponCode!,
+                          style: const TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: _primaryBlue,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBannerProfilePill(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 9.5, color: _inkMuted),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 8.5,
+              fontWeight: FontWeight.w700,
+              color: _inkMuted,
             ),
           ),
         ],

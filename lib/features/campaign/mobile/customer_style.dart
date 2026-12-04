@@ -162,50 +162,23 @@ class CustomerHeader extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+    padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
     child: Row(
       children: [
         leading,
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: isPill
-                ? Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(30),
-                      border: Border.all(color: const Color(0xFF477A90)),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF316E84), Color(0xFF0E4B63)],
-                      ),
-                    ),
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: customerText(
-                        15,
-                        color: Colors.white,
-                        weight: FontWeight.w700,
-                      ),
-                    ),
-                  )
-                : Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: customerText(
-                      17,
-                      color: Colors.white,
-                      weight: FontWeight.w800,
-                    ),
-                  ),
+          child: NeumorphicTitleCapsule(
+            title: title,
+            style: customerText(
+              17,
+              color: NeumorphicHeaderColors.navyText,
+              weight: FontWeight.w800,
+            ),
           ),
         ),
-        if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+        const SizedBox(width: 10),
+        trailing ?? const SizedBox(width: 42, height: 42),
       ],
     ),
   );
@@ -222,29 +195,10 @@ class CustomerHeaderButton extends StatelessWidget {
     required this.onTap,
   });
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: tooltip,
-    child: Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.12),
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.25),
-              width: 1.1,
-            ),
-          ),
-          child: Icon(icon, color: Colors.white, size: 20),
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => NeumorphicCircleActionButton(
+    icon: icon,
+    tooltip: tooltip,
+    onPressed: onTap,
   );
 }
 

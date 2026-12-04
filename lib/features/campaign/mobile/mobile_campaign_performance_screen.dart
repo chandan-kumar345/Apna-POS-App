@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import '../../../core/widgets/neumorphic_top_header.dart';
 import 'campaign_audience_dialog.dart';
 
 import 'whatsapp_phone_preview.dart';
@@ -434,35 +435,10 @@ class _MobileCampaignPerformanceScreenState
     );
   }
 
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 2, 8, 8),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(
-              Icons.arrow_back_rounded,
-              color: Colors.white,
-              size: 24,
-            ),
-            tooltip: 'Back',
-          ),
-          const SizedBox(width: 4),
-          Text(
-            _headerTitle,
-            style: const TextStyle(
-              fontFamily: 'Roboto',
-              fontSize: 20,
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildHeader() => NeumorphicSubScreenHeader(
+    title: _headerTitle,
+    onBack: () => Navigator.of(context).pop(),
+  );
 
   Widget _buildBody() {
     return RefreshIndicator(

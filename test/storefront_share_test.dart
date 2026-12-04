@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:apna_pos/core/database/database_service.dart';
+import 'package:apna_pos/core/models/menu_item_model.dart';
 import 'package:apna_pos/core/models/restaurant_model.dart';
 import 'package:apna_pos/core/utils/storefront_share_helper.dart';
 import 'package:apna_pos/features/settings/business_settings_hub_screen.dart';
+import 'package:apna_pos/features/storefront/screens/customer_storefront_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,7 +139,7 @@ void main() {
   );
 
   testWidgets(
-    'BusinessSettingsHubScreen Share sends business logo + URL and QR Share sends QR image + URL',
+    'Customer Web Storefront card is removed from BusinessSettingsHubScreen and placed at top of Customer Web Menu with Share & QR working',
     (tester) async {
       tester.view.physicalSize = const Size(412, 1400);
       tester.view.devicePixelRatio = 1.0;
@@ -158,6 +160,15 @@ void main() {
           logoUrl: 'data:image/png;base64,$samplePngBase64',
         ),
       );
+      db.menuItems = [
+        MenuItemModel(
+          id: 'pizza_1',
+          name: 'Margherita Pizza',
+          description: 'Classic cheese pizza',
+          price: 199,
+          category: 'Pizza',
+        ),
+      ];
 
       await tester.pumpWidget(
         const MaterialApp(
@@ -167,6 +178,52 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+
+      // Card is removed from Business Settings Hub
+      expect(find.text('Customer Web Storefront'), findsNothing);
+      expect(find.text('Customer Preview'), findsNothing);
+      expect(find.text('Theme Color'), findsNothing);
+
+      // Tap Customer Web Menu card to open CustomerStorefrontScreen with owner controls at top
+      final webMenuTile = find.text('Customer Web Menu');
+      expect(webMenuTile, findsOneWidget);
+      await tester.ensureVisible(webMenuTile);
+      await tester.tap(webMenuTile);
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pump();
+
+      final storefrontFinder = find.byType(CustomerStorefrontScreen);
+      expect(storefrontFinder, findsOneWidget);
+      expect(find.text('Customer Web Storefront'), findsOneWidget);
+      final cardTop = tester
+          .getTopLeft(
+            find.descendant(
+              of: storefrontFinder,
+              matching: find.text('Customer Web Storefront'),
+            ),
+          )
+          .dy;
+      final headerTop = tester
+          .getTopLeft(
+            find.descendant(
+              of: storefrontFinder,
+              matching: find.text('Pizza 47'),
+            ).first,
+          )
+          .dy;
+      final offersTop = tester
+          .getTopLeft(
+            find.descendant(
+              of: storefrontFinder,
+              matching: find.text('Offers'),
+            ).first,
+          )
+          .dy;
+      expect(cardTop, lessThan(headerTop));
+      expect(cardTop, lessThan(offersTop));
 
       // 1. Tap Share button on the Customer Web Storefront card
       final shareBtn = find.widgetWithText(OutlinedButton, 'Share').first;

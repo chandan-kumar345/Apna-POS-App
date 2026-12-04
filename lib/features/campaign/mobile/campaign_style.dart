@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../core/widgets/neumorphic_top_header.dart';
 
 const ink = Color(0xFF0B1C35);
 const muted = Color(0xFF49617A);
@@ -86,7 +87,8 @@ class CampaignShell extends StatelessWidget {
         seedColor: teal,
         brightness: Brightness.light,
       ),
-      scaffoldBackgroundColor: header != null ? navy : Colors.transparent,
+      scaffoldBackgroundColor:
+          header != null ? NeumorphicHeaderColors.pageBackground : Colors.transparent,
       textTheme: ThemeData.light().textTheme.apply(
         bodyColor: ink,
         displayColor: ink,
@@ -94,22 +96,33 @@ class CampaignShell extends StatelessWidget {
       inputDecorationTheme: const InputDecorationTheme(isDense: true),
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(
-        statusBarColor: Colors.transparent,
+      value: SystemUiOverlayStyle.dark.copyWith(
+        statusBarColor: header != null
+            ? NeumorphicHeaderColors.pageBackground
+            : Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
         systemNavigationBarColor: sheetBlue,
         systemNavigationBarIconBrightness: Brightness.dark,
       ),
       child: Theme(
         data: theme,
         child: Scaffold(
-          backgroundColor: header != null ? navy : Colors.transparent,
+          backgroundColor:
+              header != null ? NeumorphicHeaderColors.pageBackground : Colors.transparent,
           resizeToAvoidBottomInset: resizeToAvoidBottomInset,
           body: SafeArea(
             bottom: false,
             top: header != null,
             child: Column(
               children: [
-                if (header != null) header!,
+                if (header != null)
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 840),
+                      child: header!,
+                    ),
+                  ),
                 Expanded(
                   child: ClipRRect(
                     borderRadius: header != null

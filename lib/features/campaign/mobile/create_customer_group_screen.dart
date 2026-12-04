@@ -282,10 +282,11 @@ class _CreateCustomerGroupScreenState extends State<CreateCustomerGroupScreen> {
               if (!_saving) Navigator.maybePop(context);
             },
           ),
-          trailing: const Icon(
-            Icons.people_outline_rounded,
-            color: Colors.white,
-            size: 28,
+          trailing: const CustomerIconTile(
+            icon: Icons.people_outline_rounded,
+            color: customerPurple,
+            background: Color(0xFFEDE4FF),
+            size: 42,
           ),
         ),
         body: SingleChildScrollView(

@@ -686,3 +686,176 @@ class _Bell3dPainter extends CustomPainter {
   bool shouldRepaint(covariant _Bell3dPainter oldDelegate) =>
       oldDelegate.hasNotification != hasNotification;
 }
+
+/// Raised circular white-porcelain icon button used inside light-porcelain sub-screen headers.
+class NeumorphicCircleActionButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final double size;
+  final double iconSize;
+  final Color? iconColor;
+
+  const NeumorphicCircleActionButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.size = 42,
+    this.iconSize = 20,
+    this.iconColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool enabled = onPressed != null;
+    final Color fg =
+        iconColor ?? (enabled ? NeumorphicHeaderColors.navyText : const Color(0xFF94A3B8));
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: size,
+            height: size,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  NeumorphicHeaderColors.pillTop,
+                  NeumorphicHeaderColors.capsuleBottom,
+                ],
+              ),
+              border: Border.all(color: Colors.white, width: 1.4),
+              boxShadow: [
+                const BoxShadow(
+                  color: Colors.white,
+                  offset: Offset(-3, -3),
+                  blurRadius: 7,
+                ),
+                BoxShadow(
+                  color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.44),
+                  offset: const Offset(3, 5),
+                  blurRadius: 10,
+                ),
+              ],
+            ),
+            child: Icon(icon, size: iconSize, color: fg),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Raised white-porcelain capsule displaying a scaled centered screen title.
+class NeumorphicTitleCapsule extends StatelessWidget {
+  final String title;
+  final TextStyle? style;
+  final EdgeInsetsGeometry padding;
+  final double minHeight;
+
+  const NeumorphicTitleCapsule({
+    super.key,
+    required this.title,
+    this.style,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    this.minHeight = 42,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            NeumorphicHeaderColors.capsuleTop,
+            NeumorphicHeaderColors.capsuleBottom,
+          ],
+        ),
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: [
+          const BoxShadow(
+            color: Colors.white,
+            offset: Offset(-3, -3),
+            blurRadius: 8,
+          ),
+          BoxShadow(
+            color: NeumorphicHeaderColors.shadowDark.withValues(alpha: 0.42),
+            offset: const Offset(4, 5),
+            blurRadius: 11,
+          ),
+        ],
+      ),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            title,
+            maxLines: 1,
+            softWrap: false,
+            textAlign: TextAlign.center,
+            style: style ??
+                const TextStyle(
+                  fontSize: 17,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  color: NeumorphicHeaderColors.navyText,
+                  letterSpacing: -0.3,
+                ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reusable light-porcelain neumorphic sub-screen header bar matching the app design.
+class NeumorphicSubScreenHeader extends StatelessWidget {
+  final String title;
+  final VoidCallback? onBack;
+  final String backTooltip;
+  final Widget? trailing;
+  final EdgeInsetsGeometry padding;
+
+  const NeumorphicSubScreenHeader({
+    super.key,
+    required this.title,
+    this.onBack,
+    this.backTooltip = 'Back',
+    this.trailing,
+    this.padding = const EdgeInsets.fromLTRB(14, 8, 14, 10),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          NeumorphicCircleActionButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: backTooltip,
+            onPressed: onBack ?? () => Navigator.maybePop(context),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: NeumorphicTitleCapsule(title: title)),
+          const SizedBox(width: 10),
+          trailing ?? const SizedBox(width: 42, height: 42),
+        ],
+      ),
+    );
+  }
+}

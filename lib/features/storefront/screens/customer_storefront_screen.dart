@@ -15,6 +15,7 @@ import '../services/storefront_service.dart';
 import '../services/customer_storefront_api_service.dart';
 import '../widgets/storefront_product_detail_sheet.dart';
 import '../widgets/storefront_menu_view.dart';
+import '../widgets/customer_storefront_controls_card.dart';
 import '../widgets/online_order_flow_widgets.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/utils/delivery_calculator.dart';
@@ -24,6 +25,7 @@ import 'table_qr_order_screen.dart';
 class CustomerStorefrontScreen extends StatefulWidget {
   final String slug;
   final bool isPreviewMode;
+  final bool showOwnerControls;
   final String? tableCode;
   final String? restaurantCode;
   final String? businessCategory;
@@ -32,6 +34,7 @@ class CustomerStorefrontScreen extends StatefulWidget {
     super.key,
     required this.slug,
     this.isPreviewMode = false,
+    this.showOwnerControls = false,
     this.tableCode,
     this.restaurantCode,
     this.businessCategory,
@@ -65,6 +68,8 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
   int _activeBannerIndex = 0;
   Timer? _bannerTimer;
   String? _activeTableCode;
+  String? _slugOverride;
+  String get _activeSlug => _slugOverride ?? widget.slug;
   bool _isTableValid = true;
 
   // In-memory cart
@@ -167,6 +172,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
       _data = null;
       _loadingRestaurant = null;
       _currentCustomer = null;
+      _slugOverride = null;
       _activeTableCode = widget.tableCode;
       _cartItems.clear();
       _selectedCategory = 'All';
@@ -182,20 +188,37 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
     }
   }
 
+  String _resolveEffectiveSlug(RestaurantModel? local) {
+    final active = _activeSlug.trim();
+    if (active.isNotEmpty) return active;
+    if (!widget.isPreviewMode) return '';
+    if (local != null && local.storefrontSlug.trim().isNotEmpty) {
+      return local.storefrontSlug.trim();
+    }
+    final userBrand = DatabaseService().currentUser?.companyName ??
+        DatabaseService().currentUser?.name ??
+        '';
+    final fromUser = RestaurantModel.slugify(userBrand);
+    return fromUser.isNotEmpty ? fromUser : 'preview';
+  }
+
   Future<void> _loadData() async {
     final generation = ++_loadGeneration;
     setState(() {
       _isLoading = true;
       _loadError = null;
     });
-    _loadingRestaurant = _service.cachedStorefront(widget.slug)?.restaurant;
     final local = DatabaseService().restaurant;
+    final effectiveSlug = _resolveEffectiveSlug(local);
+    _loadingRestaurant = _service
+        .cachedStorefront(effectiveSlug, isTableQr: _isTableSession)
+        ?.restaurant;
     if (widget.isPreviewMode && local != null) {
       _loadingRestaurant = local;
     } else if (local != null &&
-        (widget.slug == 'preview' ||
-            widget.slug.toLowerCase() == local.storefrontSlug.toLowerCase() ||
-            widget.slug.toLowerCase() ==
+        (effectiveSlug == 'preview' ||
+            effectiveSlug.toLowerCase() == local.storefrontSlug.toLowerCase() ||
+            effectiveSlug.toLowerCase() ==
                 local.name
                     .toLowerCase()
                     .replaceAll(RegExp(r'[^a-z0-9]+'), '-'))) {
@@ -204,7 +227,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
     if (_loadingRestaurant == null && _data == null && !widget.isPreviewMode) {
       unawaited(
         _service
-            .loadBranding(widget.slug)
+            .loadBranding(effectiveSlug)
             .then((restaurant) {
               if (mounted && generation == _loadGeneration && _data == null) {
                 setState(() => _loadingRestaurant = restaurant);
@@ -215,7 +238,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
     }
     try {
       final data = await _service.loadStorefront(
-        widget.slug,
+        effectiveSlug,
         tableCode: widget.tableCode ?? _activeTableCode,
         restaurantCode: widget.restaurantCode,
         preview: widget.isPreviewMode,
@@ -253,7 +276,10 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
       });
       unawaited(_loadCustomerSession(restaurantId: data.restaurant.id));
       unawaited(_loadFavoriteState(data.restaurant.id));
-    } catch (error) {
+    } catch (error, stackTrace) {
+      debugPrint(
+        '[CustomerStorefrontScreen] _loadData failed (slug=$effectiveSlug, preview=${widget.isPreviewMode}): $error\n$stackTrace',
+      );
       if (mounted && generation == _loadGeneration) {
         setState(() {
           _isLoading = false;
@@ -787,7 +813,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
     if (_isTableSession) {
       return TableQrOrderScreen(
         key: ValueKey((
-          widget.slug,
+          _activeSlug,
           _activeTableCode,
           widget.restaurantCode,
           widget.isPreviewMode,
@@ -816,6 +842,41 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
         tableCode: _activeTableCode,
         refreshing: _isLoading,
         refreshError: _loadError,
+        topOwnerCard: (widget.isPreviewMode && widget.showOwnerControls)
+            ? RepaintBoundary(
+                child: CustomerStorefrontControlsCard(
+                  restaurant: DatabaseService().restaurant ?? _data?.restaurant,
+                  onOpenCustomerPreview: () {
+                    final previewSlug = [
+                      DatabaseService().restaurant?.storefrontSlug,
+                      _data?.restaurant.storefrontSlug,
+                      _activeSlug,
+                    ].firstWhere(
+                      (s) => s != null && s.trim().isNotEmpty,
+                      orElse: () => 'preview',
+                    )!
+                        .trim();
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CustomerStorefrontScreen(
+                          slug: previewSlug,
+                          isPreviewMode: true,
+                          showOwnerControls: false,
+                        ),
+                      ),
+                    );
+                  },
+                  onSlugUpdated: (newSlug) {
+                    setState(() => _slugOverride = newSlug);
+                    unawaited(_loadData());
+                  },
+                  onStorefrontChanged: () {
+                    unawaited(_loadData());
+                  },
+                ),
+              )
+            : null,
         searchController: _searchController,
         bannerController: _bannerController,
         bannerIndex: _activeBannerIndex,

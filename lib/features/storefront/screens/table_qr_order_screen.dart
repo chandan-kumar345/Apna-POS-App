@@ -8,8 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/order_model.dart';
-import '../../../core/network/api_endpoints.dart';
 import '../../../core/utils/payment_settings_resolver.dart';
+import '../../coupon/widgets/offer_graphics.dart';
 import '../models/customer_order_status.dart';
 import '../models/customer_storefront_flow_models.dart';
 import '../models/storefront_model.dart';
@@ -55,7 +55,10 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   final _code = TextEditingController();
   late final _auth = TableQrPhoneAuth(restaurantId: _data.restaurant.id);
   final _otpName = TextEditingController();
+  final _bannerController = PageController();
   final _cart = <StorefrontCartItem>[];
+  Timer? _bannerTimer;
+  int _activeBannerIndex = 0;
   _Page _page = _Page.home;
   _Page _loginBack = _Page.home;
   String _category = '';
@@ -107,10 +110,70 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   String _money(double value) =>
       '${_data.restaurant.currencySymbol}${value.toStringAsFixed(value == value.truncateToDouble() ? 0 : 2)}';
 
+  List<StorefrontBanner> get _activeTableBanners {
+    final list = _data.banners
+        .where((b) => b.isVisibleForChannel(isTableQr: true))
+        .toList()
+      ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+    return list;
+  }
+
+  void _syncBannerAutoPlay() {
+    _bannerTimer?.cancel();
+    _bannerTimer = null;
+    final banners = _activeTableBanners;
+    if (_activeBannerIndex >= banners.length) {
+      _activeBannerIndex = 0;
+    }
+    if (banners.length <= 1) return;
+    _bannerTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_bannerController.hasClients) return;
+      final current = _activeTableBanners;
+      if (current.length <= 1) return;
+      final next = (_activeBannerIndex + 1) % current.length;
+      _bannerController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  void _handleBannerTap(StorefrontBanner banner) {
+    if (banner.redirectType == 'category' &&
+        (banner.redirectTarget ?? '').trim().isNotEmpty) {
+      setState(() => _category = banner.redirectTarget!.trim());
+      _go(_Page.menu);
+      return;
+    }
+    if (banner.redirectType == 'coupon' &&
+        (banner.couponCode ?? '').trim().isNotEmpty) {
+      final code = banner.couponCode!.trim();
+      unawaited(Clipboard.setData(ClipboardData(text: code)));
+      _go(_Page.menu);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Coupon "$code" copied — apply in cart!'),
+        ),
+      );
+      return;
+    }
+    _go(_Page.menu);
+  }
+
   @override
   void initState() {
     super.initState();
+    _syncBannerAutoPlay();
     unawaited(_restore());
+  }
+
+  @override
+  void didUpdateWidget(covariant TableQrOrderScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data) {
+      _syncBannerAutoPlay();
+    }
   }
 
   Future<void> _restore() async {
@@ -159,6 +222,8 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
 
   @override
   void dispose() {
+    _bannerTimer?.cancel();
+    _bannerController.dispose();
     _search.dispose();
     _note.dispose();
     _phone.dispose();
@@ -793,12 +858,123 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   }
 
   // 01 / Table home
+  Widget _buildHomeHeroBannerSection(
+    List<StorefrontBanner> banners,
+    List<MenuItemModel> popular,
+  ) {
+    if (banners.isEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: SizedBox(
+          height: 151,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (popular.isNotEmpty && _productImage(popular.first).isNotEmpty)
+                _image(_productImage(popular.first))
+              else
+                Image.asset(
+                  'assets/images/restaurant_cooking_pan.jpg',
+                  fit: BoxFit.cover,
+                ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xE51D140D), Color(0x001D140D)],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text(
+                      'Freshly made.\nMade for you.',
+                      style: TextStyle(
+                        fontSize: 23,
+                        height: 1.1,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    Container(
+                      width: 32,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: _blue,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ClipRRect(
+      key: const ValueKey('table_qr_banner_carousel'),
+      borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        height: 151,
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _bannerController,
+              itemCount: banners.length,
+              onPageChanged: (idx) {
+                if (mounted) {
+                  setState(() => _activeBannerIndex = idx);
+                }
+              },
+              itemBuilder: (context, index) {
+                final banner = banners[index];
+                return BannerArtworkCard(
+                  banner: banner,
+                  height: 151,
+                  borderRadius: 0,
+                  onTap: () => _handleBannerTap(banner),
+                );
+              },
+            ),
+            if (banners.length > 1)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 8,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(banners.length, (i) {
+                    final active = i == (_activeBannerIndex % banners.length);
+                    return Container(
+                      width: active ? 9 : 6,
+                      height: 6,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(
+                        color: active
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: 0.52),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _home() {
     final restaurant = _data.restaurant;
     final popular = _data.menuItems.where(_available).take(10).toList();
-    final banners = _data.banners.where(
-      (banner) => banner.imageUrl.trim().isNotEmpty,
-    );
+    final banners = _activeTableBanners;
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
       child: ListView(
@@ -866,61 +1042,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              height: 151,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (banners.isNotEmpty)
-                    _image(banners.first.imageUrl)
-                  else if (popular.isNotEmpty &&
-                      _productImage(popular.first).isNotEmpty)
-                    _image(_productImage(popular.first))
-                  else
-                    Image.asset(
-                      'assets/images/restaurant_cooking_pan.jpg',
-                      fit: BoxFit.cover,
-                    ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xE51D140D), Color(0x001D140D)],
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text(
-                          'Freshly made.\nMade for you.',
-                          style: TextStyle(
-                            fontSize: 23,
-                            height: 1.1,
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 9),
-                        Container(
-                          width: 32,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: _blue,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          _buildHomeHeroBannerSection(banners, popular),
           const SizedBox(height: 14),
           _title(
             _valid
@@ -2140,17 +2262,10 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
       child: Center(child: Icon(Icons.restaurant, color: _muted)),
     );
     if (path.trim().isEmpty) return fallback;
-    if (path.startsWith('assets/')) {
-      return Image.asset(
-        path,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback,
-      );
-    }
-    return Image.network(
-      ApiEndpoints.resolveMediaUrl(path),
+    return BannerResolvedImage(
+      imageUrl: path,
+      fallback: fallback,
       fit: BoxFit.cover,
-      errorBuilder: (_, _, _) => fallback,
     );
   }
 }

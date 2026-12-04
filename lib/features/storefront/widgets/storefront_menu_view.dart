@@ -7,7 +7,6 @@ import '../../../core/models/coupon_model.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/models/restaurant_model.dart';
-import '../../../core/network/api_endpoints.dart';
 import '../../../core/services/youtube_service.dart';
 import '../../../core/utils/delivery_calculator.dart';
 import '../../coupon/domain/coupon_engine.dart';
@@ -83,6 +82,7 @@ class StorefrontMenuView extends StatefulWidget {
   final ValueChanged<CustomerProfileModel?>? onUpdateCustomer;
   final ValueChanged<CustomerAddressModel>? onUpdateDeliveryAddress;
   final String? restaurantCode;
+  final Widget? topOwnerCard;
 
   const StorefrontMenuView({
     super.key,
@@ -125,6 +125,7 @@ class StorefrontMenuView extends StatefulWidget {
     this.onUpdateCustomer,
     this.onUpdateDeliveryAddress,
     this.restaurantCode,
+    this.topOwnerCard,
   });
 
   @override
@@ -1608,6 +1609,10 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
         children: [
           if (widget.preview) _previewBanner(),
+          if (widget.topOwnerCard != null) ...[
+            widget.topOwnerCard!,
+            const SizedBox(height: 12),
+          ],
           _homeHeader(),
           const SizedBox(height: 12),
           _heroBannerCarousel(),
@@ -1788,7 +1793,9 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
   }
 
   Widget _heroBannerCarousel() {
-    final banners = widget.data.banners;
+    final banners = widget.data.banners
+        .where((b) => b.isVisibleForChannel(isTableQr: widget.tableSession))
+        .toList();
     final slideCount = banners.isNotEmpty ? banners.length : 1;
 
     return Container(
@@ -1848,6 +1855,8 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
   Widget _buildHeroSlide(StorefrontBanner? banner) {
     final isStudioTemplate = banner != null &&
         (banner.gradientStartHex != null ||
+            banner.templateId == 'blank' ||
+            banner.imageUrl.startsWith('data:image/') ||
             banner.imageUrl.startsWith('assets/images/banner_food_') ||
             banner.imageUrl.startsWith('assets/images/coupon_type_'));
     if (isStudioTemplate) {
@@ -2021,21 +2030,14 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         errorBuilder: (_, _, _) => hdFallback,
       );
     }
-    final resolved = imageUrl.startsWith('/uploads/')
-        ? ApiEndpoints.resolveMediaUrl(imageUrl)
-        : imageUrl;
-    if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
-      return Image.network(
-        resolved,
-        width: double.infinity,
-        height: double.infinity,
-        fit: BoxFit.cover,
-        alignment: Alignment.centerRight,
-        filterQuality: FilterQuality.high,
-        errorBuilder: (_, _, _) => hdFallback,
-      );
-    }
-    return hdFallback;
+    return BannerResolvedImage(
+      imageUrl: imageUrl,
+      fallback: hdFallback,
+      width: double.infinity,
+      height: double.infinity,
+      fit: BoxFit.cover,
+      alignment: Alignment.centerRight,
+    );
   }
 
   Widget _quickActionsRow() {

@@ -31,8 +31,24 @@ class StorefrontService {
 
   final Map<String, StorefrontData> _brandCache = {};
   final Map<(String, String, String), StorefrontTableInfo> _verifiedTables = {};
-  StorefrontData? cachedStorefront(String slug) =>
-      _brandCache[slug.trim().toLowerCase()];
+
+  String _brandCacheKey(String slug, {required bool isTableQr}) =>
+      '${slug.trim().toLowerCase()}::${isTableQr ? 'table_qr' : 'online'}';
+
+  StorefrontData? cachedStorefront(String slug, {bool isTableQr = false}) =>
+      _brandCache[_brandCacheKey(slug, isTableQr: isTableQr)] ??
+      _brandCache[_brandCacheKey(slug, isTableQr: !isTableQr)];
+
+  List<StorefrontBanner> _filterBannersForChannel(
+    Iterable<StorefrontBanner> banners, {
+    required bool isTableQr,
+  }) {
+    final list = banners
+        .where((b) => b.isVisibleForChannel(isTableQr: isTableQr))
+        .toList()
+      ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+    return list;
+  }
   Future<RestaurantModel> loadBranding(String slug) async {
     final response = await _apiClient.get(
       ApiEndpoints.storefront(slug.trim().toLowerCase()),
@@ -47,6 +63,55 @@ class StorefrontService {
       'closingTime': json['closingTime'] ?? '',
       'likesCount': 0,
     });
+  }
+
+  StorefrontData _buildLocalStorefrontData({
+    required RestaurantModel restaurant,
+    required bool isTableQr,
+    StorefrontTableInfo? tableInfo,
+  }) {
+    return StorefrontData(
+      restaurant: restaurant,
+      categories: ['All', ..._db.categories.where((c) => c != 'All')],
+      menuItems: List.of(_db.menuItems),
+      addOns: List.of(_db.extras),
+      banners: _filterBannersForChannel(
+        _db.storefrontBanners,
+        isTableQr: isTableQr,
+      ),
+      isOnline: _db.isStorefrontOnline,
+      themeColorHex: _db.storefrontThemeColor,
+      themeColorEndHex: _db.storefrontThemeColorEnd,
+      tableInfo: tableInfo,
+    );
+  }
+
+  RestaurantModel? _buildPreviewFallbackRestaurant(String cleanSlug) {
+    final user = _db.currentUser;
+    final hasLocalPreviewData = user != null ||
+        _db.menuItems.isNotEmpty ||
+        cleanSlug.isEmpty ||
+        cleanSlug == 'preview';
+    if (!hasLocalPreviewData) return null;
+    final displayName = (user?.companyName?.trim().isNotEmpty == true)
+        ? user!.companyName!.trim()
+        : (user?.name.trim().isNotEmpty == true
+            ? user!.name.trim()
+            : 'Apna POS Store');
+    final resolvedSlug = (cleanSlug.isNotEmpty && cleanSlug != 'preview')
+        ? cleanSlug
+        : RestaurantModel.slugify(displayName);
+    return RestaurantModel(
+      id: user?.businessId ?? 'rest_${user?.id ?? 'preview'}',
+      name: displayName,
+      companyName: user?.companyName ?? displayName,
+      tagline: 'Freshly prepared • Order online',
+      phone: user?.phone ?? '',
+      address: '',
+      cuisineType: 'Multi-Cuisine',
+      services: const ['Dine In', 'Takeaway', 'Delivery'],
+      slug: resolvedSlug,
+    );
   }
 
   /// Public storefronts always load from their own API. Local data is preview-only or offline backup.
@@ -84,52 +149,58 @@ class StorefrontService {
                     .toLowerCase()
                     .replaceAll(RegExp(r'[^a-z0-9]+'), '-'));
 
+    StorefrontTableInfo? buildPreviewTable() {
+      if (tableCode == null || tableCode.trim().isEmpty) return null;
+      final cleanTable = tableCode.trim().toUpperCase();
+      final parsedNum =
+          int.tryParse(cleanTable.replaceAll(RegExp(r'[^0-9]'), ''));
+      final matched = _db.tables
+          .where(
+            (t) =>
+                (parsedNum != null && t.tableNumber == parsedNum) ||
+                cleanTable == 'T${t.tableNumber.toString().padLeft(2, '0')}' ||
+                t.name.toUpperCase().replaceAll(' ', '') ==
+                    cleanTable.replaceAll(' ', ''),
+          )
+          .firstOrNull;
+      final totalTables = _db.tables.isNotEmpty ? _db.tables.length : 20;
+      return StorefrontTableInfo(
+        isValid: true,
+        tableCode: cleanTable,
+        tableNumber: matched?.tableNumber ?? parsedNum ?? 1,
+        name: matched?.name ?? 'Table ${parsedNum ?? 1}',
+        floor: matched?.floor ?? 'Ground Floor',
+        capacity: matched?.capacity ?? 4,
+        isTableOrdering: true,
+        restaurantCode: restaurantCode ?? 'R1',
+        totalTables: totalTables,
+      );
+    }
+
     // Fast local resolve for merchant in-app previews
     if (preview && local != null) {
-      StorefrontTableInfo? previewTable;
-      if (tableCode != null && tableCode.trim().isNotEmpty) {
-        final cleanTable = tableCode.trim().toUpperCase();
-        final parsedNum =
-            int.tryParse(cleanTable.replaceAll(RegExp(r'[^0-9]'), ''));
-        final matched = _db.tables
-            .where(
-              (t) =>
-                  (parsedNum != null && t.tableNumber == parsedNum) ||
-                  cleanTable == 'T${t.tableNumber.toString().padLeft(2, '0')}' ||
-                  t.name.toUpperCase().replaceAll(' ', '') ==
-                      cleanTable.replaceAll(' ', ''),
-            )
-            .firstOrNull;
-        final totalTables = _db.tables.isNotEmpty ? _db.tables.length : 20;
-        previewTable = StorefrontTableInfo(
-          isValid: true,
-          tableCode: cleanTable,
-          tableNumber: matched?.tableNumber ?? parsedNum ?? 1,
-          name: matched?.name ?? 'Table ${parsedNum ?? 1}',
-          floor: matched?.floor ?? 'Ground Floor',
-          capacity: matched?.capacity ?? 4,
-          isTableOrdering: true,
-          restaurantCode: restaurantCode ?? 'R1',
-          totalTables: totalTables,
+      return _buildLocalStorefrontData(
+        restaurant: local,
+        isTableQr: requestedTable.isNotEmpty,
+        tableInfo: buildPreviewTable(),
+      );
+    }
+    if (preview && (cleanSlug.isEmpty || cleanSlug == 'preview')) {
+      final fallbackRest = _buildPreviewFallbackRestaurant(cleanSlug);
+      if (fallbackRest != null) {
+        return _buildLocalStorefrontData(
+          restaurant: fallbackRest,
+          isTableQr: requestedTable.isNotEmpty,
+          tableInfo: buildPreviewTable(),
         );
       }
-
-      final data = StorefrontData(
-        restaurant: local,
-        categories: ['All', ..._db.categories.where((c) => c != 'All')],
-        menuItems: List.of(_db.menuItems),
-        addOns: List.of(_db.extras),
-        banners: _db.storefrontBanners.where((b) => b.isLiveNow).toList(),
-        isOnline: _db.isStorefrontOnline,
-        themeColorHex: _db.storefrontThemeColor,
-        themeColorEndHex: _db.storefrontThemeColorEnd,
-        tableInfo: previewTable,
-      );
-      return data;
     }
 
     // 1. Primary: Fetch live data from backend
     try {
+      if (cleanSlug.isEmpty) {
+        throw StateError('Storefront link slug is empty.');
+      }
       final response = await _apiClient.get(
         ApiEndpoints.storefront(cleanSlug),
         queryParameters: {
@@ -174,16 +245,14 @@ class StorefrontService {
             .whereType<Map>()
             .map((a) => ExtraModel.fromJson(Map<String, dynamic>.from(a)))
             .toList(),
-        banners:
-            (json['banners'] as List? ?? [])
-                .whereType<Map>()
-                .map(
-                  (b) =>
-                      StorefrontBanner.fromJson(Map<String, dynamic>.from(b)),
-                )
-                .where((b) => b.isActive)
-                .toList()
-              ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder)),
+        banners: _filterBannersForChannel(
+          (json['banners'] as List? ?? [])
+              .whereType<Map>()
+              .map(
+                (b) => StorefrontBanner.fromJson(Map<String, dynamic>.from(b)),
+              ),
+          isTableQr: requestedTable.isNotEmpty,
+        ),
         isOnline: json['isOnline'] as bool? ?? restaurant.isStorefrontOnline,
         themeColorHex:
             (json['themeColorHex'] as num?)?.toInt() ??
@@ -210,31 +279,59 @@ class StorefrontService {
           }
         }
       }
-      _brandCache[cleanSlug] = data.copyWith(clearTable: true);
+      final channelCacheKey = _brandCacheKey(
+        cleanSlug,
+        isTableQr: requestedTable.isNotEmpty,
+      );
+      _brandCache[channelCacheKey] = data.copyWith(clearTable: true);
       if (_brandCache.length > 16) _brandCache.remove(_brandCache.keys.first);
       cacheCategory(cleanSlug, restaurant.cuisineType);
       return data;
     } catch (apiError) {
       debugPrint('[StorefrontService] Primary API error: $apiError');
+      final channelCacheKey = _brandCacheKey(
+        cleanSlug,
+        isTableQr: requestedTable.isNotEmpty,
+      );
+      final alternateCacheKey = _brandCacheKey(
+        cleanSlug,
+        isTableQr: requestedTable.isEmpty,
+      );
 
-      // Fallback 1: Memory cache
-      if (_brandCache.containsKey(cleanSlug)) {
-        debugPrint('[StorefrontService] Serving from memory brand cache for $cleanSlug');
-        return _brandCache[cleanSlug]!.copyWith(tableInfo: fallbackTable());
+      // Fallback 1: Memory cache (isolated per storefront channel; falls back to alternate channel brand cache with channel banner filtering)
+      if (_brandCache.containsKey(channelCacheKey)) {
+        debugPrint('[StorefrontService] Serving from memory brand cache for $channelCacheKey');
+        return _brandCache[channelCacheKey]!.copyWith(tableInfo: fallbackTable());
+      }
+      if (_brandCache.containsKey(alternateCacheKey)) {
+        final cached = _brandCache[alternateCacheKey]!;
+        debugPrint('[StorefrontService] Serving brand cache from $alternateCacheKey filtered for $channelCacheKey');
+        return StorefrontData(
+          restaurant: cached.restaurant,
+          categories: cached.categories,
+          menuItems: cached.menuItems,
+          addOns: cached.addOns,
+          banners: _filterBannersForChannel(
+            cached.banners,
+            isTableQr: requestedTable.isNotEmpty,
+          ),
+          isOnline: cached.isOnline,
+          themeColorHex: cached.themeColorHex,
+          themeColorEndHex: cached.themeColorEndHex,
+          tableInfo: fallbackTable(),
+          rating: cached.rating,
+          reviewCount: cached.reviewCount,
+          deliveryEta: cached.deliveryEta,
+          pickupEta: cached.pickupEta,
+        );
       }
 
       // Fallback 2: Local POS database
       if (isLocalMatch) {
         debugPrint('[StorefrontService] Serving from local POS database for $cleanSlug');
-        return StorefrontData(
+        return _buildLocalStorefrontData(
           restaurant: local,
-          categories: ['All', ..._db.categories.where((c) => c != 'All')],
-          menuItems: List.of(_db.menuItems),
-          addOns: List.of(_db.extras),
-          banners: _db.storefrontBanners.where((b) => b.isLiveNow).toList(),
-          isOnline: _db.isStorefrontOnline,
-          themeColorHex: _db.storefrontThemeColor,
-          themeColorEndHex: _db.storefrontThemeColorEnd,
+          isTableQr: requestedTable.isNotEmpty,
           tableInfo: fallbackTable(),
         );
       }
@@ -257,8 +354,12 @@ class StorefrontService {
               .where((c) => c.trim().isNotEmpty && c != 'All')
               .toSet();
           cats.addAll(items.map((i) => i.category).where((c) => c.trim().isNotEmpty));
-          final banners =
+          final rawBanners =
               await FirestoreService().getStorefrontBanners(firestoreRest.id);
+          final banners = _filterBannersForChannel(
+            rawBanners,
+            isTableQr: requestedTable.isNotEmpty,
+          );
           final settings =
               await FirestoreService().getStorefrontSettings(firestoreRest.id);
 
@@ -279,13 +380,24 @@ class StorefrontService {
                 firestoreRest.storefrontThemeColorEnd,
             tableInfo: fallbackTable(),
           );
-          _brandCache[cleanSlug] = data.copyWith(clearTable: true);
+          _brandCache[channelCacheKey] = data.copyWith(clearTable: true);
           return data;
         }
       } catch (firestoreError) {
         debugPrint(
           '[StorefrontService] Firestore fallback error: $firestoreError',
         );
+      }
+
+      if (preview) {
+        final previewRest = _buildPreviewFallbackRestaurant(cleanSlug);
+        if (previewRest != null) {
+          return _buildLocalStorefrontData(
+            restaurant: previewRest,
+            isTableQr: requestedTable.isNotEmpty,
+            tableInfo: buildPreviewTable(),
+          );
+        }
       }
 
       rethrow;

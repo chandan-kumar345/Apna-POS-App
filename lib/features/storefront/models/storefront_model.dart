@@ -27,6 +27,8 @@ class StorefrontBanner {
   final String? couponCode;
   final String? discountText;
   final bool isActive;
+  final bool showInOnlineStore;
+  final bool showInTableQr;
   final int displayOrder;
   final DateTime? startDate;
   final DateTime? endDate;
@@ -49,6 +51,8 @@ class StorefrontBanner {
     this.couponCode,
     this.discountText,
     this.isActive = true,
+    this.showInOnlineStore = true,
+    this.showInTableQr = true,
     this.displayOrder = 0,
     this.startDate,
     this.endDate,
@@ -80,6 +84,12 @@ class StorefrontBanner {
   BannerLifecycleStatus get lifecycleStatus => lifecycleAt();
   bool get isLiveNow => lifecycleStatus == BannerLifecycleStatus.active;
 
+  /// Returns true when the banner is currently active and enabled for the target storefront profile.
+  bool isVisibleForChannel({required bool isTableQr}) {
+    if (!isLiveNow) return false;
+    return isTableQr ? showInTableQr : showInOnlineStore;
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'id': id,
@@ -98,6 +108,8 @@ class StorefrontBanner {
       'couponCode': couponCode,
       'discountText': discountText,
       'isActive': isActive,
+      'showInOnlineStore': showInOnlineStore,
+      'showInTableQr': showInTableQr,
       'displayOrder': displayOrder,
       if (startDate != null) 'startDate': startDate!.toIso8601String(),
       if (endDate != null) 'endDate': endDate!.toIso8601String(),
@@ -106,6 +118,9 @@ class StorefrontBanner {
   }
 
   factory StorefrontBanner.fromJson(Map<String, dynamic> json) {
+    final visibleProfiles = (json['visibleProfiles'] as List?)
+        ?.map((e) => e.toString().toLowerCase())
+        .toList();
     return StorefrontBanner(
       id: json['id']?.toString() ?? '',
       tag: json['tag']?.toString() ?? '',
@@ -123,6 +138,12 @@ class StorefrontBanner {
       couponCode: json['couponCode']?.toString(),
       discountText: json['discountText']?.toString(),
       isActive: json['isActive'] is bool ? json['isActive'] as bool : true,
+      showInOnlineStore: json['showInOnlineStore'] is bool
+          ? json['showInOnlineStore'] as bool
+          : (visibleProfiles == null || visibleProfiles.contains('online_store')),
+      showInTableQr: json['showInTableQr'] is bool
+          ? json['showInTableQr'] as bool
+          : (visibleProfiles == null || visibleProfiles.contains('table_qr')),
       displayOrder: (json['displayOrder'] as num?)?.toInt() ?? 0,
       startDate: json['startDate'] != null
           ? DateTime.tryParse(json['startDate'].toString())
@@ -153,6 +174,8 @@ class StorefrontBanner {
     String? couponCode,
     String? discountText,
     bool? isActive,
+    bool? showInOnlineStore,
+    bool? showInTableQr,
     int? displayOrder,
     DateTime? startDate,
     DateTime? endDate,
@@ -176,6 +199,8 @@ class StorefrontBanner {
       couponCode: couponCode ?? this.couponCode,
       discountText: discountText ?? this.discountText,
       isActive: isActive ?? this.isActive,
+      showInOnlineStore: showInOnlineStore ?? this.showInOnlineStore,
+      showInTableQr: showInTableQr ?? this.showInTableQr,
       displayOrder: displayOrder ?? this.displayOrder,
       startDate: startDate ?? this.startDate,
       endDate: clearEndDate ? null : (endDate ?? this.endDate),

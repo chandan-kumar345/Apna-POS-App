@@ -385,5 +385,100 @@ void main() {
 
       expect(find.text('Store is Offline • Ordering Paused'), findsOneWidget);
     });
+
+    testWidgets(
+      'preview mode with empty slug and null restaurant loads fallback instead of failing',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(412, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = DatabaseService();
+        final previousRestaurant = db.restaurant;
+        final previousMenu = db.menuItems;
+        addTearDown(() {
+          db.restaurant = previousRestaurant;
+          db.menuItems = previousMenu;
+        });
+        db.restaurant = null;
+        db.menuItems = [
+          MenuItemModel(
+            id: 'preview-empty-slug-item',
+            name: 'Margherita Preview',
+            category: 'Pizzas',
+            price: 199,
+            description: 'Classic preview pizza',
+          ),
+        ];
+
+        await tester.runAsync(() async {
+          await tester.pumpWidget(
+            const MaterialApp(
+              home: CustomerStorefrontScreen(
+                slug: '',
+                isPreviewMode: true,
+                showOwnerControls: true,
+              ),
+            ),
+          );
+          await Future.delayed(const Duration(milliseconds: 300));
+          await tester.pump();
+        });
+
+        expect(
+          find.text('We could not load this restaurant. Please try again.'),
+          findsNothing,
+        );
+        expect(find.text('Customer Web Storefront'), findsOneWidget);
+        expect(find.text('Offers'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'updating showOwnerControls keeps preview loaded and reveals owner controls',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(412, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await seedLocalStorefront();
+        await tester.runAsync(() async {
+          await tester.pumpWidget(
+            const MaterialApp(
+              home: CustomerStorefrontScreen(
+                slug: 'pizza-47',
+                isPreviewMode: true,
+                showOwnerControls: false,
+              ),
+            ),
+          );
+          await Future.delayed(const Duration(milliseconds: 300));
+          await tester.pump();
+
+          expect(find.text('Customer Web Storefront'), findsNothing);
+          expect(find.text('Offers'), findsOneWidget);
+
+          await tester.pumpWidget(
+            const MaterialApp(
+              home: CustomerStorefrontScreen(
+                slug: 'pizza-47',
+                isPreviewMode: true,
+                showOwnerControls: true,
+              ),
+            ),
+          );
+          await tester.pump();
+        });
+
+        expect(
+          find.text('We could not load this restaurant. Please try again.'),
+          findsNothing,
+        );
+        expect(find.text('Customer Web Storefront'), findsOneWidget);
+        expect(find.text('Offers'), findsOneWidget);
+      },
+    );
   });
 }

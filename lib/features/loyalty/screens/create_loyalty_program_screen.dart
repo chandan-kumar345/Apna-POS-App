@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../core/database/database_service.dart';
 import '../../../core/models/loyalty_program_model.dart';
 import '../../../core/services/loyalty_service.dart';
+import '../../../core/widgets/neumorphic_top_header.dart';
 import '../../campaign/mobile/campaign_style.dart';
 import '../../campaign/mobile/customer_style.dart';
 
@@ -387,31 +388,12 @@ class _CreateLoyaltyProgramScreenState
     return _buildDesktopLayout();
   }
 
-  Widget _buildTopHeader() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 22),
-            onPressed: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            widget.programToEdit != null
-                ? 'Edit Loyalty Program'
-                : 'Create Loyalty Program',
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-              letterSpacing: -0.3,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildTopHeader() => NeumorphicSubScreenHeader(
+    title: widget.programToEdit != null
+        ? 'Edit Loyalty Program'
+        : 'Create Loyalty Program',
+    onBack: () => Navigator.pop(context),
+  );
 
   // Horizontal 4-step wizard bar matching Screen 2
   Widget _buildStepperHeader() {
@@ -1518,21 +1500,25 @@ class _CreateLoyaltyProgramScreenState
 
   Widget _buildDesktopLayout() {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: NeumorphicHeaderColors.pageBackground,
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF0F172A),
+        backgroundColor: NeumorphicHeaderColors.pageBackground,
+        foregroundColor: NeumorphicHeaderColors.navyText,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
+        toolbarHeight: 64,
+        leadingWidth: 64,
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, color: Color(0xFFE2E8F0)),
+          child: Divider(height: 1, color: Color(0xFFD5E1F0)),
         ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, size: 20),
-          onPressed: () => Navigator.pop(context),
-          tooltip: 'Back',
+        leading: Center(
+          child: NeumorphicCircleActionButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Back',
+            onPressed: () => Navigator.pop(context),
+          ),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1544,7 +1530,7 @@ class _CreateLoyaltyProgramScreenState
               style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
-                color: Color(0xFF0F172A),
+                color: NeumorphicHeaderColors.navyText,
               ),
             ),
             Text(
@@ -1552,7 +1538,7 @@ class _CreateLoyaltyProgramScreenState
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
-                color: Color(0xFF64748B),
+                color: Color(0xFF49617A),
               ),
             ),
           ],

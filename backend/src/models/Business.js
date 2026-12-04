@@ -268,6 +268,8 @@ const businessSchema = new mongoose.Schema(
         redirectType: String, redirectTarget: String,
         couponCode: String, discountText: String,
         isActive: { type: Boolean, default: true },
+        showInOnlineStore: { type: Boolean, default: true },
+        showInTableQr: { type: Boolean, default: true },
         displayOrder: { type: Number, default: 0 },
         startDate: Date,
         endDate: Date,

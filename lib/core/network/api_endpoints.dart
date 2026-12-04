@@ -489,6 +489,15 @@ class ApiEndpoints {
   static const String paymentSettingsQuote = '/payment-settings/quote';
   static const String paymentSettingsValidateUpi = '/payment-settings/validate-upi';
 
+  // Printer Settings & Queue endpoints
+  static const String printerSettings = '/printer-settings';
+  static const String printerDevices = '/printer-settings/devices';
+  static String printerDeviceById(String id) => '/printer-settings/devices/$id';
+  static const String printerAssignments = '/printer-settings/assignments';
+  static const String printerTestPrint = '/printer-settings/test-print';
+  static const String printerQueue = '/printer-settings/queue';
+  static const String printerQueueRetry = '/printer-settings/queue/retry';
+
   // Public Storefront endpoints
   static String storefront(String slug) => '/storefront/$slug';
   static String storefrontDeliveryQuote(String slug) => '/storefront/$slug/delivery-quote';

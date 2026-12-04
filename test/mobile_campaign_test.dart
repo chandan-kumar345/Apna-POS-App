@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:apna_pos/core/models/coupon_model.dart';
+import 'package:apna_pos/core/widgets/neumorphic_top_header.dart';
 import 'package:apna_pos/features/campaign/mobile/campaign_editor.dart';
 import 'package:apna_pos/features/campaign/mobile/mobile_campaign_dashboard.dart';
 import 'package:apna_pos/features/campaign/mobile/mobile_campaign_data.dart';
@@ -437,6 +438,29 @@ void main() {
 
     final afterTop = t.getTopLeft(find.text('Create campaign')).dy;
     expect(afterTop, equals(beforeTop));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('create campaign screen renders visible light-porcelain header', (
+    t,
+  ) async {
+    await open(
+      t,
+      CampaignEditor(
+        draft: MobileCampaignDraft(),
+        options: choices,
+        api: api,
+      ),
+      size: const Size(390, 844),
+    );
+    expect(find.byType(NeumorphicSubScreenHeader), findsOneWidget);
+    final scaffold = t.widget<Scaffold>(find.byType(Scaffold).last);
+    expect(scaffold.backgroundColor, NeumorphicHeaderColors.pageBackground);
+    final title = t.widget<Text>(find.text('Create campaign'));
+    expect(title.style?.color, NeumorphicHeaderColors.navyText);
+    final backIcon = t.widget<Icon>(find.byIcon(Icons.arrow_back_rounded));
+    expect(backIcon.color, NeumorphicHeaderColors.navyText);
+    await capture(t, 'create-campaign-header');
     expect(t.takeException(), isNull);
   });
 }

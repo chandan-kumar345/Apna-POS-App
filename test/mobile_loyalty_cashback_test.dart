@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:apna_pos/core/models/loyalty_program_model.dart';
 import 'package:apna_pos/core/services/loyalty_service.dart';
+import 'package:apna_pos/core/widgets/neumorphic_top_header.dart';
 import 'package:apna_pos/features/loyalty/screens/loyalty_landing_screen.dart';
 import 'package:apna_pos/features/loyalty/screens/create_loyalty_program_screen.dart';
 import 'package:apna_pos/features/loyalty/screens/loyalty_program_details_screen.dart';
@@ -491,6 +492,63 @@ void main() {
 
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
+    });
+
+    testWidgets('CreateLoyaltyProgramScreen and LoyaltyProgramDetailsScreen render high-contrast porcelain headers', (tester) async {
+      tester.view.physicalSize = const Size(520, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // Create Loyalty header
+      await tester.pumpWidget(buildTestWidget(const CreateLoyaltyProgramScreen()));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NeumorphicSubScreenHeader), findsOneWidget);
+      final createTitle = tester.widget<Text>(find.text('Create Loyalty Program'));
+      expect(createTitle.style?.color, NeumorphicHeaderColors.navyText);
+      final createBackIcon = tester.widget<Icon>(find.byIcon(Icons.arrow_back_rounded));
+      expect(createBackIcon.color, NeumorphicHeaderColors.navyText);
+      expect(tester.takeException(), isNull);
+
+      // Loyalty Performance header
+      final program = LoyaltyProgramModel(
+        id: 'prog_cashback_hdr',
+        type: LoyaltyType.cashback,
+        title: 'Cashback on Every Order',
+        description: 'Get 5% cashback on all orders',
+        earningRule: 'Get 5% cashback on all orders',
+        cashbackType: 'percentage',
+        cashbackPercentage: 5.0,
+        minimumOrder: 100.0,
+        maximumCashback: 150.0,
+        validity: '01 Nov 2026 – 31 Dec 2026',
+        eligibleCustomers: 'All Customers',
+        orderTypes: const ['Dine-In', 'Takeaway'],
+        isActive: true,
+      );
+      await tester.pumpWidget(
+        buildTestWidget(
+          LoyaltyProgramDetailsScreen(
+            program: program,
+            loyaltyService: _FakeRedeemLoyaltyService(),
+            initialPerformance: const LoyaltyPerformanceModel(
+              totalParticipants: 3,
+              totalRedemptions: 27,
+              totalCashbackGiven: 918,
+              redemptionRate: '76.90%',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NeumorphicSubScreenHeader), findsOneWidget);
+      final perfTitle = tester.widget<Text>(find.text('Cashback Program'));
+      expect(perfTitle.style?.color, NeumorphicHeaderColors.navyText);
+      final perfBackIcon = tester.widget<Icon>(find.byIcon(Icons.arrow_back_rounded));
+      expect(perfBackIcon.color, NeumorphicHeaderColors.navyText);
+      expect(tester.takeException(), isNull);
     });
   });
 }

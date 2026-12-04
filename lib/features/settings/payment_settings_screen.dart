@@ -278,134 +278,137 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final cfg = _currentChannel;
-            return SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(99),
+        return Theme(
+          data: _buildLightScreenTheme(sheetCtx),
+          child: StatefulBuilder(
+            builder: (context, setModalState) {
+              final cfg = _currentChannel;
+              return SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFCBD5E1),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Gateway & Accepted Online Methods',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                        color: _PaymentTheme.ink,
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Gateway & Accepted Online Methods',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: _PaymentTheme.ink,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Select accepted online instruments or pick a saved merchant UPI ID.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: _PaymentTheme.inkMuted,
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Select accepted online instruments or pick a saved merchant UPI ID.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: _PaymentTheme.inkMuted,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        _buildFilterChipToggle(
-                          label: 'UPI',
-                          selected: cfg.acceptedMethods.upi,
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _buildFilterChipToggle(
+                            label: 'UPI',
+                            selected: cfg.acceptedMethods.upi,
+                            onTap: () {
+                              _toggleAcceptedOnlineMethod(
+                                key: 'upi',
+                                nextValue: !cfg.acceptedMethods.upi,
+                              );
+                              setModalState(() {});
+                            },
+                          ),
+                          _buildFilterChipToggle(
+                            label: 'Cards',
+                            selected: cfg.acceptedMethods.cards,
+                            onTap: () {
+                              _toggleAcceptedOnlineMethod(
+                                key: 'cards',
+                                nextValue: !cfg.acceptedMethods.cards,
+                              );
+                              setModalState(() {});
+                            },
+                          ),
+                          _buildFilterChipToggle(
+                            label: 'Net Banking',
+                            selected: cfg.acceptedMethods.netBanking,
+                            onTap: () {
+                              _toggleAcceptedOnlineMethod(
+                                key: 'netBanking',
+                                nextValue: !cfg.acceptedMethods.netBanking,
+                              );
+                              setModalState(() {});
+                            },
+                          ),
+                          _buildFilterChipToggle(
+                            label: 'Wallets',
+                            selected: cfg.acceptedMethods.wallets,
+                            onTap: () {
+                              _toggleAcceptedOnlineMethod(
+                                key: 'wallets',
+                                nextValue: !cfg.acceptedMethods.wallets,
+                              );
+                              setModalState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      for (final vpa in options)
+                        _buildGatewayOptionTile(
+                          icon: Icons.qr_code_2_rounded,
+                          title: vpa,
+                          subtitle: PaymentSettingsResolver.inferUpiProvider(vpa),
+                          isSelected:
+                              cfg.gatewayType == 'upi' && cfg.upiId == vpa,
                           onTap: () {
-                            _toggleAcceptedOnlineMethod(
-                              key: 'upi',
-                              nextValue: !cfg.acceptedMethods.upi,
-                            );
-                            setModalState(() {});
+                            Navigator.pop(sheetCtx);
+                            setState(() {
+                              _errorMessage = null;
+                              _upiCtrl.text = vpa;
+                              _updateCurrentChannel(
+                                cfg.copyWith(gatewayType: 'upi', upiId: vpa),
+                              );
+                            });
                           },
                         ),
-                        _buildFilterChipToggle(
-                          label: 'Cards',
-                          selected: cfg.acceptedMethods.cards,
-                          onTap: () {
-                            _toggleAcceptedOnlineMethod(
-                              key: 'cards',
-                              nextValue: !cfg.acceptedMethods.cards,
-                            );
-                            setModalState(() {});
-                          },
-                        ),
-                        _buildFilterChipToggle(
-                          label: 'Net Banking',
-                          selected: cfg.acceptedMethods.netBanking,
-                          onTap: () {
-                            _toggleAcceptedOnlineMethod(
-                              key: 'netBanking',
-                              nextValue: !cfg.acceptedMethods.netBanking,
-                            );
-                            setModalState(() {});
-                          },
-                        ),
-                        _buildFilterChipToggle(
-                          label: 'Wallets',
-                          selected: cfg.acceptedMethods.wallets,
-                          onTap: () {
-                            _toggleAcceptedOnlineMethod(
-                              key: 'wallets',
-                              nextValue: !cfg.acceptedMethods.wallets,
-                            );
-                            setModalState(() {});
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    for (final vpa in options)
                       _buildGatewayOptionTile(
-                        icon: Icons.qr_code_2_rounded,
-                        title: vpa,
-                        subtitle: PaymentSettingsResolver.inferUpiProvider(vpa),
-                        isSelected:
-                            cfg.gatewayType == 'upi' && cfg.upiId == vpa,
+                        icon: Icons.account_balance_rounded,
+                        title: 'Razorpay Payment Gateway',
+                        subtitle: 'Automated UPI, Cards, Net Banking & Wallets',
+                        isSelected: cfg.gatewayType == 'razorpay',
                         onTap: () {
                           Navigator.pop(sheetCtx);
                           setState(() {
                             _errorMessage = null;
-                            _upiCtrl.text = vpa;
                             _updateCurrentChannel(
-                              cfg.copyWith(gatewayType: 'upi', upiId: vpa),
+                              cfg.copyWith(gatewayType: 'razorpay'),
                             );
                           });
                         },
                       ),
-                    _buildGatewayOptionTile(
-                      icon: Icons.account_balance_rounded,
-                      title: 'Razorpay Payment Gateway',
-                      subtitle: 'Automated UPI, Cards, Net Banking & Wallets',
-                      isSelected: cfg.gatewayType == 'razorpay',
-                      onTap: () {
-                        Navigator.pop(sheetCtx);
-                        setState(() {
-                          _errorMessage = null;
-                          _updateCurrentChannel(
-                            cfg.copyWith(gatewayType: 'razorpay'),
-                          );
-                        });
-                      },
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
@@ -544,77 +547,88 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              title: const Text(
-                'Extra COD Handling Fee',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: _PaymentTheme.ink,
+        return Theme(
+          data: _buildLightScreenTheme(dialogCtx),
+          child: StatefulBuilder(
+            builder: (context, setDialogState) {
+              return AlertDialog(
+                backgroundColor: Colors.white,
+                surfaceTintColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: _PaymentTheme.cardBorder),
                 ),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Apply COD Charges',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
+                title: const Text(
+                  'Extra COD Handling Fee',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _PaymentTheme.ink,
+                  ),
+                ),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Apply COD Charges',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: _PaymentTheme.ink,
+                        ),
+                      ),
+                      value: applyCharges,
+                      activeTrackColor: _PaymentTheme.green,
+                      onChanged: (val) =>
+                          setDialogState(() => applyCharges = val),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildCurrencyInputBox(
+                      controller: feeCtrl,
+                      enabled: applyCharges,
+                      onChanged: (_) {},
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: _PaymentTheme.inkMuted,
+                    ),
+                    onPressed: () => Navigator.pop(dialogCtx),
+                    child: const Text('Cancel'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () {
+                      final parsed =
+                          _parseAmount(feeCtrl.text).clamp(0.0, 5000.0);
+                      Navigator.pop(dialogCtx);
+                      setState(() {
+                        _codChargeCtrl.text = _formatNumberInput(parsed);
+                        _updateCurrentChannel(
+                          _currentChannel.copyWith(
+                            applyCodCharges: applyCharges,
+                            codChargeAmount: parsed,
+                          ),
+                        );
+                      });
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _PaymentTheme.blue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    value: applyCharges,
-                    activeTrackColor: _PaymentTheme.green,
-                    onChanged: (val) => setDialogState(() => applyCharges = val),
-                  ),
-                  const SizedBox(height: 8),
-                  _buildCurrencyInputBox(
-                    controller: feeCtrl,
-                    enabled: applyCharges,
-                    onChanged: (_) {},
+                    child: const Text('Apply'),
                   ),
                 ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    final parsed = _parseAmount(feeCtrl.text).clamp(0.0, 5000.0);
-                    Navigator.pop(dialogCtx);
-                    setState(() {
-                      _codChargeCtrl.text = _formatNumberInput(parsed);
-                      _updateCurrentChannel(
-                        _currentChannel.copyWith(
-                          applyCodCharges: applyCharges,
-                          codChargeAmount: parsed,
-                        ),
-                      );
-                    });
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _PaymentTheme.blue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: const Text('Apply'),
-                ),
-              ],
-            );
-          },
+              );
+            },
+          ),
         );
       },
     ).whenComplete(() {
@@ -708,19 +722,51 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
     );
   }
 
+  ThemeData _buildLightScreenTheme(BuildContext context) {
+    final base = Theme.of(context);
+    return base.copyWith(
+      brightness: Brightness.light,
+      canvasColor: Colors.white,
+      cardColor: Colors.white,
+      scaffoldBackgroundColor: const Color(0xFFEEF4FF),
+      dividerColor: _PaymentTheme.divider,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: _PaymentTheme.blue,
+        brightness: Brightness.light,
+        surface: Colors.white,
+        onSurface: _PaymentTheme.ink,
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 10,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xFFD5E2F8), width: 1.2),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: const SystemUiOverlayStyle(
-        statusBarColor: _PaymentTheme.bgTop,
-        statusBarIconBrightness: Brightness.dark,
-        statusBarBrightness: Brightness.light,
-        systemNavigationBarColor: _PaymentTheme.bgBottom,
-        systemNavigationBarIconBrightness: Brightness.dark,
-      ),
-      child: Scaffold(
+    return Theme(
+      data: _buildLightScreenTheme(context),
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: _PaymentTheme.bgTop,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
+          systemNavigationBarColor: _PaymentTheme.bgBottom,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: Scaffold(
         backgroundColor: const Color(0xFFEEF4FF),
         body: Container(
           width: double.infinity,
@@ -834,6 +880,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

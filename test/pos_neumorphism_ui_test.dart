@@ -89,11 +89,22 @@ void main() {
     expect(find.text('Tables'), findsOneWidget);
     expect(find.text('Add Items'), findsOneWidget);
 
+    const expectedButtonBlue = Color(0xFF205284);
+    final tablesPill = tester.widget<Container>(
+      find.ancestor(of: find.text('Tables'), matching: find.byType(Container)).first,
+    );
+    expect((tablesPill.decoration! as BoxDecoration).color, expectedButtonBlue);
+
     // 2. Verify Search Bar and Category Chips
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('All'), findsOneWidget);
     expect(find.text('Beverages'), findsOneWidget);
     expect(find.text('Snacks'), findsOneWidget);
+
+    final allCategoryPill = tester.widget<AnimatedContainer>(
+      find.ancestor(of: find.text('All'), matching: find.byType(AnimatedContainer)).first,
+    );
+    expect((allCategoryPill.decoration! as BoxDecoration).color, expectedButtonBlue);
 
     // 3. Verify Product Cards rendered with correct names and prices
     expect(find.text('Special Chai'), findsOneWidget);
@@ -105,6 +116,8 @@ void main() {
     // 4. Tap "Add" on first item to test cart interaction & floating capsule
     final addButtons = find.widgetWithText(ElevatedButton, 'Add');
     expect(addButtons, findsNWidgets(2));
+    final addButtonStyle = tester.widget<ElevatedButton>(addButtons.first).style;
+    expect(addButtonStyle?.backgroundColor?.resolve({}), expectedButtonBlue);
     await tester.tap(addButtons.first);
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -131,6 +144,21 @@ void main() {
     expect(barDecor.border, Border.all(color: const Color(0xFFD5E1F0), width: 1.2));
     expect(barDecor.boxShadow?.every((s) => s.color != Colors.white && s.spreadRadius == 0), isTrue);
 
+    final viewCartBadgeContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.byIcon(Icons.shopping_cart_rounded),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).shape == BoxShape.circle,
+            ),
+          )
+          .first,
+    );
+    expect((viewCartBadgeContainer.decoration! as BoxDecoration).color, expectedButtonBlue);
+
     // 6. Tap increment inside stepper to test quantity update
     final plusButton = find.byIcon(Icons.add_rounded);
     expect(plusButton, findsOneWidget);
@@ -154,9 +182,43 @@ void main() {
     expect(find.text('Change Table'), findsOneWidget);
     expect(find.byType(DropdownButtonHideUnderline), findsNothing);
     expect(find.text('Add Customer'), findsOneWidget);
+    expect(find.text('Extra\'s'), findsOneWidget);
     expect(find.text('KOT'), findsOneWidget);
     expect(find.text('Save & Print'), findsOneWidget);
     expect(find.text('Settle'), findsOneWidget);
+
+    final addCustomerPill = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('Add Customer'),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius == BorderRadius.circular(22),
+            ),
+          )
+          .first,
+    );
+    expect((addCustomerPill.decoration! as BoxDecoration).color, expectedButtonBlue);
+
+    final extrasText = tester.widget<Text>(find.text('Extra\'s'));
+    expect(extrasText.style?.color, expectedButtonBlue);
+
+    final settlePill = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('Settle'),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius == BorderRadius.circular(23),
+            ),
+          )
+          .first,
+    );
+    expect((settlePill.decoration! as BoxDecoration).color, expectedButtonBlue);
 
     // 8. Tap "Add Customer" to open the Customer Details dialog
     final addCustomerBtn = find.text('Add Customer');
@@ -173,6 +235,21 @@ void main() {
     expect(find.text('Save Customer'), findsOneWidget);
     expect(find.byIcon(Icons.close_rounded), findsWidgets);
 
+    final saveCustomerWrapper = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('Save Customer'),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius == BorderRadius.circular(26),
+            ),
+          )
+          .first,
+    );
+    expect((saveCustomerWrapper.decoration! as BoxDecoration).color, expectedButtonBlue);
+
     // Test saving customer details
     final phoneField = find.widgetWithText(TextField, 'Enter Mobile Number');
     expect(phoneField, findsOneWidget);
@@ -188,6 +265,38 @@ void main() {
     // Dialog should be dismissed and customer name/phone reflected
     expect(find.text('Add Customer Details'), findsNothing);
 
+    // 8b. Verify Extra's dialog inside button colors match POS screen
+    await tester.tap(find.text('Extra\'s'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Done'), findsOneWidget);
+    final extrasDoneWrapper = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('Done'),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius == BorderRadius.circular(21),
+            ),
+          )
+          .first,
+    );
+    expect((extrasDoneWrapper.decoration! as BoxDecoration).color, expectedButtonBlue);
+
+    final applyButtons = find.widgetWithText(ElevatedButton, 'Apply');
+    expect(applyButtons, findsWidgets);
+    expect(
+      tester.widget<ElevatedButton>(applyButtons.first).style?.backgroundColor?.resolve({}),
+      expectedButtonBlue,
+    );
+
+    await tester.tap(find.text('Done'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
     // 9. Tap "Change Table" to open the Select / Change Table dialog
     final changeTableBtn = find.text('Change Table');
     expect(changeTableBtn, findsOneWidget);
@@ -199,6 +308,9 @@ void main() {
     expect(find.text('Change Table'), findsWidgets);
     expect(find.text('All'), findsWidgets);
     expect(find.text('Free'), findsWidgets);
+
+    // Allow background CouponService timeout (4s) to settle cleanly before teardown
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('POS Register Screen renders 6 products per row in tablet view and 3 in mobile view', (WidgetTester tester) async {

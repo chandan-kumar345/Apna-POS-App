@@ -5,7 +5,7 @@ import '../../core/widgets/glass_widgets.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/restaurant_model.dart';
 import '../../core/services/sound_service.dart';
-import '../../core/widgets/printer_selection_dialog.dart';
+import 'printer_settings_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -331,7 +331,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.bluetooth_searching_rounded,
                       height: 36,
                       onPressed: () {
-                        PrinterSelectionDialog.show(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const PrinterSettingsScreen(),
+                          ),
+                        );
                       },
                     ),
                   ],

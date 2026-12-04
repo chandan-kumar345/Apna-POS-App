@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -6,20 +8,29 @@ import 'package:intl/intl.dart';
 import '../../../core/database/database_service.dart';
 import '../../../core/models/coupon_model.dart';
 import '../../../core/services/upload_service.dart';
+import '../../../core/utils/image_compress_helper.dart';
 import '../../storefront/models/storefront_model.dart';
 import '../domain/banner_templates.dart';
 import '../widgets/offer_graphics.dart';
+
+typedef PickedBannerImageResult = ({
+  Uint8List bytes,
+  String fileName,
+  String? path,
+});
 
 class CreateBannerWizardScreen extends StatefulWidget {
   final StorefrontBanner? existingBanner;
   final List<CouponModel> availableCoupons;
   final ValueChanged<StorefrontBanner> onSave;
+  final Future<PickedBannerImageResult?> Function()? onPickImageOverride;
 
   const CreateBannerWizardScreen({
     super.key,
     this.existingBanner,
     required this.availableCoupons,
     required this.onSave,
+    this.onPickImageOverride,
   });
 
   @override
@@ -69,6 +80,9 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
   String? _redirectTarget;
   String? _linkedCouponCode;
   late bool _isActive;
+  late bool _showInOnlineStore;
+  late bool _showInTableQr;
+  bool _showVisibilityError = false;
   DateTime _startDate = DateTime.now();
   DateTime? _endDate;
 
@@ -85,7 +99,9 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
       final preset = BannerTemplateCatalog.byId(b.templateId);
       _selectedTemplateId = b.templateId;
       _bannerCategory = b.category;
-      _imageUrl = b.imageUrl.isNotEmpty ? b.imageUrl : preset.assetPath;
+      _imageUrl = b.imageUrl.isNotEmpty
+          ? b.imageUrl
+          : (b.templateId == 'blank' ? '' : preset.assetPath);
       _gradientStartHex = b.gradientStartHex ?? preset.gradientStartHex;
       _gradientEndHex = b.gradientEndHex ?? preset.gradientEndHex;
       _accentColorHex = b.accentColorHex;
@@ -93,6 +109,8 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
       _redirectTarget = b.redirectTarget;
       _linkedCouponCode = b.couponCode;
       _isActive = b.isActive;
+      _showInOnlineStore = b.showInOnlineStore;
+      _showInTableQr = b.showInTableQr;
       _startDate = b.startDate ?? DateTime.now();
       _endDate = b.endDate;
       _titleCtrl = TextEditingController(text: b.headline);
@@ -109,6 +127,8 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
       _accentColorHex = first.accentColorHex;
       _redirectType = 'online_order';
       _isActive = true;
+      _showInOnlineStore = true;
+      _showInTableQr = true;
       _startDate = DateTime(now.year, now.month, now.day);
       _endDate = _startDate.add(const Duration(days: 30));
       _titleCtrl = TextEditingController(text: first.title);
@@ -134,15 +154,19 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
         .toList();
   }
 
+  bool get _hasCustomBlankImage =>
+      _selectedTemplateId == 'blank' && _imageUrl.trim().isNotEmpty;
+
   StorefrontBanner _buildDraftBanner() {
     final preset = BannerTemplateCatalog.byId(_selectedTemplateId);
+    final rawHeadline = _titleCtrl.text.trim();
     return StorefrontBanner(
       id: widget.existingBanner?.id ??
           'banner_${DateTime.now().millisecondsSinceEpoch}',
       tag: preset.defaultTag,
-      headline: _titleCtrl.text.trim().isNotEmpty
-          ? _titleCtrl.text.trim()
-          : 'Special Offer',
+      headline: rawHeadline.isNotEmpty
+          ? rawHeadline
+          : (_hasCustomBlankImage ? '' : 'Special Offer'),
       subtitle: _subtitleCtrl.text.trim(),
       ctaText: preset.defaultCtaText,
       imageUrl: _imageUrl,
@@ -158,6 +182,8 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
           ? _discountBadgeCtrl.text.trim()
           : null,
       isActive: _isActive,
+      showInOnlineStore: _showInOnlineStore,
+      showInTableQr: _showInTableQr,
       displayOrder: widget.existingBanner?.displayOrder ?? 0,
       startDate: _startDate,
       endDate: _endDate,
@@ -183,17 +209,21 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
 
   void _selectBlank() {
     setState(() {
+      final wasBlank = _selectedTemplateId == 'blank';
       _selectedTemplateId = 'blank';
       _bannerCategory = 'offer';
-      _imageUrl = '';
+      if (!wasBlank) {
+        _imageUrl = '';
+      }
       _gradientStartHex = 0xFF0A4EE8;
       _gradientEndHex = 0xFF0284C7;
       _accentColorHex = 0xFF0A4EE8;
-      if (widget.existingBanner == null) {
-        _titleCtrl.text = 'Special Deal';
-        _discountBadgeCtrl.text = 'Flat 15% OFF';
-        _subtitleCtrl.text = 'Order directly from our profile';
+      if (widget.existingBanner == null && !wasBlank) {
+        _titleCtrl.clear();
+        _discountBadgeCtrl.clear();
+        _subtitleCtrl.clear();
       }
+      _currentStep = 1;
     });
   }
 
@@ -222,31 +252,108 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
     }
   }
 
+  Future<PickedBannerImageResult?> _pickCustomImageFromDevice() async {
+    if (widget.onPickImageOverride != null) {
+      return widget.onPickImageOverride!();
+    }
+
+    final useFilePickerDirectly =
+        kIsWeb ||
+        (!kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.windows ||
+                defaultTargetPlatform == TargetPlatform.linux ||
+                defaultTargetPlatform == TargetPlatform.macOS));
+
+    if (!useFilePickerDirectly) {
+      try {
+        final picker = ImagePicker();
+        final picked = await picker.pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 1400,
+          imageQuality: 85,
+        );
+        if (picked == null) return null;
+        final bytes = await picked.readAsBytes();
+        return (bytes: bytes, fileName: picked.name, path: picked.path);
+      } catch (e) {
+        debugPrint('[CreateBannerWizard] ImagePicker fallback to FilePicker: $e');
+      }
+    }
+
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
+      withData: true,
+    );
+    if (result == null || result.files.isEmpty) return null;
+    final file = result.files.first;
+    Uint8List? bytes = file.bytes;
+    if ((bytes == null || bytes.isEmpty) && !kIsWeb && (file.path ?? '').isNotEmpty) {
+      bytes = await XFile(file.path!).readAsBytes();
+    }
+    if (bytes == null || bytes.isEmpty) return null;
+    return (
+      bytes: bytes,
+      fileName: file.name.isNotEmpty ? file.name : 'banner.jpg',
+      path: kIsWeb ? null : file.path,
+    );
+  }
+
+  String _encodeBannerDataUri(Uint8List bytes, String fileName) {
+    final lower = fileName.toLowerCase();
+    final mime = lower.endsWith('.png')
+        ? 'image/png'
+        : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+    return 'data:$mime;base64,${base64Encode(bytes)}';
+  }
+
   Future<void> _uploadCustomBannerPhoto() async {
     try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1400,
-        imageQuality: 85,
-      );
+      final picked = await _pickCustomImageFromDevice();
       if (picked == null) return;
 
       setState(() => _isUploadingImage = true);
-      final bytes = await picked.readAsBytes();
-      final remoteUrl = await UploadService().uploadImageBytes(
-        bytes,
-        fileName: picked.name,
-        folder: 'outlets',
+
+      final compressedBytes = await ImageCompressHelper.compressImageBytes(
+        picked.bytes,
+        maxWidth: 1200,
+        maxHeight: 720,
+        quality: 82,
       );
+
+      String? remoteUrl;
+      if (widget.onPickImageOverride == null) {
+        remoteUrl = await UploadService().uploadImageBytes(
+          compressedBytes,
+          fileName: picked.fileName,
+          folder: 'outlets',
+          skipCompression: true,
+        );
+      }
+
+      String resolvedImage;
+      if (remoteUrl != null && remoteUrl.isNotEmpty) {
+        resolvedImage = remoteUrl;
+      } else {
+        final compactBytes = await ImageCompressHelper.compressImageBytes(
+          compressedBytes,
+          maxWidth: 960,
+          maxHeight: 540,
+          quality: 74,
+        );
+        if (compactBytes.lengthInBytes <= 350 * 1024 ||
+            kIsWeb ||
+            (picked.path ?? '').isEmpty) {
+          resolvedImage = _encodeBannerDataUri(compactBytes, picked.fileName);
+        } else {
+          resolvedImage = picked.path!;
+        }
+      }
+
       if (!mounted) return;
       setState(() {
         _isUploadingImage = false;
-        if (remoteUrl != null && remoteUrl.isNotEmpty) {
-          _imageUrl = remoteUrl;
-        } else if (!kIsWeb && picked.path.isNotEmpty) {
-          _imageUrl = picked.path;
-        }
+        _imageUrl = resolvedImage;
       });
     } catch (e) {
       if (mounted) {
@@ -377,6 +484,35 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
                       ),
                       const SizedBox(height: 14),
 
+                      if (_imageUrl.trim().isNotEmpty) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              setState(() {
+                                _imageUrl = '';
+                                _selectedTemplateId = 'blank';
+                              });
+                            },
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 17,
+                              color: Color(0xFFDC2626),
+                            ),
+                            label: const Text(
+                              'Clear Image (Use Blank / Solid Canvas)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFDC2626),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+
                       const Text(
                         'Background Gradient Theme',
                         style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _inkMuted),
@@ -434,7 +570,14 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
     }
     if (_currentStep == 1) {
       if (!(_detailsFormKey.currentState?.validate() ?? true)) return;
-      setState(() => _currentStep = 2);
+      if (!_showInOnlineStore && !_showInTableQr) {
+        setState(() => _showVisibilityError = true);
+        return;
+      }
+      setState(() {
+        _showVisibilityError = false;
+        _currentStep = 2;
+      });
       return;
     }
     _publishBanner();
@@ -612,44 +755,85 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
                 itemBuilder: (context, index) {
                   if (index == templates.length) {
                     final isBlank = _selectedTemplateId == 'blank';
-                    return InkWell(
-                      onTap: _selectBlank,
-                      borderRadius: BorderRadius.circular(16),
-                      child: OfferDashedBorderBox(
-                        radius: 16,
-                        borderColor: isBlank ? _primaryBlue : const Color(0xFF6096F7),
-                        backgroundColor: isBlank
-                            ? const Color(0xFFEEF4FF)
-                            : Colors.white.withValues(alpha: 0.72),
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(7),
-                                decoration: BoxDecoration(
-                                  color: _primaryBlue.withValues(alpha: 0.10),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(
-                                  Icons.add_photo_alternate_outlined,
-                                  color: _primaryBlue,
-                                  size: 20,
+                    return Stack(
+                      children: [
+                        InkWell(
+                          onTap: _selectBlank,
+                          borderRadius: BorderRadius.circular(16),
+                          child: OfferDashedBorderBox(
+                            radius: 16,
+                            borderColor:
+                                isBlank ? _primaryBlue : const Color(0xFF6096F7),
+                            backgroundColor: isBlank
+                                ? const Color(0xFFEEF4FF)
+                                : Colors.white.withValues(alpha: 0.72),
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(7),
+                                      decoration: BoxDecoration(
+                                        color: _primaryBlue.withValues(alpha: 0.10),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Icon(
+                                        Icons.add_photo_alternate_outlined,
+                                        color: _primaryBlue,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    const Text(
+                                      'Create from Blank',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: _inkDark,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      isBlank && _imageUrl.trim().isNotEmpty
+                                          ? 'Custom photo added'
+                                          : 'Add your own image',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isBlank
+                                            ? _primaryBlue
+                                            : _inkMuted,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Create from Blank',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: _inkDark,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                        if (isBlank)
+                          Positioned(
+                            top: 7,
+                            right: 7,
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _primaryBlue,
+                              ),
+                              child: const Icon(
+                                Icons.check_rounded,
+                                color: Colors.white,
+                                size: 12,
+                              ),
+                            ),
+                          ),
+                      ],
                     );
                   }
 
@@ -709,6 +893,11 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
   // ===========================================================================
   Widget _buildStep2Details(bool keyboardOpen) {
     final draftBanner = _buildDraftBanner();
+    final isBlankWithoutImage =
+        _selectedTemplateId == 'blank' && _imageUrl.trim().isEmpty;
+    final hasRemovableCustomImage = _imageUrl.trim().isNotEmpty &&
+        (_selectedTemplateId == 'blank' ||
+            !_imageUrl.trim().startsWith('assets/'));
 
     return Form(
       key: _detailsFormKey,
@@ -724,49 +913,149 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
             ),
             const SizedBox(height: 10),
 
-            const OfferFieldLabel(label: 'Banner Title', requiredField: true),
+            OfferFieldLabel(
+              label: 'Banner Title',
+              requiredField: !_hasCustomBlankImage,
+              optionalText: _hasCustomBlankImage ? '(Optional for image)' : null,
+            ),
             OfferPillSurface(
               child: TextFormField(
                 controller: _titleCtrl,
                 onChanged: (_) => setState(() {}),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Banner title is required' : null,
+                validator: (v) {
+                  if (_hasCustomBlankImage) return null;
+                  if (v == null || v.trim().isEmpty) {
+                    return 'Banner title is required';
+                  }
+                  return null;
+                },
                 style: _inputTextStyle(),
-                decoration: _inputDecoration('e.g. Weekend Offer'),
+                decoration: _inputDecoration(
+                  _selectedTemplateId == 'blank'
+                      ? 'Optional if your uploaded photo has text'
+                      : 'e.g. Weekend Offer',
+                ),
               ),
             ),
             const SizedBox(height: 11),
 
             const OfferFieldLabel(label: 'Banner Image', requiredField: true),
-            Stack(
-              children: [
-                BannerArtworkCard(
-                  banner: draftBanner,
-                  height: 112,
-                  borderRadius: 18,
-                  onTap: _openArtworkStudioSheet,
+            if (isBlankWithoutImage)
+              InkWell(
+                key: const ValueKey('blank_banner_upload_box'),
+                onTap: _isUploadingImage ? null : _uploadCustomBannerPhoto,
+                borderRadius: BorderRadius.circular(18),
+                child: OfferDashedBorderBox(
+                  radius: 18,
+                  borderColor: _primaryBlue,
+                  backgroundColor: const Color(0xFFF3F7FF),
+                  child: SizedBox(
+                    height: 122,
+                    width: double.infinity,
+                    child: _isUploadingImage
+                        ? const Center(child: CircularProgressIndicator())
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: _primaryBlue.withValues(alpha: 0.12),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.add_photo_alternate_rounded,
+                                  color: _primaryBlue,
+                                  size: 26,
+                                ),
+                              ),
+                              const SizedBox(height: 7),
+                              const Text(
+                                'Add Your Own Banner Image',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: _inkDark,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Tap to upload JPG, PNG or WEBP from your device',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _inkMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
-                if (_isUploadingImage)
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: const Center(
-                        child: CircularProgressIndicator(color: Colors.white),
+              )
+            else
+              Stack(
+                children: [
+                  BannerArtworkCard(
+                    banner: draftBanner,
+                    height: 118,
+                    borderRadius: 18,
+                    onTap: _selectedTemplateId == 'blank'
+                        ? _uploadCustomBannerPhoto
+                        : _openArtworkStudioSheet,
+                  ),
+                  if (_isUploadingImage)
+                    Positioned.fill(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: const Center(
+                          child: CircularProgressIndicator(color: Colors.white),
+                        ),
                       ),
                     ),
+                  Positioned(
+                    right: 9,
+                    bottom: 9,
+                    child: OfferCircleHeaderButton(
+                      icon: Icons.edit_rounded,
+                      size: 32,
+                      onTap: _openArtworkStudioSheet,
+                    ),
                   ),
-                Positioned(
-                  right: 9,
-                  bottom: 9,
-                  child: OfferCircleHeaderButton(
-                    icon: Icons.edit_rounded,
-                    size: 32,
-                    onTap: _openArtworkStudioSheet,
-                  ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                _buildBannerImageActionChip(
+                  key: const ValueKey('upload_banner_image_btn'),
+                  icon: Icons.upload_rounded,
+                  label: _imageUrl.trim().isEmpty
+                      ? 'Upload Image'
+                      : 'Change Image',
+                  primary: true,
+                  onTap: _isUploadingImage ? null : _uploadCustomBannerPhoto,
                 ),
+                _buildBannerImageActionChip(
+                  key: const ValueKey('studio_art_colors_btn'),
+                  icon: Icons.palette_outlined,
+                  label: 'Studio & Colors',
+                  primary: false,
+                  onTap: _openArtworkStudioSheet,
+                ),
+                if (hasRemovableCustomImage)
+                  _buildBannerImageActionChip(
+                    key: const ValueKey('remove_banner_image_btn'),
+                    icon: Icons.delete_outline_rounded,
+                    label: 'Remove',
+                    primary: false,
+                    destructive: true,
+                    onTap: () => setState(() => _imageUrl = ''),
+                  ),
               ],
             ),
             const SizedBox(height: 11),
@@ -865,6 +1154,69 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
               ),
             ],
 
+            const SizedBox(height: 15),
+            const OfferSectionHeading(
+              icon: Icons.devices_other_rounded,
+              title: 'Visible In',
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Select the profile(s) where customers will see this banner',
+              style: TextStyle(
+                fontSize: 11,
+                color: _inkMuted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 9),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildVisibilityToggleTile(
+                    key: const ValueKey('visibility_online_store_tile'),
+                    icon: Icons.storefront_rounded,
+                    title: 'Online Store',
+                    subtitle: 'Customer web & delivery storefront',
+                    selected: _showInOnlineStore,
+                    onTap: () => setState(() {
+                      _showInOnlineStore = !_showInOnlineStore;
+                      if (_showInOnlineStore || _showInTableQr) {
+                        _showVisibilityError = false;
+                      }
+                    }),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildVisibilityToggleTile(
+                    key: const ValueKey('visibility_table_qr_tile'),
+                    icon: Icons.qr_code_2_rounded,
+                    title: 'Table QR',
+                    subtitle: 'Dine-in QR ordering banner',
+                    selected: _showInTableQr,
+                    onTap: () => setState(() {
+                      _showInTableQr = !_showInTableQr;
+                      if (_showInOnlineStore || _showInTableQr) {
+                        _showVisibilityError = false;
+                      }
+                    }),
+                  ),
+                ),
+              ],
+            ),
+            if (_showVisibilityError && !_showInOnlineStore && !_showInTableQr)
+              const Padding(
+                padding: EdgeInsets.only(top: 6, left: 4),
+                child: Text(
+                  'Select at least one profile (Online Store or Table QR).',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFDC2626),
+                  ),
+                ),
+              ),
+
             const SizedBox(height: 16),
             const OfferSectionHeading(
               icon: Icons.verified_user_outlined,
@@ -924,7 +1276,44 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
             offers: widget.availableCoupons,
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: OfferUiTokens.pillDecoration(radius: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.visibility_outlined, size: 16, color: _primaryBlue),
+                    SizedBox(width: 7),
+                    Text(
+                      'Visible In',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: _inkDark,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (_showInOnlineStore)
+                      _buildChannelBadge('Online Store', Icons.storefront_rounded),
+                    if (_showInTableQr)
+                      _buildChannelBadge('Table QR', Icons.qr_code_2_rounded),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             decoration: OfferUiTokens.pillDecoration(radius: 22),
@@ -958,6 +1347,171 @@ class _CreateBannerWizardScreenState extends State<CreateBannerWizardScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBannerImageActionChip({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required bool primary,
+    bool destructive = false,
+    VoidCallback? onTap,
+  }) {
+    final fgColor = destructive
+        ? const Color(0xFFDC2626)
+        : (primary ? _primaryBlue : _inkDark);
+    final bgColor = destructive
+        ? const Color(0xFFFEF2F2)
+        : (primary ? const Color(0xFFEEF4FF) : Colors.white);
+    final borderColor = destructive
+        ? const Color(0xFFFECACA)
+        : (primary ? const Color(0xFFBFDBFE) : _cardBorder);
+
+    return Material(
+      key: key,
+      color: bgColor,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: fgColor),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: fgColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVisibilityToggleTile({
+    Key? key,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      key: key,
+      color: selected ? const Color(0xFFEEF4FF) : Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? _primaryBlue : _cardBorder,
+              width: selected ? 1.6 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? _primaryBlue.withValues(alpha: 0.14)
+                      : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  icon,
+                  size: 17,
+                  color: selected ? _primaryBlue : _inkMuted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? _inkDark : _inkDark,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        color: _inkMuted,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 18,
+                color: selected ? _primaryBlue : const Color(0xFF94A3B8),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChannelBadge(String label, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEEF4FF),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12.5, color: _primaryBlue),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: _primaryBlue,
+              ),
             ),
           ),
         ],

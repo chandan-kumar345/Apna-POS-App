@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import '../../../core/models/loyalty_program_model.dart';
 import '../../../core/services/loyalty_service.dart';
+import '../../../core/widgets/neumorphic_top_header.dart';
 import '../../campaign/mobile/campaign_style.dart';
 import '../../campaign/mobile/customer_style.dart';
 import 'create_loyalty_program_screen.dart';
@@ -1000,39 +1001,10 @@ class _LoyaltyProgramDetailsScreenState
     );
   }
 
-  Widget _buildTopHeader() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(
-              Icons.arrow_back_rounded,
-              color: Colors.white,
-              size: 22,
-            ),
-            onPressed: () => Navigator.pop(context),
-            tooltip: 'Back',
-          ),
-          const SizedBox(width: 2),
-          const Expanded(
-            child: Text(
-              'Cashback Program',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: 'Roboto',
-                fontSize: 19,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.3,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildTopHeader() => NeumorphicSubScreenHeader(
+    title: 'Cashback Program',
+    onBack: () => Navigator.pop(context),
+  );
 
   // =========================================================================
   // 1. HERO STATUS BANNER
@@ -2364,16 +2336,25 @@ class _LoyaltyProgramDetailsScreenState
 
   Widget _buildDesktopLayout() {
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F7FC),
+      backgroundColor: NeumorphicHeaderColors.pageBackground,
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF061E38),
-        foregroundColor: Colors.white,
+        backgroundColor: NeumorphicHeaderColors.pageBackground,
+        foregroundColor: NeumorphicHeaderColors.navyText,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, size: 20),
-          onPressed: () => Navigator.pop(context),
-          tooltip: 'Back',
+        toolbarHeight: 64,
+        leadingWidth: 64,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, color: Color(0xFFD5E1F0)),
+        ),
+        leading: Center(
+          child: NeumorphicCircleActionButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Back',
+            onPressed: () => Navigator.pop(context),
+          ),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2383,15 +2364,15 @@ class _LoyaltyProgramDetailsScreenState
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
-                color: Colors.white,
+                color: NeumorphicHeaderColors.navyText,
               ),
             ),
             Text(
               _currentProgram.title,
               style: const TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: Colors.white70,
+                color: Color(0xFF49617A),
               ),
             ),
           ],
@@ -2404,13 +2385,14 @@ class _LoyaltyProgramDetailsScreenState
                 onPressed: _openEditProgram,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.white,
-                  foregroundColor: const Color(0xFF08435E),
+                  foregroundColor: NeumorphicHeaderColors.navyText,
+                  side: const BorderSide(color: NeumorphicHeaderColors.pillBorder),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 9,
                   ),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   elevation: 0,
                 ),

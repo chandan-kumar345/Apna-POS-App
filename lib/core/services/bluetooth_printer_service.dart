@@ -17,8 +17,10 @@ import '../models/order_model.dart';
 import '../models/restaurant_model.dart';
 import '../models/user_model.dart';
 import '../models/staff_model.dart';
+import '../models/printer_settings_model.dart';
 import '../network/api_endpoints.dart';
 import '../database/database_service.dart';
+import 'printer_settings_service.dart';
 import 'windows_printer_service.dart';
 
 class BluetoothPrinterService {
@@ -128,8 +130,14 @@ class BluetoothPrinterService {
     }
   }
 
-  /// Check if Bluetooth printer is currently connected with quick timeout
+  /// Check if any configured LAN or native Bluetooth/Windows printer is currently connected
   Future<bool> isConnected() async {
+    final hasConnectedNetworkPrinter = PrinterSettingsService()
+        .connectedPrinters
+        .any((p) => p.transport == PrinterTransport.network);
+    if (hasConnectedNetworkPrinter) {
+      return true;
+    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
       final defaultPrinter = await WindowsPrinterService().getActiveDefaultPrinter();
       return defaultPrinter != null;
@@ -829,7 +837,29 @@ class BluetoothPrinterService {
     return bytes;
   }
 
-  /// Print Thermal Bill Receipt for 58mm/80mm Thermal Printer (Windows Native & Mobile Bluetooth)
+  /// Dispatches ESC/POS bytes through [PrinterSettingsService] role assignments when configured.
+  /// Returns `true` if delivered, `false` if queued after failure, or `null` when no configured route exists.
+  Future<bool?> _tryDispatchViaRole({
+    required PrinterRole role,
+    required String title,
+    required Future<List<int>> Function(PaperSize paperSize, CapabilityProfile profile) buildBytes,
+  }) async {
+    final settingsSvc = PrinterSettingsService();
+    final route = settingsSvc.resolveRouteForRole(role);
+    if (route.primary == null) return null;
+
+    final profile = await getCapabilityProfile();
+    final paperSize = settingsSvc.resolvePaperSize(role, explicitTarget: route.primary);
+    final bytes = await buildBytes(paperSize, profile);
+    return settingsSvc.dispatchEscPosBytes(
+      role: role,
+      title: title,
+      bytes: bytes,
+      explicitTarget: route.primary,
+    );
+  }
+
+  /// Print Thermal Bill Receipt for 58mm/80mm Thermal Printer (LAN, Bluetooth, USB, or Windows)
   Future<bool> printBill({
     required OrderModel order,
     RestaurantModel? restaurant,
@@ -837,6 +867,21 @@ class BluetoothPrinterService {
     String currency = '₹',
     WindowsPrinterInfo? windowsPrinter,
   }) async {
+    if (windowsPrinter == null) {
+      final routed = await _tryDispatchViaRole(
+        role: PrinterRole.bill,
+        title: 'Bill ${order.orderNumber}',
+        buildBytes: (paperSize, profile) => _buildBillBytes(
+          generator: Generator(paperSize, profile),
+          order: order,
+          restaurant: restaurant,
+          user: user,
+          currency: currency,
+        ),
+      );
+      if (routed != null) return routed;
+    }
+
     // --- Windows Native / Bluetooth Flow ---
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
       final target = windowsPrinter ?? await WindowsPrinterService().getActiveDefaultPrinter();
@@ -847,7 +892,7 @@ class BluetoothPrinterService {
 
       try {
         final profile = await getCapabilityProfile();
-        final generator = Generator(PaperSize.mm58, profile);
+        final generator = Generator(PrinterSettingsService().resolvePaperSize(PrinterRole.bill), profile);
         final bytes = await _buildBillBytes(
           generator: generator,
           order: order,
@@ -872,7 +917,7 @@ class BluetoothPrinterService {
 
     try {
       final profile = await getCapabilityProfile();
-      final generator = Generator(PaperSize.mm58, profile);
+      final generator = Generator(PrinterSettingsService().resolvePaperSize(PrinterRole.bill), profile);
       final bytes = await _buildBillBytes(
         generator: generator,
         order: order,
@@ -1088,7 +1133,7 @@ class BluetoothPrinterService {
     return bytes;
   }
 
-  /// Print Kitchen Order Ticket (KOT) Thermal Receipt for Single KOT Thermal Printer (Windows Native & Mobile Bluetooth)
+  /// Print Kitchen Order Ticket (KOT) Thermal Receipt for configured KOT/Bill printer
   Future<bool> printKOT({
     required OrderModel order,
     RestaurantModel? restaurant,
@@ -1097,6 +1142,22 @@ class BluetoothPrinterService {
     List<CartItemModel>? customItemsToPrint,
     WindowsPrinterInfo? windowsPrinter,
   }) async {
+    if (windowsPrinter == null) {
+      final routed = await _tryDispatchViaRole(
+        role: PrinterRole.kot,
+        title: 'KOT ${order.orderNumber}',
+        buildBytes: (paperSize, profile) async => _buildKotBytes(
+          generator: Generator(paperSize, profile),
+          order: order,
+          restaurant: restaurant,
+          kotNumber: kotNumber,
+          isReprint: isReprint,
+          customItemsToPrint: customItemsToPrint,
+        ),
+      );
+      if (routed != null) return routed;
+    }
+
     // --- Windows Native / Bluetooth Flow ---
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
       final target = windowsPrinter ?? await WindowsPrinterService().getActiveDefaultPrinter();
@@ -1107,7 +1168,7 @@ class BluetoothPrinterService {
 
       try {
         final profile = await getCapabilityProfile();
-        final generator = Generator(PaperSize.mm58, profile);
+        final generator = Generator(PrinterSettingsService().resolvePaperSize(PrinterRole.kot), profile);
         final bytes = _buildKotBytes(
           generator: generator,
           order: order,
@@ -1133,7 +1194,7 @@ class BluetoothPrinterService {
 
     try {
       final profile = await getCapabilityProfile();
-      final generator = Generator(PaperSize.mm58, profile);
+      final generator = Generator(PrinterSettingsService().resolvePaperSize(PrinterRole.kot), profile);
       final bytes = _buildKotBytes(
         generator: generator,
         order: order,
@@ -1148,6 +1209,43 @@ class BluetoothPrinterService {
       if (kDebugMode) print('Error sending KOT to thermal printer: $e');
       return false;
     }
+  }
+
+  /// Prints a compact thermal sales/settlement summary report via [PrinterRole.report].
+  Future<bool> printReportSummary({
+    required String reportTitle,
+    required Map<String, String> metrics,
+    RestaurantModel? restaurant,
+  }) async {
+    final routed = await _tryDispatchViaRole(
+      role: PrinterRole.report,
+      title: reportTitle,
+      buildBytes: (paperSize, profile) async {
+        final generator = Generator(paperSize, profile);
+        final restName = restaurant?.name.isNotEmpty == true ? restaurant!.name : 'Apna POS';
+        final bytes = <int>[
+          ...generator.text(
+            restName,
+            styles: const PosStyles(align: PosAlign.center, bold: true, height: PosTextSize.size2),
+          ),
+          ...generator.text(reportTitle, styles: const PosStyles(align: PosAlign.center, bold: true)),
+          ...generator.text(
+            DateFormat('dd-MM-yyyy hh:mm a').format(DateTime.now()),
+            styles: const PosStyles(align: PosAlign.center),
+          ),
+          ...generator.hr(ch: '-'),
+          for (final entry in metrics.entries)
+            ...generator.row([
+              PosColumn(text: entry.key, width: 7, styles: const PosStyles(bold: true)),
+              PosColumn(text: entry.value, width: 5, styles: const PosStyles(align: PosAlign.right)),
+            ]),
+          ...generator.hr(ch: '-'),
+          ...generator.feed(3),
+        ];
+        return bytes;
+      },
+    );
+    return routed ?? false;
   }
 
   /// Auto-prints a KOT when an incoming order (Storefront, Dine-In, or WhatsApp)
@@ -1173,12 +1271,17 @@ class BluetoothPrinterService {
             : true;
       } else {
         if (kIsWeb) return false;
-        if (defaultTargetPlatform == TargetPlatform.macOS ||
+        final configuredRoute = PrinterSettingsService().resolveRouteForRole(PrinterRole.kot);
+        if (configuredRoute.primary != null && configuredRoute.primary!.isConnected) {
+          printed = await printKOT(
+            order: order,
+            restaurant: restaurant,
+            kotNumber: kotNumber,
+          );
+        } else if (defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.linux) {
           return false;
-        }
-
-        if (defaultTargetPlatform == TargetPlatform.windows) {
+        } else if (defaultTargetPlatform == TargetPlatform.windows) {
           final winPrinterSvc = WindowsPrinterService();
           final printers = await winPrinterSvc.getInstalledPrinters();
           if (printers.isEmpty) return false;

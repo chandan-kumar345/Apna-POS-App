@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../../../core/services/upload_service.dart';
+import '../../../core/widgets/neumorphic_top_header.dart';
 import 'campaign_style.dart';
 import 'mobile_campaign_data.dart';
 
@@ -277,33 +278,16 @@ class _CampaignEditorState extends State<CampaignEditor> {
         if (!popped && !busy && step > 0 && !widget.approved) go(step - 1);
       },
       child: CampaignShell(
-        header: SizedBox(
-          height: 54,
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: busy ? null : back,
-                tooltip: 'Back',
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-              ),
-              Expanded(
-                child: Text(
-                  widget.approved ? 'Send approved campaign' : titles[step],
-                  style: campaignText(
-                    21,
-                    weight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              if (step == 1 || step == 2)
-                IconButton(
+        header: NeumorphicSubScreenHeader(
+          title: widget.approved ? 'Send approved campaign' : titles[step],
+          onBack: busy ? null : back,
+          trailing: (step == 1 || step == 2)
+              ? NeumorphicCircleActionButton(
+                  icon: Icons.save_outlined,
                   tooltip: 'Save draft',
                   onPressed: busy || uploading ? null : persist,
-                  icon: const Icon(Icons.save_outlined, color: Colors.white),
-                ),
-            ],
-          ),
+                )
+              : null,
         ),
         body: Column(
           children: [

@@ -271,7 +271,8 @@ class ProfileController {
               'id', 'tag', 'headline', 'subtitle', 'ctaText', 'imageUrl',
               'accentColorHex', 'gradientStartHex', 'gradientEndHex',
               'templateId', 'category', 'redirectType', 'redirectTarget',
-              'couponCode', 'discountText', 'isActive', 'displayOrder',
+              'couponCode', 'discountText', 'isActive',
+              'showInOnlineStore', 'showInTableQr', 'displayOrder',
               'startDate', 'endDate',
             ]
               .filter((key) => banner[key] !== undefined)
