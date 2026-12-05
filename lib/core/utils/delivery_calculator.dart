@@ -57,6 +57,52 @@ class DeliveryQuoteResult {
     required this.estimatedDeliveryTime,
     required this.availability,
   });
+
+  factory DeliveryQuoteResult.fromJson(Map<String, dynamic> json) {
+    final availMap = json['availability'] is Map
+        ? Map<String, dynamic>.from(json['availability'] as Map)
+        : const <String, dynamic>{};
+    final availability = DeliveryAvailabilityStatus(
+      isAvailable: availMap['isAvailable'] is bool
+          ? availMap['isAvailable'] as bool
+          : (json['available'] is bool ? json['available'] as bool : true),
+      reason: availMap['reason']?.toString(),
+      availabilityMode: availMap['availabilityMode']?.toString() ?? 'all_days',
+    );
+    return DeliveryQuoteResult(
+      deliverable: json['deliverable'] is bool ? json['deliverable'] as bool : true,
+      available: json['available'] is bool
+          ? json['available'] as bool
+          : availability.isAvailable,
+      withinCoverage:
+          json['withinCoverage'] is bool ? json['withinCoverage'] as bool : true,
+      reason: json['reason']?.toString(),
+      chargeMode: json['chargeMode']?.toString() ?? 'standard',
+      deliveryFee: (json['deliveryFee'] as num?)?.toDouble() ?? 0.0,
+      baseCharge: (json['baseCharge'] as num?)?.toDouble() ?? 0.0,
+      baseDistanceKm: (json['baseDistanceKm'] as num?)?.toDouble() ?? 5.0,
+      chargePerKm: (json['chargePerKm'] as num?)?.toDouble() ?? 0.0,
+      extraDistanceKm: (json['extraDistanceKm'] as num?)?.toDouble() ?? 0.0,
+      extraDistanceFee: (json['extraDistanceFee'] as num?)?.toDouble() ?? 0.0,
+      freeDeliveryApplied: json['freeDeliveryApplied'] is bool
+          ? json['freeDeliveryApplied'] as bool
+          : false,
+      freeDeliveryEnabled: json['freeDeliveryEnabled'] is bool
+          ? json['freeDeliveryEnabled'] as bool
+          : false,
+      freeDeliveryMinOrder:
+          (json['freeDeliveryMinOrder'] as num?)?.toDouble() ?? 0.0,
+      amountForFreeDelivery:
+          (json['amountForFreeDelivery'] as num?)?.toDouble() ?? 0.0,
+      maxDistanceKm: (json['maxDistanceKm'] as num?)?.toDouble() ?? 10.0,
+      distanceKm: (json['distanceKm'] as num?)?.toDouble(),
+      preparationTimeMinutes:
+          (json['preparationTimeMinutes'] as num?)?.toInt() ?? 20,
+      estimatedDeliveryTime:
+          json['estimatedDeliveryTime']?.toString() ?? '30 – 45 mins',
+      availability: availability,
+    );
+  }
 }
 
 class DeliveryCalculator {
@@ -295,15 +341,19 @@ class DeliveryCalculator {
     );
 
     double? resolvedDistanceKm;
-    if (distanceKm != null && distanceKm.isFinite && distanceKm >= 0) {
-      resolvedDistanceKm = _round2(distanceKm);
-    } else if (customerLat != null && customerLng != null) {
+    if (customerLat != null && customerLng != null) {
       resolvedDistanceKm = calculateDistanceKm(
         restaurant.outletLatitude,
         restaurant.outletLongitude,
         customerLat,
         customerLng,
       );
+    }
+    if (resolvedDistanceKm == null &&
+        distanceKm != null &&
+        distanceKm.isFinite &&
+        distanceKm >= 0) {
+      resolvedDistanceKm = _round2(distanceKm);
     }
 
     final maxDist = restaurant.maxDeliveryDistanceKm;

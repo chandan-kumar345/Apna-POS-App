@@ -7,6 +7,7 @@ import '../../../core/models/coupon_model.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/models/restaurant_model.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/services/youtube_service.dart';
 import '../../../core/utils/delivery_calculator.dart';
 import '../../coupon/domain/coupon_engine.dart';
@@ -151,6 +152,8 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
   Set<String> _favoriteItemIds = {};
   List<CustomerOrderTrackingModel> _orderHistory = [];
   bool _loadingOrders = false;
+  DeliveryQuoteResult? _remoteDeliveryQuote;
+  String _remoteQuoteKey = '';
 
   Color get brand => _deliveryBlue;
   RestaurantModel get restaurant => widget.data.restaurant;
@@ -189,6 +192,10 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
       _appliedCouponCode = null;
       _couponDiscount = 0.0;
       unawaited(_loadDynamicStorefrontExtras());
+    }
+    if (widget.cartTotal != oldWidget.cartTotal ||
+        widget.orderType != oldWidget.orderType) {
+      unawaited(_refreshDeliveryQuote());
     }
   }
 
@@ -282,18 +289,11 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
   double get _taxAmount =>
       _effectiveTaxRate > 0 ? _subtotal * (_effectiveTaxRate / 100.0) : 0.0;
 
-  double get _deliveryFee {
-    if (widget.orderType != OrderType.delivery || _subtotal <= 0) return 0.0;
-    return DeliveryCalculator.calculateQuote(
-      restaurant,
-      subtotal: _subtotal,
-      isDeliveryOrder: true,
-      customerLat: _selectedAddressModel?.latitude,
-      customerLng: _selectedAddressModel?.longitude,
-    ).deliveryFee;
-  }
-
   DeliveryQuoteResult get _deliveryQuote {
+    final key = _quoteCacheKey();
+    if (_remoteDeliveryQuote != null && _remoteQuoteKey == key) {
+      return _remoteDeliveryQuote!;
+    }
     return DeliveryCalculator.calculateQuote(
       restaurant,
       subtotal: _subtotal,
@@ -301,6 +301,63 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
       customerLat: _selectedAddressModel?.latitude,
       customerLng: _selectedAddressModel?.longitude,
     );
+  }
+
+  String _quoteCacheKey() {
+    final lat = _selectedAddressModel?.latitude?.toStringAsFixed(4) ?? 'none';
+    final lng = _selectedAddressModel?.longitude?.toStringAsFixed(4) ?? 'none';
+    return '${restaurant.id}|${widget.orderType.name}|${_subtotal.toStringAsFixed(2)}|$lat|$lng';
+  }
+
+  Future<void> _refreshDeliveryQuote() async {
+    if (widget.orderType != OrderType.delivery || _subtotal <= 0) return;
+    final currentKey = _quoteCacheKey();
+    try {
+      final quote = await _apiService.fetchDeliveryQuote(
+        restaurant: restaurant,
+        subtotal: _subtotal,
+        orderType: widget.orderType,
+        customerLat: _selectedAddressModel?.latitude,
+        customerLng: _selectedAddressModel?.longitude,
+      );
+      if (!mounted || _quoteCacheKey() != currentKey) return;
+      setState(() {
+        _remoteDeliveryQuote = quote;
+        _remoteQuoteKey = currentKey;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _enrichAddressCoordinatesIfMissing(CustomerAddressModel chosen) async {
+    if (chosen.latitude != null &&
+        chosen.longitude != null &&
+        (chosen.latitude != 0 || chosen.longitude != 0)) {
+      return;
+    }
+    final geo = await LocationService.geocodeAddress(
+      chosen.fullAddress,
+      pinCode: chosen.pinCode,
+    );
+    if (!mounted ||
+        geo == null ||
+        geo.latitude == null ||
+        geo.longitude == null ||
+        (_selectedAddressModel?.id != chosen.id &&
+            _localDeliveryAddress != chosen.fullAddress)) {
+      return;
+    }
+    final enriched = chosen.copyWith(
+      latitude: geo.latitude,
+      longitude: geo.longitude,
+    );
+    setState(() => _selectedAddressModel = enriched);
+    widget.onUpdateDeliveryAddress?.call(enriched);
+    unawaited(_refreshDeliveryQuote());
+  }
+
+  double get _deliveryFee {
+    if (widget.orderType != OrderType.delivery || _subtotal <= 0) return 0.0;
+    return _deliveryQuote.deliveryFee;
   }
 
   double get _grandTotal =>
@@ -706,6 +763,8 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
       _localDeliveryAddress = chosen.fullAddress;
     });
     widget.onUpdateDeliveryAddress?.call(chosen);
+    unawaited(_refreshDeliveryQuote());
+    unawaited(_enrichAddressCoordinatesIfMissing(chosen));
     return true;
   }
 
@@ -3548,12 +3607,13 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
                                       money(_taxAmount),
                                     ),
                                   ],
-                                  if (restaurant.deliveryChargeMode == 'free_all' ||
-                                      restaurant.deliveryBaseCharge > 0 ||
-                                      restaurant.deliveryChargePerKm > 0 ||
-                                      (restaurant.freeDeliveryEnabled &&
-                                          restaurant.freeDeliveryMinOrder >
-                                              0)) ...[
+                                  if (widget.orderType == OrderType.delivery &&
+                                      (restaurant.deliverySettingsConfigured ||
+                                          restaurant.deliveryChargeMode == 'free_all' ||
+                                          restaurant.deliveryBaseCharge > 0 ||
+                                          restaurant.deliveryChargePerKm > 0 ||
+                                          (restaurant.freeDeliveryEnabled &&
+                                              restaurant.freeDeliveryMinOrder > 0))) ...[
                                     const SizedBox(height: 7),
                                     _buildBillRow(
                                       'Delivery Charge',
@@ -3564,6 +3624,32 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
                                           ? const Color(0xFF15803D)
                                           : null,
                                     ),
+                                    if (_deliveryQuote.distanceKm != null ||
+                                        _deliveryQuote.amountForFreeDelivery > 0 ||
+                                        (!_deliveryQuote.deliverable &&
+                                            _localDeliveryAddress.isNotEmpty))
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 3),
+                                        child: Text(
+                                          !_deliveryQuote.deliverable &&
+                                                  _deliveryQuote.reason != null
+                                              ? _deliveryQuote.reason!
+                                              : [
+                                                  if (_deliveryQuote.distanceKm != null)
+                                                    '${_deliveryQuote.distanceKm!.toStringAsFixed(1)} km from outlet'
+                                                    '${_deliveryQuote.extraDistanceKm > 0 ? ' (incl. +${_deliveryQuote.extraDistanceKm.toStringAsFixed(1)} km)' : ''}',
+                                                  if (_deliveryQuote.amountForFreeDelivery > 0)
+                                                    'Add ${money(_deliveryQuote.amountForFreeDelivery)} for free delivery',
+                                                ].join(' • '),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: !_deliveryQuote.deliverable
+                                                ? const Color(0xFFDC2626)
+                                                : const Color(0xFF15803D),
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                   if (_couponDiscount > 0) ...[
                                     const SizedBox(height: 7),

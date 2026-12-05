@@ -76,6 +76,9 @@ const whatsAppMessageSchema = new mongoose.Schema(
 );
 
 whatsAppMessageSchema.index({ chatId: 1, timestamp: 1 });
+whatsAppMessageSchema.index({ businessId: 1, chatId: 1, timestamp: -1 });
+whatsAppMessageSchema.index({ businessId: 1, chatId: 1, direction: 1, timestamp: -1 });
+whatsAppMessageSchema.index({ businessId: 1, customerPhone: 1, timestamp: -1 });
 whatsAppMessageSchema.index({ businessId: 1, timestamp: -1 });
 
 const WhatsAppMessage = mongoose.model('WhatsAppMessage', whatsAppMessageSchema);

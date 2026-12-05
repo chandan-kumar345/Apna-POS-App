@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/features/chat/meta_whatsapp_chat_screen.dart';
+import 'package:apna_pos/features/chat/screens/send_approved_templates_screen.dart';
 import 'package:apna_pos/core/services/whatsapp_chat_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:apna_pos/core/services/network_service.dart';
 
@@ -106,5 +109,171 @@ void main() {
       expect(find.byIcon(Icons.send_rounded), findsOneWidget);
       expect(find.text('Type a message...'), findsOneWidget);
     });
+  });
+
+  test('WhatsAppTemplateModel parses Meta Graph components and variables cleanly', () {
+    final tmpl = WhatsAppTemplateModel.fromJson({
+      'id': 'tmpl_1',
+      'name': 'order_ready_notice',
+      'status': 'APPROVED',
+      'category': 'UTILITY',
+      'language': 'en_US',
+      'components': [
+        {'type': 'HEADER', 'format': 'TEXT', 'text': 'Order Ready'},
+        {
+          'type': 'BODY',
+          'text': 'Hi {{1}}, your order {{2}} at Pizza 47 is ready!',
+          'example': {
+            'body_text': [
+              ['Aarav', 'ORD-402'],
+            ],
+          },
+        },
+        {'type': 'FOOTER', 'text': 'Thank you for dining with us'},
+        {
+          'type': 'BUTTONS',
+          'buttons': [
+            {'type': 'QUICK_REPLY', 'text': 'Interested'},
+            {'type': 'URL', 'text': 'View Order', 'url': 'https://apnaposs.vercel.app'},
+          ],
+        },
+      ],
+    });
+
+    expect(tmpl.header, 'Order Ready');
+    expect(tmpl.body, 'Hi {{1}}, your order {{2}} at Pizza 47 is ready!');
+    expect(tmpl.footer, 'Thank you for dining with us');
+    expect(tmpl.parameters.length, 2);
+    expect(tmpl.parameters[0].example, 'Aarav');
+    expect(tmpl.parameters[1].example, 'ORD-402');
+    expect(tmpl.buttons.length, 2);
+  });
+
+  testWidgets('MetaWhatsAppChatScreen hydrates cached chats on frame 1 without spinner', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.runAsync(() async {
+      final db = DatabaseService();
+      await db.init();
+      final cachedChat = WhatsAppChatModel(
+        id: 'cached_chat_1',
+        customerPhone: '919811223344',
+        customerName: 'Neha Singh',
+        lastMessage: 'Please send menu',
+        lastMessageAt: DateTime.now(),
+        lastMessageDirection: 'INCOMING',
+        unreadCount: 2,
+      );
+      await db.saveWhatsAppChats([cachedChat], notify: false);
+      await db.saveWhatsAppMessages('cached_chat_1', [
+        WhatsAppMessageModel(
+          id: 'm1',
+          chatId: 'cached_chat_1',
+          customerPhone: '919811223344',
+          direction: 'INCOMING',
+          text: 'Please send menu',
+          timestamp: DateTime.now(),
+        ),
+      ]);
+
+      tester.view.physicalSize = const Size(412, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MetaWhatsAppChatScreen(
+            enablePolling: false,
+            autoLoad: false,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Neha Singh'), findsOneWidget);
+      expect(find.text('Please send menu'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+  });
+
+  testWidgets('SendApprovedTemplatesScreen wraps cleanly on compact 320px screen without overflow', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final templates = [
+      const WhatsAppTemplateModel(
+        id: 't1',
+        name: 'loyalty_cashback_earned_long_template_name_check',
+        status: 'APPROVED',
+        category: 'UTILITY',
+        language: 'en_US',
+        header: 'Cashback Update',
+        body: 'Hi {{1}}, you earned ₹{{2}} at {{3}}.',
+        footer: 'Pizza 47',
+        parameters: [
+          WhatsAppTemplateParam(key: '1', label: 'Customer Name', example: 'Priya'),
+          WhatsAppTemplateParam(key: '2', label: 'Cashback Earned', example: '25'),
+          WhatsAppTemplateParam(key: '3', label: 'Store Name', example: 'Pizza 47'),
+        ],
+        buttons: [
+          WhatsAppTemplateButton(type: 'QUICK_REPLY', text: 'Interested'),
+          WhatsAppTemplateButton(type: 'URL', text: 'Open Store'),
+        ],
+      ),
+      const WhatsAppTemplateModel(
+        id: 't2',
+        name: 'special_discount_offer',
+        status: 'APPROVED',
+        category: 'MARKETING',
+        language: 'en',
+        body: 'Enjoy 20% off today!',
+      ),
+    ];
+
+    final overflowErrors = <FlutterErrorDetails>[];
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('overflowed')) {
+        overflowErrors.add(details);
+      }
+      previousOnError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = previousOnError);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SendApprovedTemplatesScreen(
+          customerPhone: '919876543210',
+          customerName: 'Priya',
+          businessName: 'Pizza 47',
+          autoLoad: false,
+          initialTemplates: templates,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Send Approved Templates'), findsOneWidget);
+    expect(find.text('All (2)'), findsOneWidget);
+    expect(find.text('Utility (1)'), findsOneWidget);
+    expect(find.text('Marketing (1)'), findsOneWidget);
+    expect(find.text('Auth (0)'), findsOneWidget);
+    expect(find.text('Send Approved Template'), findsOneWidget);
+    expect(overflowErrors, isEmpty);
+
+    // Filter to Marketing category
+    await tester.ensureVisible(find.text('Marketing (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Marketing (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('special_discount_offer'), findsWidgets);
+    expect(find.text('loyalty_cashback_earned_long_template_name_check'), findsNothing);
+    expect(overflowErrors, isEmpty);
   });
 }

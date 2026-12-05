@@ -11,6 +11,7 @@ const ApiError = require('../utils/ApiError');
 class WhatsAppChatService {
   constructor() {
     this._templatesCache = new Map();
+    this._avatarSyncAttemptedAt = new Map();
   }
 
   /**
@@ -117,28 +118,41 @@ class WhatsAppChatService {
           }
         });
 
-        // Asynchronous non-blocking background DP sync for chats missing avatar
-        setImmediate(async () => {
-          try {
-            for (const chat of chats) {
-              if (!chat.avatarUrl && chat.customerPhone) {
-                await whatsappProfilePicService.resolveProfilePic({
+        // Asynchronous throttled background DP sync for chats missing avatar
+        const nowTs = Date.now();
+        const missingAvatarChats = chats
+          .filter((chat) => {
+            if (chat.avatarUrl || !chat.customerPhone) return false;
+            const key = `${String(bId)}:${chat.customerPhone}`;
+            const lastTried = this._avatarSyncAttemptedAt.get(key) || 0;
+            if (nowTs - lastTried < 15 * 60 * 1000) return false;
+            this._avatarSyncAttemptedAt.set(key, nowTs);
+            return true;
+          })
+          .slice(0, 6);
+        if (missingAvatarChats.length > 0) {
+          setImmediate(() => {
+            Promise.allSettled(
+              missingAvatarChats.map((chat) =>
+                whatsappProfilePicService.resolveProfilePic({
                   phone: chat.customerPhone,
                   businessId: bId,
                   chatId: chat._id,
-                });
-              }
-            }
-          } catch (_) {}
-        });
+                })
+              )
+            ).catch(() => {});
+          });
+        }
       }
     }
 
-    // Deduplicate chats by customer phone (last 10 digits) and sync with latest WhatsAppMessage
+    // Deduplicate chats by customer phone (last 10 digits) and sync with latest WhatsAppMessage in a single batched aggregation
     let dedupedChats = [];
     if (chats && chats.length > 0) {
       const phoneToChatMap = new Map();
+      const chatIds = [];
       for (const ch of chats) {
+        chatIds.push(ch._id);
         const pClean = (ch.customerPhone || '').replace(/\D/g, '');
         const last10 = pClean.slice(-10) || ch.customerPhone || ch._id.toString();
         if (!phoneToChatMap.has(last10)) {
@@ -151,66 +165,85 @@ class WhatsAppChatService {
             existing.lastMessageAt = ch.lastMessageAt;
             existing.lastMessageDirection = ch.lastMessageDirection;
           }
+          if (ch.lastIncomingAt && (!existing.lastIncomingAt || new Date(ch.lastIncomingAt) > new Date(existing.lastIncomingAt))) {
+            existing.lastIncomingAt = ch.lastIncomingAt;
+          }
           existing.unreadCount = (existing.unreadCount || 0) + (ch.unreadCount || 0);
         }
       }
 
-      // Check if there are more recent WhatsAppMessage records in the database
-      await Promise.all(
-        dedupedChats.map(async (ch) => {
-          try {
-            const pClean = (ch.customerPhone || '').replace(/\D/g, '');
-            const last10 = pClean.slice(-10);
-            const phoneVariants = [ch.customerPhone, pClean, last10, `+91${last10}`, `91${last10}`].filter(Boolean);
-            const [latestMsg, latestIncoming] = await Promise.all([
-              WhatsAppMessage.findOne({
-                businessId: bId,
-                $or: [
-                  { chatId: ch._id },
-                  { customerPhone: { $in: phoneVariants } },
-                ],
-              }).sort({ timestamp: -1 }).lean(),
-              WhatsAppMessage.findOne({
-                businessId: bId,
-                direction: 'INCOMING',
-                $or: [
-                  { chatId: ch._id },
-                  { customerPhone: { $in: phoneVariants } },
-                ],
-              }).sort({ timestamp: -1 }).lean(),
-            ]);
-
-            if (latestIncoming) {
-              ch.lastIncomingAt = latestIncoming.timestamp;
-            }
-
-            if (latestMsg && (!ch.lastMessageAt || new Date(latestMsg.timestamp) > new Date(ch.lastMessageAt))) {
-              ch.lastMessage = latestMsg.messageType === 'image'
-                ? (latestMsg.text ? `📷 ${latestMsg.text}` : '📷 Photo')
-                : (latestMsg.text || 'Message');
-              ch.lastMessageAt = latestMsg.timestamp;
-              ch.lastMessageDirection = latestMsg.direction;
-            }
-
-            const is24HrOpen = ch.lastIncomingAt
-              ? (Date.now() - new Date(ch.lastIncomingAt).getTime() < 24 * 60 * 60 * 1000)
-              : (ch.lastMessageDirection === 'INCOMING' && (Date.now() - new Date(ch.lastMessageAt).getTime() < 24 * 60 * 60 * 1000));
-            ch.is24HourWindowActive = is24HrOpen;
-
-            WhatsAppChat.updateOne(
-              { _id: ch._id },
-              {
-                $set: {
-                  lastMessage: ch.lastMessage,
-                  lastMessageAt: ch.lastMessageAt,
-                  lastMessageDirection: ch.lastMessageDirection,
-                  ...(ch.lastIncomingAt ? { lastIncomingAt: ch.lastIncomingAt } : {}),
+      try {
+        const msgSummaries = await WhatsAppMessage.aggregate([
+          { $match: { businessId: bId, chatId: { $in: chatIds } } },
+          { $sort: { timestamp: -1 } },
+          {
+            $group: {
+              _id: '$chatId',
+              latestText: { $first: '$text' },
+              latestType: { $first: '$messageType' },
+              latestTimestamp: { $first: '$timestamp' },
+              latestDirection: { $first: '$direction' },
+              latestIncomingAt: {
+                $max: {
+                  $cond: [{ $eq: ['$direction', 'INCOMING'] }, '$timestamp', null],
                 },
-              }
-            ).catch(() => {});
-          } catch (_) {}
-        })
-      );
+              },
+            },
+          },
+        ]);
+
+        const summaryMap = new Map(msgSummaries.map((s) => [String(s._id), s]));
+        const bulkUpdates = [];
+
+        for (const ch of dedupedChats) {
+          const summary = summaryMap.get(String(ch._id));
+          let changed = false;
+
+          if (summary?.latestIncomingAt && (!ch.lastIncomingAt || new Date(summary.latestIncomingAt) > new Date(ch.lastIncomingAt))) {
+            ch.lastIncomingAt = summary.latestIncomingAt;
+            changed = true;
+          }
+
+          if (summary?.latestTimestamp && (!ch.lastMessageAt || new Date(summary.latestTimestamp) > new Date(ch.lastMessageAt))) {
+            ch.lastMessage = summary.latestType === 'image'
+              ? (summary.latestText ? `📷 ${summary.latestText}` : '📷 Photo')
+              : (summary.latestText || 'Message');
+            ch.lastMessageAt = summary.latestTimestamp;
+            ch.lastMessageDirection = summary.latestDirection;
+            changed = true;
+          }
+
+          ch.is24HourWindowActive = ch.lastIncomingAt
+            ? (Date.now() - new Date(ch.lastIncomingAt).getTime() < 24 * 60 * 60 * 1000)
+            : (ch.lastMessageDirection === 'INCOMING' && (Date.now() - new Date(ch.lastMessageAt).getTime() < 24 * 60 * 60 * 1000));
+
+          if (changed) {
+            bulkUpdates.push({
+              updateOne: {
+                filter: { _id: ch._id },
+                update: {
+                  $set: {
+                    lastMessage: ch.lastMessage,
+                    lastMessageAt: ch.lastMessageAt,
+                    lastMessageDirection: ch.lastMessageDirection,
+                    ...(ch.lastIncomingAt ? { lastIncomingAt: ch.lastIncomingAt } : {}),
+                  },
+                },
+              },
+            });
+          }
+        }
+
+        if (bulkUpdates.length > 0) {
+          WhatsAppChat.bulkWrite(bulkUpdates, { ordered: false }).catch(() => {});
+        }
+      } catch (_) {
+        dedupedChats.forEach((ch) => {
+          ch.is24HourWindowActive = ch.lastIncomingAt
+            ? (Date.now() - new Date(ch.lastIncomingAt).getTime() < 24 * 60 * 60 * 1000)
+            : (ch.lastMessageDirection === 'INCOMING' && (Date.now() - new Date(ch.lastMessageAt).getTime() < 24 * 60 * 60 * 1000));
+        });
+      }
 
       // Re-sort dedupedChats by lastMessageAt descending
       dedupedChats.sort((a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt));
@@ -235,15 +268,14 @@ class WhatsAppChatService {
       ? new mongoose.Types.ObjectId(chatId)
       : chatId;
 
-    const chat = await WhatsAppChat.findOne({ _id: cId, businessId: bId });
+    const chat = await WhatsAppChat.findOne({ _id: cId, businessId: bId }).lean();
     if (!chat) {
       throw ApiError.notFound('WhatsApp conversation not found', 'CHAT_NOT_FOUND');
     }
 
-    // Reset unread count when opening conversation
-    if (chat.unreadCount > 0) {
+    const hadUnread = chat.unreadCount > 0;
+    if (hadUnread) {
       chat.unreadCount = 0;
-      await chat.save();
     }
 
     const pClean = (chat.customerPhone || '').replace(/\D/g, '');
@@ -251,18 +283,30 @@ class WhatsAppChatService {
     const phoneVariants = [chat.customerPhone, pClean, last10, `+91${last10}`, `91${last10}`].filter(Boolean);
 
     const limitNum = Math.max(1, Number(limit) || 100);
-    const [rawMessages, latestIncoming] = await Promise.all([
-      WhatsAppMessage.find({
-        businessId: bId,
-        $or: [
-          { chatId: cId },
-          { customerPhone: { $in: phoneVariants } },
-        ],
-      })
-        .sort({ timestamp: -1 })
-        .limit(limitNum)
-        .lean(),
-      WhatsAppMessage.findOne({
+    const rawMessages = await WhatsAppMessage.find({
+      businessId: bId,
+      $or: [
+        { chatId: cId },
+        { customerPhone: { $in: phoneVariants } },
+      ],
+    })
+      .sort({ timestamp: -1 })
+      .limit(limitNum)
+      .lean();
+
+    // Reverse to chronological order (oldest to newest) for proper chat rendering
+    const messages = rawMessages.reverse();
+
+    // Derive latestIncoming from fetched page first to avoid an extra DB query in common cases
+    let latestIncoming = null;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].direction === 'INCOMING') {
+        latestIncoming = messages[i];
+        break;
+      }
+    }
+    if (!latestIncoming && !chat.lastIncomingAt && rawMessages.length >= limitNum) {
+      latestIncoming = await WhatsAppMessage.findOne({
         businessId: bId,
         direction: 'INCOMING',
         $or: [
@@ -271,14 +315,17 @@ class WhatsAppChatService {
         ],
       })
         .sort({ timestamp: -1 })
-        .lean(),
-    ]);
+        .select('timestamp')
+        .lean();
+    }
 
-    // Reverse to chronological order (oldest to newest) for proper chat rendering
-    const messages = rawMessages.reverse();
-
-    if (latestIncoming) {
+    const updates = {};
+    if (hadUnread) {
+      updates.unreadCount = 0;
+    }
+    if (latestIncoming && (!chat.lastIncomingAt || new Date(latestIncoming.timestamp) > new Date(chat.lastIncomingAt))) {
       chat.lastIncomingAt = latestIncoming.timestamp;
+      updates.lastIncomingAt = latestIncoming.timestamp;
     }
 
     const is24HrOpen = chat.lastIncomingAt
@@ -295,9 +342,18 @@ class WhatsAppChatService {
           : (latestMsg.text || 'Message');
         chat.lastMessageAt = latestMsg.timestamp;
         chat.lastMessageDirection = latestMsg.direction;
+        updates.lastMessage = chat.lastMessage;
+        updates.lastMessageAt = chat.lastMessageAt;
+        updates.lastMessageDirection = chat.lastMessageDirection;
       }
     }
-    await chat.save().catch(() => {});
+    if (Object.keys(updates).length > 0) {
+      if (hadUnread) {
+        await WhatsAppChat.updateOne({ _id: chat._id }, { $set: updates }).catch(() => {});
+      } else {
+        WhatsAppChat.updateOne({ _id: chat._id }, { $set: updates }).catch(() => {});
+      }
+    }
 
     if (chat && !chat.avatarUrl) {
       const whatsappProfilePicService = require('./whatsappProfilePicService');
@@ -405,15 +461,88 @@ class WhatsAppChatService {
   }
 
   /**
+   * Normalize Meta Graph template components into header, body, footer, buttons, and dynamic parameters.
+   */
+  _normalizeMetaTemplate(template) {
+    const components = Array.isArray(template.components) ? template.components : [];
+    const headerComp = components.find((c) => String(c.type || '').toUpperCase() === 'HEADER');
+    const bodyComp = components.find((c) => String(c.type || '').toUpperCase() === 'BODY');
+    const footerComp = components.find((c) => String(c.type || '').toUpperCase() === 'FOOTER');
+    const buttonsComp = components.find((c) => String(c.type || '').toUpperCase() === 'BUTTONS');
+
+    const header = template.header || (headerComp?.format === 'TEXT' ? headerComp.text : '') || '';
+    const body = template.body || bodyComp?.text || template.description || '';
+    const footer = template.footer || footerComp?.text || '';
+
+    let parameters = Array.isArray(template.parameters) ? template.parameters : [];
+    if (parameters.length === 0 && body) {
+      const examples = Array.isArray(bodyComp?.example?.body_text?.[0])
+        ? bodyComp.example.body_text[0]
+        : (Array.isArray(template.exampleParams) ? template.exampleParams : []);
+      const seen = new Set();
+      const matches = [...body.matchAll(/\{\{(\d+)\}\}/g)];
+      parameters = matches
+        .filter((m) => {
+          if (seen.has(m[1])) return false;
+          seen.add(m[1]);
+          return true;
+        })
+        .map((m, idx) => {
+          const numKey = m[1];
+          const ex = examples[idx] != null ? String(examples[idx]) : '';
+          return {
+            key: numKey,
+            label: `Parameter ${numKey}`,
+            example: ex,
+          };
+        });
+    }
+
+    const buttons = Array.isArray(buttonsComp?.buttons)
+      ? buttonsComp.buttons.map((b) => ({
+          type: String(b.type || '').toUpperCase(),
+          text: String(b.text || ''),
+          url: b.url ? String(b.url) : '',
+        }))
+      : [];
+
+    return {
+      ...template,
+      header,
+      body,
+      footer,
+      parameters,
+      buttons,
+    };
+  }
+
+  /**
    * Retrieve approved Meta message templates for the connected WhatsApp Business Account (WABA)
    * Templates bypass the 24-hour customer service window restriction.
    */
-  async getApprovedTemplates(businessId, userId = null) {
+  async getApprovedTemplates(businessId, userId = null, { forceRefresh = false } = {}) {
+    const cacheKey = String(businessId || '');
+    const cachedEntry = this._templatesCache.get(cacheKey);
+    if (!forceRefresh && cachedEntry && cachedEntry.expiresAt > Date.now()) {
+      return { ...cachedEntry.payload, cached: true };
+    }
+
     const metaPartnerService = require('./metaPartnerService');
-    const result = await metaPartnerService.getTemplates(businessId);
-    const business = await Business.findById(businessId).lean();
-    return { wabaId: metaPartnerService._resolveWabaId(business), cached: false,
-      templates: result.templates.filter(template => template.isLiveSynced && template.status === 'APPROVED') };
+    const [result, business] = await Promise.all([
+      metaPartnerService.getTemplates(businessId),
+      Business.findById(businessId).select('whatsappSettings metaPartnerSettings name').lean(),
+    ]);
+    const wabaId = metaPartnerService._resolveWabaId(business);
+    const approved = (result.templates || [])
+      .filter((template) => template.isLiveSynced && template.status === 'APPROVED')
+      .map((template) => this._normalizeMetaTemplate(template));
+
+    const payload = { wabaId, cached: false, templates: approved };
+    this._templatesCache.set(cacheKey, {
+      payload,
+      expiresAt: Date.now() + 2 * 60 * 1000,
+    });
+    return payload;
   }
 
   /**

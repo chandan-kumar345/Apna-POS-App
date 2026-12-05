@@ -1,6 +1,7 @@
 import '../network/api_client.dart';
 import '../network/api_endpoints.dart';
 import '../database/database_service.dart';
+import '../models/restaurant_model.dart';
 import '../security/secure_storage_service.dart';
 
 
@@ -190,6 +191,7 @@ class OnboardingService {
     required Map<String, bool> paymentMethods,
     String? upiId,
     required int tableCount,
+    bool isFromOnboarding = true,
   }) async {
     final payload = {
       'services': services,
@@ -219,18 +221,41 @@ class OnboardingService {
       await _db.saveActiveUser(updated);
     }
 
+    final normalizedServices = <String>[
+      if (services['dineIn'] == true) 'Dine In',
+      if (services['takeaway'] == true) 'Takeaway',
+      if (services['delivery'] == true) 'Delivery',
+    ];
+    final billingType = taxType == 'gst' ? 'GST' : 'Non-GST';
+    final effectiveTaxRate = taxType == 'gst' ? (taxPercentage ?? 5.0) : 0.0;
+    final cleanGst = taxType == 'gst' ? (gstNumber ?? '').trim().toUpperCase() : '';
+    final normalizedDiet = RestaurantModel.normalizeRestaurantType(restaurantType);
+    final cleanUpi = (upiId ?? '').trim();
+
     final rest = _db.restaurant;
-    if (rest != null) {
+    if (isFromOnboarding && rest != null) {
       await _db.saveRestaurantOnboarding(
         rest.copyWith(
-          services: services.entries.where((e) => e.value).map((e) => e.key).toList(),
-          billingType: taxType == 'gst' ? 'GST' : 'Non-GST',
-          gstNumber: gstNumber ?? '',
-          taxRate: taxType == 'gst' ? (taxPercentage ?? 5.0) : 0.0,
-          restaurantType: restaurantType,
-          upiId: upiId ?? 'apnapos@upi',
+          services: normalizedServices.isNotEmpty ? normalizedServices : const ['Dine In'],
+          billingType: billingType,
+          gstNumber: cleanGst,
+          taxRate: effectiveTaxRate,
+          restaurantType: normalizedDiet,
+          upiId: cleanUpi.isNotEmpty ? cleanUpi : rest.upiId,
           tableCount: tableCount,
+          deliveryEnabled: services['delivery'] == true,
         ),
+      );
+    } else {
+      await _db.applyLocalOrderSettings(
+        services: normalizedServices.isNotEmpty ? normalizedServices : const ['Dine In'],
+        billingType: billingType,
+        gstNumber: cleanGst,
+        taxRate: effectiveTaxRate,
+        restaurantType: normalizedDiet,
+        upiId: cleanUpi,
+        tableCount: tableCount,
+        deliveryEnabled: services['delivery'] == true,
       );
     }
 

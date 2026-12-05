@@ -309,4 +309,36 @@ describe('WhatsApp Meta Live Chat System (/api/v1/whatsapp/chats & Webhook)', ()
     expect(connRes.body.data.accessToken).toBeUndefined();
     expect(connRes.body.data.hasCustomToken).toBe(true);
   });
+
+  it('8. GET /api/v1/whatsapp/chats returns aggregated latest incoming timestamp and 24h status cleanly', async () => {
+    const chat = await WhatsAppChat.create({
+      businessId: businessA._id,
+      customerPhone: '919700112233',
+      customerName: 'Speed Check User',
+      lastMessage: 'Old text',
+      lastMessageAt: new Date(Date.now() - 60000),
+      lastMessageDirection: 'OUTGOING',
+      unreadCount: 0,
+    });
+    const recentIncomingTime = new Date();
+    await WhatsAppMessage.create({
+      businessId: businessA._id,
+      chatId: chat._id,
+      customerPhone: '919700112233',
+      direction: 'INCOMING',
+      text: 'Newest incoming ping',
+      status: 'DELIVERED',
+      timestamp: recentIncomingTime,
+    });
+
+    const listRes = await request(app)
+      .get('/api/v1/whatsapp/chats')
+      .set('Authorization', `Bearer ${tokenA}`);
+
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.chats.length).toBe(1);
+    expect(listRes.body.data.chats[0].lastMessage).toBe('Newest incoming ping');
+    expect(listRes.body.data.chats[0].is24HourWindowActive).toBe(true);
+    expect(listRes.body.data.chats[0].lastIncomingAt).toBeDefined();
+  });
 });

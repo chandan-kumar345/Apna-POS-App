@@ -121,6 +121,46 @@ class CustomerStorefrontApiService {
     }
   }
 
+  /// Fetches dynamic server-side delivery fee & coverage quote with instant local fallback.
+  Future<DeliveryQuoteResult> fetchDeliveryQuote({
+    required RestaurantModel restaurant,
+    required double subtotal,
+    OrderType orderType = OrderType.delivery,
+    double? customerLat,
+    double? customerLng,
+    double? distanceKm,
+  }) async {
+    final isDelivery = orderType == OrderType.delivery;
+    final cleanSlug = restaurant.storefrontSlug.trim().toLowerCase();
+    if (cleanSlug.isNotEmpty && cleanSlug != 'preview' && isDelivery) {
+      try {
+        final res = await ApiClient().post(
+          ApiEndpoints.storefrontDeliveryQuote(cleanSlug),
+          data: {
+            'subtotal': subtotal,
+            'orderType': 'delivery',
+            'distanceKm': ?distanceKm,
+            'latitude': ?customerLat,
+            'longitude': ?customerLng,
+          },
+        );
+        if (res is Map && res['data'] is Map) {
+          return DeliveryQuoteResult.fromJson(
+            Map<String, dynamic>.from(res['data'] as Map),
+          );
+        }
+      } catch (_) {}
+    }
+    return DeliveryCalculator.calculateQuote(
+      restaurant,
+      subtotal: subtotal,
+      isDeliveryOrder: isDelivery,
+      distanceKm: distanceKm,
+      customerLat: customerLat,
+      customerLng: customerLng,
+    );
+  }
+
   /// Fetch active storefront coupons dynamically for a restaurant.
   Future<List<CouponModel>> fetchStorefrontCoupons(
     String restaurantId, {

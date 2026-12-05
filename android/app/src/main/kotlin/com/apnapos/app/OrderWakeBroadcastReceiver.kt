@@ -23,6 +23,12 @@ class OrderWakeBroadcastReceiver : FlutterFirebaseMessagingReceiver() {
         val data = intent.extras?.let { RemoteMessage(it).data }.orEmpty()
         val normalized = IncomingOrderAlertDispatcher.normalize(data)
         if (!OrderAlertPolicy.isIncoming(normalized) && !OrderAlertPolicy.isHandled(normalized)) {
+            if (!MainActivity.isAppInForeground) {
+                NotificationDedupeStore.recordBackgroundOsNotification(
+                    context.applicationContext,
+                    intent,
+                )
+            }
             super.onReceive(context, intent)
             return
         }

@@ -329,20 +329,23 @@ function calculateDeliveryQuote(
   const availability = checkDeliveryAvailability(business, referenceDate);
 
   let resolvedDistanceKm = null;
-  if (distanceKm !== null && distanceKm !== undefined && distanceKm !== '') {
+  const parsedLat =
+    latitude !== null && latitude !== undefined && latitude !== '' ? Number(latitude) : NaN;
+  const parsedLng =
+    longitude !== null && longitude !== undefined && longitude !== '' ? Number(longitude) : NaN;
+  const outletCoords = getOutletCoordinates(business);
+  if (outletCoords && Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+    resolvedDistanceKm = calculateDistanceKm(
+      outletCoords.latitude,
+      outletCoords.longitude,
+      parsedLat,
+      parsedLng
+    );
+  }
+  if (resolvedDistanceKm === null && distanceKm !== null && distanceKm !== undefined && distanceKm !== '') {
     const parsed = Number(distanceKm);
     if (Number.isFinite(parsed) && parsed >= 0) {
       resolvedDistanceKm = Math.round(parsed * 100) / 100;
-    }
-  } else if (latitude !== null && longitude !== null && latitude !== '' && longitude !== '') {
-    const outletCoords = getOutletCoordinates(business);
-    if (outletCoords) {
-      resolvedDistanceKm = calculateDistanceKm(
-        outletCoords.latitude,
-        outletCoords.longitude,
-        Number(latitude),
-        Number(longitude)
-      );
     }
   }
 
@@ -544,6 +547,21 @@ function validateAndNormalizeDeliveryPayload(body, business) {
     }
   }
 
+  const rawOutletAddress = body.outletAddress ?? body.addressLine;
+  const outletAddressUpdates = {};
+  if (typeof rawOutletAddress === 'string' && rawOutletAddress.trim()) {
+    outletAddressUpdates['address.addressLine'] = rawOutletAddress.trim().slice(0, 300);
+  }
+  if (typeof body.outletCity === 'string' && body.outletCity.trim()) {
+    outletAddressUpdates['address.city'] = body.outletCity.trim().slice(0, 100);
+  }
+  if (typeof body.outletState === 'string' && body.outletState.trim()) {
+    outletAddressUpdates['address.state'] = body.outletState.trim().slice(0, 100);
+  }
+  if (typeof body.outletPostalCode === 'string' && body.outletPostalCode.trim()) {
+    outletAddressUpdates['address.postalCode'] = body.outletPostalCode.trim().slice(0, 20);
+  }
+
   return {
     deliverySettings: {
       enabled,
@@ -563,6 +581,7 @@ function validateAndNormalizeDeliveryPayload(body, business) {
       endTime: normalizeTimeString(rawEnd, '11:00 PM'),
     },
     outletCoordinates,
+    outletAddressUpdates,
   };
 }
 

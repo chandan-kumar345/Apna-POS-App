@@ -88,10 +88,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Titles are visible
+      // Titles are visible (Outlet Info merged into Edit business profile)
       expect(find.text('Order Setting'), findsOneWidget);
       expect(find.text('POS View'), findsOneWidget);
-      expect(find.text('Outlet Info'), findsOneWidget);
+      expect(find.text('Outlet Info'), findsNothing);
       expect(find.text('Print Logs'), findsOneWidget);
       expect(find.text('Security PIN'), findsOneWidget);
       expect(find.text('Chotu AI Voice'), findsOneWidget);

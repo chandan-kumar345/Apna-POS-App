@@ -72,6 +72,8 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
   String? _appliedCouponCode;
   bool _verifiedCoupon = false;
   double _couponDiscount = 0.0;
+  DeliveryQuoteResult? _remoteDeliveryQuote;
+  String _remoteQuoteKey = '';
 
   // Stream subscription for Step 10
   StreamSubscription<CustomerOrderTrackingModel?>? _orderStreamSub;
@@ -166,24 +168,52 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
 
   // Bill Calculations
   double get _itemTotal => widget.cartItems.fold(0.0, (sum, i) => sum + i.totalPrice);
-  double get _deliveryCharge {
-    if (_isTableOrder || widget.orderType != OrderType.delivery || _itemTotal <= 0) {
-      return 0.0;
-    }
-    if (!widget.restaurant.deliverySettingsConfigured &&
-        widget.restaurant.deliveryChargeMode == 'standard' &&
-        widget.restaurant.deliveryBaseCharge <= 0 &&
-        widget.restaurant.deliveryChargePerKm <= 0 &&
-        !widget.restaurant.freeDeliveryEnabled) {
-      return 40.0;
+  String get _quoteCacheKey {
+    final lat = _selectedAddress?.latitude?.toStringAsFixed(4) ?? 'none';
+    final lng = _selectedAddress?.longitude?.toStringAsFixed(4) ?? 'none';
+    return '${widget.restaurant.id}|${widget.orderType.name}|${_itemTotal.toStringAsFixed(2)}|$lat|$lng';
+  }
+
+  DeliveryQuoteResult get _deliveryQuote {
+    if (_remoteDeliveryQuote != null && _remoteQuoteKey == _quoteCacheKey) {
+      return _remoteDeliveryQuote!;
     }
     return DeliveryCalculator.calculateQuote(
       widget.restaurant,
       subtotal: _itemTotal,
-      isDeliveryOrder: true,
+      isDeliveryOrder:
+          !_isTableOrder && widget.orderType == OrderType.delivery,
       customerLat: _selectedAddress?.latitude,
       customerLng: _selectedAddress?.longitude,
-    ).deliveryFee;
+    );
+  }
+
+  Future<void> _refreshDeliveryQuote() async {
+    if (_isTableOrder || widget.orderType != OrderType.delivery || _itemTotal <= 0) {
+      return;
+    }
+    final key = _quoteCacheKey;
+    try {
+      final quote = await _customerService.fetchDeliveryQuote(
+        restaurant: widget.restaurant,
+        subtotal: _itemTotal,
+        orderType: widget.orderType,
+        customerLat: _selectedAddress?.latitude,
+        customerLng: _selectedAddress?.longitude,
+      );
+      if (!mounted || _quoteCacheKey != key) return;
+      setState(() {
+        _remoteDeliveryQuote = quote;
+        _remoteQuoteKey = key;
+      });
+    } catch (_) {}
+  }
+
+  double get _deliveryCharge {
+    if (_isTableOrder || widget.orderType != OrderType.delivery || _itemTotal <= 0) {
+      return 0.0;
+    }
+    return _deliveryQuote.deliveryFee;
   }
   ResolvedCheckoutPayments get _resolvedPayments =>
       PaymentSettingsResolver.resolveCheckoutOptions(
@@ -2796,7 +2826,10 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
           ...addresses.map((addr) {
             final isSelected = _selectedAddress?.id == addr.id;
             return GestureDetector(
-              onTap: () => setState(() => _selectedAddress = addr),
+              onTap: () {
+                setState(() => _selectedAddress = addr);
+                unawaited(_refreshDeliveryQuote());
+              },
               child: Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.all(14),
@@ -2953,7 +2986,18 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () => _navigateToStep(9),
+              onPressed: () {
+                if (!_isTableOrder &&
+                    widget.orderType == OrderType.delivery &&
+                    !_deliveryQuote.deliverable) {
+                  _showSnackbar(
+                    _deliveryQuote.reason ??
+                        'Delivery is not available for the selected address.',
+                  );
+                  return;
+                }
+                _navigateToStep(9);
+              },
               style: ElevatedButton.styleFrom(
                 backgroundColor: widget.themeColor,
                 foregroundColor: Colors.white,
@@ -2993,6 +3037,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
       }
       _selectedAddress = chosen;
     });
+    unawaited(_refreshDeliveryQuote());
   }
 
   // =========================================================================

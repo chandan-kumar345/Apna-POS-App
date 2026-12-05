@@ -566,6 +566,32 @@ class LocationService {
             final country = po['Country']?.toString().trim() ?? 'India';
             final city = district.isNotEmpty ? district : block;
             final full = [area, city, state].where((s) => s.isNotEmpty).join(', ');
+            double? lat;
+            double? lng;
+            try {
+              final headers = <String, String>{
+                if (!kIsWeb) 'User-Agent': 'ApnaPOS-Storefront/1.0',
+              };
+              final geoRes = await http
+                  .get(
+                    Uri.parse(
+                      'https://nominatim.openstreetmap.org/search?postalcode=$pin&countrycodes=in&format=jsonv2&addressdetails=1&limit=1',
+                    ),
+                    headers: headers,
+                  )
+                  .timeout(const Duration(seconds: 3));
+              if (geoRes.statusCode == 200) {
+                final decodedGeo = json.decode(geoRes.body);
+                if (decodedGeo is List && decodedGeo.isNotEmpty && decodedGeo.first is Map) {
+                  final parsedGeo = _parseNominatimMap(
+                    Map<String, dynamic>.from(decodedGeo.first as Map),
+                    fallbackPin: pin,
+                  );
+                  lat = parsedGeo?.latitude;
+                  lng = parsedGeo?.longitude;
+                }
+              }
+            } catch (_) {}
             return LocationAddressResult(
               fullAddress: full.isNotEmpty ? full : pin,
               mainText: area.isNotEmpty ? area : city,
@@ -576,6 +602,8 @@ class LocationService {
               city: city,
               state: state,
               country: country,
+              latitude: lat,
+              longitude: lng,
             );
           }
         }
@@ -606,6 +634,46 @@ class LocationService {
       }
     } catch (_) {}
 
+    return null;
+  }
+
+  /// Resolves GPS coordinates for a typed address and/or PIN code cleanly.
+  static Future<LocationAddressResult?> geocodeAddress(
+    String address, {
+    String pinCode = '',
+  }) async {
+    final cleanAddress = address.trim();
+    final cleanPin = pinCode.trim().isNotEmpty
+        ? pinCode.trim()
+        : extractPinCode(cleanAddress);
+
+    if (cleanAddress.length >= 3) {
+      try {
+        final query = cleanPin.isNotEmpty && !cleanAddress.contains(cleanPin)
+            ? '$cleanAddress $cleanPin'
+            : cleanAddress;
+        final suggestions = await fetchAddressSuggestions(query);
+        for (final item in suggestions) {
+          if (item.latitude != null &&
+              item.longitude != null &&
+              (item.latitude != 0 || item.longitude != 0)) {
+            return item;
+          }
+          if (item.placeId.isNotEmpty) {
+            final details = await resolveSuggestionDetails(item);
+            if (details.latitude != null &&
+                details.longitude != null &&
+                (details.latitude != 0 || details.longitude != 0)) {
+              return details;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (RegExp(r'^[1-9][0-9]{5}$').hasMatch(cleanPin)) {
+      return lookupPincode(cleanPin);
+    }
     return null;
   }
 

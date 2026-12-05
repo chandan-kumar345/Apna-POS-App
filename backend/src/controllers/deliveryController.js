@@ -22,6 +22,16 @@ class DeliveryController {
     const normalized = deliveryService.normalizeDeliverySettings(business);
     const availability = deliveryService.checkDeliveryAvailability(business);
     const outletCoords = deliveryService.getOutletCoordinates(business);
+    const addr = business.address || {};
+    const addressLine = String(addr.addressLine || '').trim();
+    const city = String(addr.city || '').trim();
+    const state = String(addr.state || '').trim();
+    const postalCode = String(addr.postalCode || '').trim();
+    const addrParts = [
+      addressLine,
+      city && !addressLine.toLowerCase().includes(city.toLowerCase()) ? city : '',
+      postalCode && !addressLine.includes(postalCode) ? postalCode : '',
+    ].filter(Boolean);
     return {
       deliverySettings: normalized,
       availability,
@@ -33,7 +43,11 @@ class DeliveryController {
       outletLocation: {
         latitude: outletCoords?.latitude ?? null,
         longitude: outletCoords?.longitude ?? null,
-        address: business.address?.addressLine || '',
+        address: addrParts.join(', '),
+        addressLine,
+        city,
+        state,
+        postalCode,
         timezone: business.business?.timezone || 'Asia/Kolkata',
       },
     };
@@ -61,13 +75,14 @@ class DeliveryController {
   async updateDeliverySettings(req, res, next) {
     try {
       const business = await this._resolveBusiness(req);
-      const { deliverySettings, outletCoordinates } =
+      const { deliverySettings, outletCoordinates, outletAddressUpdates } =
         deliveryService.validateAndNormalizeDeliveryPayload(req.body, business);
 
       const updates = {
         'orderSettings.deliverySettings': deliverySettings,
         'orderSettings.services.delivery': deliverySettings.enabled,
         'storefront.deliveryEta': deliverySettings.estimatedDeliveryTime,
+        ...outletAddressUpdates,
       };
       if (outletCoordinates) {
         updates['address.location'] = {

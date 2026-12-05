@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/",
+      "destination": "/landing/home.html"
+    },
+    {
       "source": "/privacy-policy",
       "destination": "/privacy-policy.html"
     },
@@ -14,7 +18,7 @@
       "destination": "/data-deletion.html"
     },
     {
-      "source": "/((?!assets|icons|canvaskit|favicon.png|manifest.json|flutter.js|flutter_bootstrap.js|flutter_service_worker.js|version.json|main.dart.js|privacy-policy|terms-of-service|data-deletion).*)",
+      "source": "/((?!landing/|assets|icons|canvaskit|favicon.png|manifest.json|flutter.js|flutter_bootstrap.js|flutter_service_worker.js|version.json|main.dart.js|privacy-policy|terms-of-service|data-deletion).*)",
       "destination": "/index.html"
     }
   ],

@@ -374,6 +374,25 @@ class MainActivity : FlutterActivity() {
                         "payload" to prefs.getString("flutter.pending_incoming_order_payload", null),
                         "action" to prefs.getString("flutter.pending_notification_action", null)
                     ))
+                } else if (call.method == "checkAndReserveNotification") {
+                    val rawWindows = call.argument<Map<*, *>>("keyWindowsMs")
+                    val rawBodyKeys = call.argument<List<*>>("chatBodyKeys")
+                    val msgId = call.argument<String>("messageId").orEmpty()
+                    val keyWindowsMs = linkedMapOf<String, Long>()
+                    rawWindows?.forEach { (k, v) ->
+                        val key = k?.toString()?.trim().orEmpty()
+                        val win = (v as? Number)?.toLong() ?: 0L
+                        if (key.isNotEmpty() && win > 0L) keyWindowsMs[key] = win
+                    }
+                    val chatBodyKeys = rawBodyKeys?.mapNotNull { it?.toString()?.trim() }?.toSet() ?: emptySet()
+                    result.success(
+                        NotificationDedupeStore.checkAndReserve(
+                            this,
+                            keyWindowsMs,
+                            chatBodyKeys,
+                            msgId,
+                        )
+                    )
                 } else result.notImplemented()
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->

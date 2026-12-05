@@ -1,5 +1,6 @@
 import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/core/models/restaurant_model.dart';
+import 'package:apna_pos/core/services/location_service.dart';
 import 'package:apna_pos/core/utils/delivery_calculator.dart';
 import 'package:apna_pos/features/settings/business_settings_hub_screen.dart';
 import 'package:apna_pos/features/settings/delivery_settings_screen.dart';
@@ -180,6 +181,48 @@ void main() {
       expect(parsedAddr.latitude, 28.6129);
       expect(parsedAddr.longitude, 77.2295);
     });
+
+    test('DeliveryQuoteResult.fromJson parses API quote and coordinates override stale distanceKm', () {
+      final rest = DatabaseService().restaurant!;
+      // Real Haversine from CP to India Gate is ~2.4 km (<= 5 km base), so even if distanceKm: 19
+      // is passed alongside valid coordinates, coordinate distance wins accurately.
+      final quote = DeliveryCalculator.calculateQuote(
+        rest,
+        subtotal: 300,
+        distanceKm: 19.0,
+        customerLat: 28.6129,
+        customerLng: 77.2295,
+      );
+      expect(quote.withinCoverage, isTrue);
+      expect(quote.deliveryFee, 30.0);
+      expect(quote.distanceKm, lessThan(3.0));
+
+      final parsed = DeliveryQuoteResult.fromJson({
+        'deliverable': true,
+        'available': true,
+        'withinCoverage': true,
+        'chargeMode': 'standard',
+        'deliveryFee': 55.0,
+        'baseCharge': 30.0,
+        'baseDistanceKm': 5.0,
+        'chargePerKm': 10.0,
+        'extraDistanceKm': 2.5,
+        'extraDistanceFee': 25.0,
+        'freeDeliveryApplied': false,
+        'freeDeliveryEnabled': true,
+        'freeDeliveryMinOrder': 499.0,
+        'amountForFreeDelivery': 199.0,
+        'maxDistanceKm': 12.0,
+        'distanceKm': 7.5,
+        'preparationTimeMinutes': 25,
+        'estimatedDeliveryTime': '30 – 45 minutes',
+        'availability': {'isAvailable': true, 'availabilityMode': 'all_days'},
+      });
+      expect(parsed.deliveryFee, 55.0);
+      expect(parsed.distanceKm, 7.5);
+      expect(parsed.extraDistanceKm, 2.5);
+      expect(parsed.amountForFreeDelivery, 199.0);
+    });
   });
 
   group('DeliverySettingsScreen & Settings Hub UI tests', () {
@@ -196,35 +239,36 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Delivery Settings'), findsOneWidget);
+      expect(find.text('Configure delivery type, charges and distance.'), findsOneWidget);
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('Enable Delivery'), findsNothing);
       expect(find.text('Delivery Type'), findsOneWidget);
+      expect(find.text('Chargeable delivery'), findsOneWidget);
+      expect(find.text('No delivery charge'), findsOneWidget);
       expect(find.text('Delivery Charges'), findsOneWidget);
       expect(find.text('Standard Delivery'), findsOneWidget);
       expect(find.text('Free Delivery'), findsOneWidget);
-      expect(find.text('Base Fee'), findsOneWidget);
+      expect(find.text('Base Delivery Fee'), findsOneWidget);
       expect(find.text('for first'), findsOneWidget);
       expect(find.text('Per KM Charge'), findsOneWidget);
       expect(find.text('Free Delivery Above'), findsOneWidget);
       expect(find.text('Max Delivery Distance'), findsOneWidget);
+      expect(find.text('GPS Ready ✓'), findsOneWidget);
+      expect(find.text('Outlet'), findsOneWidget);
       expect(find.text('Order Time'), findsOneWidget);
       expect(find.text('Delivery Availability'), findsOneWidget);
       expect(find.text('Save Settings'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-      expect(scaffold.backgroundColor, const Color(0xFFEDF3FA));
+      expect(scaffold.backgroundColor, const Color(0xFFEDF4FC));
 
-      // Verify full header title shows without overflow or truncation inside rounded header banner
-      final headerBannerClip = find.descendant(
-        of: find.byType(DeliverySettingsScreen),
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is ClipRRect &&
-              w.borderRadius == BorderRadius.circular(22.5),
-        ),
+      // Verify full header title shows without overflow or truncation inside edge-to-edge curved header banner
+      final headerBannerClip = find.byKey(
+        const ValueKey('delivery_header_banner_clip'),
       );
       expect(headerBannerClip, findsOneWidget);
+      expect(find.byKey(const ValueKey('delivery_back_button')), findsOneWidget);
       final titleBox = tester.getSize(find.text('Delivery Settings'));
       expect(titleBox.width, greaterThan(0));
 
@@ -356,6 +400,89 @@ void main() {
       expect(find.byType(DeliverySettingsScreen), findsOneWidget);
       expect(find.text('Delivery Type'), findsOneWidget);
       expect(find.text('Enable Delivery'), findsNothing);
+    });
+
+    testWidgets('updates live quote calculator preview, syncs max distance input, and saves outlet GPS', (tester) async {
+      addTearDown(() => LocationService.debugPincodeLookupOverride = null);
+      LocationService.debugPincodeLookupOverride = (pin) async {
+        if (pin != '110059') return null;
+        return const LocationAddressResult(
+          fullAddress: 'Uttam Nagar, New Delhi',
+          mainText: 'Uttam Nagar',
+          secondaryText: 'New Delhi, Delhi',
+          houseNo: '',
+          landmark: 'Near Uttam Nagar East Metro',
+          pincode: '110059',
+          city: 'New Delhi',
+          state: 'Delhi',
+          country: 'India',
+          latitude: 28.6219,
+          longitude: 77.0585,
+        );
+      };
+
+      tester.view.physicalSize = const Size(430, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        const MaterialApp(home: DeliverySettingsScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      // Default 8 km quote with Base ₹30 (5 km) + ₹10/km => ₹60
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('delivery_live_quote_value'))).data,
+        '₹60',
+      );
+
+      // Update base charge to ₹40 & per-km to ₹15 => live quote at 8 km becomes ₹85 (40 + 3*15)
+      await tester.enterText(find.byKey(const ValueKey('delivery_base_charge_input')), '40');
+      await tester.enterText(find.byKey(const ValueKey('delivery_per_km_input')), '15');
+      await tester.pump();
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('delivery_live_quote_value'))).data,
+        '₹85',
+      );
+
+      // Switch simulator distance to 3 km (within first 5 km) => ₹40
+      await tester.tap(find.byKey(const ValueKey('delivery_preview_3km')));
+      await tester.pump();
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('delivery_live_quote_value'))).data,
+        '₹40',
+      );
+
+      // Direct max distance input syncs slider and saves 18 km
+      await tester.ensureVisible(find.byKey(const ValueKey('delivery_max_distance_input')));
+      await tester.enterText(find.byKey(const ValueKey('delivery_max_distance_input')), '18');
+      await tester.pump();
+      final slider = tester.widget<Slider>(find.byKey(const ValueKey('delivery_max_distance_slider')));
+      expect(slider.value, 18.0);
+
+      // Tap Outlet location tile -> update address & pin -> Apply -> Save
+      await tester.tap(find.byKey(const ValueKey('delivery_outlet_location_tile')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const ValueKey('outlet_modal_address_input')), 'Uttam Nagar, New Delhi');
+      await tester.enterText(find.byKey(const ValueKey('outlet_modal_pin_input')), '110059');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('outlet_modal_apply_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Uttam Nagar, New Delhi'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('delivery_save_button')));
+      await tester.tap(find.byKey(const ValueKey('delivery_save_button')));
+      await tester.pumpAndSettle();
+
+      final saved = DatabaseService().restaurant!;
+      expect(saved.maxDeliveryDistanceKm, 18.0);
+      expect(saved.address, contains('110059'));
+      expect(saved.outletLatitude, 28.6219);
+      expect(saved.outletLongitude, 77.0585);
+      expect(tester.takeException(), isNull);
     });
   });
 }

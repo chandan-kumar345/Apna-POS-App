@@ -80,10 +80,30 @@ internal object IncomingOrderAlertDispatcher {
             return true
         }
         if (!OrderAlertPolicy.isIncoming(data)) return false
-        val recent = try { JSONObject(prefs.getString(RECENT, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val recent = try { JSONObject(prefs.getString("flutter.$RECENT", null) ?: prefs.getString(RECENT, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        prefs.getString(RECENT, null)?.takeIf { it.isNotBlank() }?.let { raw ->
+            try {
+                val nativeObj = JSONObject(raw)
+                nativeObj.keys().forEach { k ->
+                    val ts = nativeObj.optLong(k, 0)
+                    if (ts > recent.optLong(k, 0)) recent.put(k, ts)
+                }
+            } catch (_: Exception) {}
+        }
         val now = System.currentTimeMillis()
         val age = now - recent.optLong(key, 0)
         if (age in 0 until DEDUPE_MS && recent.has(key)) return true
+        // Also check Flutter SharedPreferences order dedupe timestamps if present (Long/Int milliseconds)
+        val flutterOrderKey = "flutter.notif_dedupe_order_${key.trim().lowercase()}"
+        val flutterHandledAt = try {
+            prefs.getLong(flutterOrderKey, 0L)
+        } catch (_: Exception) {
+            try { prefs.getInt(flutterOrderKey, 0).toLong() } catch (_: Exception) { 0L }
+        }
+        if (flutterHandledAt > 0L && (now - flutterHandledAt) in 0 until DEDUPE_MS) {
+            remember(recent, key, flutterHandledAt, context)
+            return true
+        }
 
         val payload = JSONObject(data).toString()
         // Save asynchronously without blocking the thread
@@ -178,7 +198,12 @@ internal object IncomingOrderAlertDispatcher {
         }
         recent.put(key, now)
         while (recent.length() > 128) recent.keys().asSequence().minByOrNull { recent.optLong(it) }?.let { recent.remove(it) }
-        context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).edit().putString(RECENT, recent.toString()).apply()
+        val serialized = recent.toString()
+        context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .edit()
+            .putString(RECENT, serialized)
+            .putString("flutter.$RECENT", serialized)
+            .apply()
     }
 
     private fun ensureChannel(manager: NotificationManager) {

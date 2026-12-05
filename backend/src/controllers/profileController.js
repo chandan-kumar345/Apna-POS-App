@@ -38,6 +38,8 @@ class ProfileController {
         profileLogo,
         profileImage,
         phone,
+        tagline,
+        address,
         changeReason,
       } = req.body;
 
@@ -53,18 +55,24 @@ class ProfileController {
       const prevName = business.profile?.name || '';
       const prevCompanyName = business.profile?.companyName || '';
       const prevPhone = business.profile?.phone || req.user.phone || '';
+      const prevTagline = business.profile?.tagline || '';
+      const prevAddress = business.address?.addressLine || '';
 
       const effectiveLogo = profileLogo !== undefined ? profileLogo : profileImage;
       const newLogo = effectiveLogo !== undefined ? effectiveLogo.trim() : prevLogo;
       const newName = name !== undefined ? name.trim() : prevName;
       const newCompanyName = companyName !== undefined ? companyName.trim() : prevCompanyName;
       const newPhone = phone !== undefined ? phone.trim() : prevPhone;
+      const newTagline = tagline !== undefined ? String(tagline).trim() : prevTagline;
+      const newAddress = address !== undefined ? String(address).trim() : prevAddress;
 
       const changedFields = [];
       if (effectiveLogo !== undefined && newLogo !== prevLogo) changedFields.push('profileLogo');
       if (name !== undefined && newName !== prevName) changedFields.push('name');
       if (companyName !== undefined && newCompanyName !== prevCompanyName) changedFields.push('companyName');
       if (phone !== undefined && newPhone !== prevPhone) changedFields.push('phone');
+      if (tagline !== undefined && newTagline !== prevTagline) changedFields.push('tagline');
+      if (address !== undefined && newAddress !== prevAddress) changedFields.push('address');
 
       let historyEntry = null;
 
@@ -78,12 +86,16 @@ class ProfileController {
             companyName: prevCompanyName,
             profileLogo: prevLogo,
             phone: prevPhone,
+            tagline: prevTagline,
+            address: prevAddress,
           },
           updatedProfile: {
             name: newName,
             companyName: newCompanyName,
             profileLogo: newLogo,
             phone: newPhone,
+            tagline: newTagline,
+            address: newAddress,
           },
           changedFields,
           changeReason: changeReason || 'Profile edited from Business Settings Hub',
@@ -110,6 +122,11 @@ class ProfileController {
       if (name !== undefined) business.profile.name = newName;
       if (companyName !== undefined) business.profile.companyName = newCompanyName;
       if (phone !== undefined) business.profile.phone = newPhone;
+      if (tagline !== undefined) business.profile.tagline = newTagline;
+      if (address !== undefined) {
+        business.address = business.address || {};
+        business.address.addressLine = newAddress;
+      }
 
       await business.save();
 
@@ -341,6 +358,9 @@ class ProfileController {
         allowedUpdates['orderSettings.deliverySettings'] = validated.deliverySettings;
         allowedUpdates['orderSettings.services.delivery'] = validated.deliverySettings.enabled;
         allowedUpdates['storefront.deliveryEta'] = validated.deliverySettings.estimatedDeliveryTime;
+        if (validated.outletAddressUpdates) {
+          Object.assign(allowedUpdates, validated.outletAddressUpdates);
+        }
         if (validated.outletCoordinates) {
           allowedUpdates['address.location'] = {
             type: 'Point',

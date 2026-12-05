@@ -14,9 +14,25 @@ class NotificationService extends ChangeNotifier {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
   NotificationService._internal() {
+    LocalNotificationService.onNotificationDisplayed = markNotificationAlerted;
     _loadCachedNotifications();
     _startPolling();
   }
+
+  /// Record a notification ID as already alerted (e.g. via Socket.IO or FCM) so active
+  /// inbox refreshes never re-fire the same push banner or sound.
+  void markNotificationAlerted(String notificationId) {
+    final cleanId = notificationId.trim();
+    if (cleanId.isEmpty) return;
+    while (_alertedNotificationIds.length >= 200) {
+      _alertedNotificationIds.remove(_alertedNotificationIds.first);
+    }
+    _alertedNotificationIds.add(cleanId);
+  }
+
+  @visibleForTesting
+  bool hasAlerted(String notificationId) =>
+      _alertedNotificationIds.contains(notificationId.trim());
 
   static const String _cacheKey = 'apna_pos_notifications_cache_v2';
   static const String _unreadCacheKey = 'apna_pos_notifications_unread_count_v2';
@@ -101,6 +117,9 @@ class NotificationService extends ChangeNotifier {
     super.dispose();
   }
 
+  @visibleForTesting
+  void stopPollingForTests() => _pollingTimer?.cancel();
+
   /// Fetch initial or filtered notifications from backend API
   Future<void> fetchNotifications({
     int page = 1,
@@ -158,10 +177,7 @@ class NotificationService extends ChangeNotifier {
         final existingIds = _notifications.map((n) => n.id).toSet();
         for (final newItem in items) {
           if (!existingIds.contains(newItem.id) && !_alertedNotificationIds.contains(newItem.id) && !newItem.isRead) {
-            if (_alertedNotificationIds.length >= 200) {
-              _alertedNotificationIds.clear();
-            }
-            _alertedNotificationIds.add(newItem.id);
+            markNotificationAlerted(newItem.id);
             // NEVER trigger daily sales summary on login or polling
             if (newItem.type == NotificationType.dailySalesSummary) {
               continue;
@@ -187,7 +203,10 @@ class NotificationService extends ChangeNotifier {
                 type: newItem.type,
                 entityType: newItem.entityType,
                 entityId: newItem.entityId,
-                metadata: newItem.metadata,
+                metadata: {
+                  ...newItem.metadata,
+                  'notificationId': newItem.id,
+                },
                 playSound: true,
               );
             }
@@ -199,12 +218,24 @@ class NotificationService extends ChangeNotifier {
       final prevIds = _notifications.map((n) => '${n.id}_${n.isRead}').toList();
       final prevUnread = _unreadCount;
 
+      final seenItemIds = <String>{};
+      final deduplicatedItems = <NotificationItem>[];
+      for (final item in items) {
+        if (item.id.isNotEmpty && !seenItemIds.add(item.id)) continue;
+        deduplicatedItems.add(item);
+      }
+
       if (page == 1 || refresh || silent) {
         // Merge seamlessly without flashing
         _notifications.clear();
-        _notifications.addAll(items);
+        _notifications.addAll(deduplicatedItems);
       } else {
-        _notifications.addAll(items);
+        final existingIdSet = _notifications.map((n) => n.id).toSet();
+        for (final item in deduplicatedItems) {
+          if (item.id.isEmpty || existingIdSet.add(item.id)) {
+            _notifications.add(item);
+          }
+        }
       }
 
       _currentPage = (pagination['page'] as int?) ?? page;
@@ -407,9 +438,20 @@ class NotificationService extends ChangeNotifier {
       metadata: metadata,
     );
 
-    // Prevent duplicate welcomes
+    // Prevent duplicate welcomes or rapid identical local notifications (e.g. repeated summary taps)
     if (type == NotificationType.welcome &&
         _notifications.any((n) => n.type == NotificationType.welcome)) {
+      return;
+    }
+    final recentCutoff = DateTime.now().subtract(const Duration(seconds: 60));
+    final isDuplicateLocal = _notifications.any(
+      (n) =>
+          n.title == title &&
+          n.message == message &&
+          n.type == type &&
+          n.timestamp.isAfter(recentCutoff),
+    );
+    if (isDuplicateLocal) {
       return;
     }
 

@@ -406,6 +406,20 @@ void main() {
         const previewOut = String.fromEnvironment('PRINTER_PREVIEW_OUT');
         if (previewOut.isNotEmpty) {
           await tester.runAsync(() async {
+            final ctx = previewKey.currentContext;
+            if (ctx != null) {
+              await precacheImage(
+                const AssetImage('assets/images/printer_hero_3d.png'),
+                ctx,
+              );
+              await precacheImage(
+                const AssetImage('assets/images/printer_shop_3d.png'),
+                ctx,
+              );
+            }
+          });
+          await tester.pump();
+          await tester.runAsync(() async {
             final boundary = previewKey.currentContext?.findRenderObject()
                 as RenderRepaintBoundary?;
             if (boundary != null) {
@@ -510,6 +524,89 @@ void main() {
 
         expect(find.text('Kitchen Thermal'), findsWidgets);
         expect(find.text('1 Printer Connected'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'curved header, smaller printer art, hides Available badge, aligns Connect beside name, and preserves dark text inside dark MaterialApp',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        final testService = PrinterSettingsService.createForTest(
+          socketClient: _FakePrinterSocketClient(),
+          initialConfig: const PrinterSettingsConfig(
+            printers: [
+              PrinterDevice(
+                id: 'bt:fd:02:c8:2a:88:95',
+                name: 'Airdopes 138 Pro',
+                transport: PrinterTransport.bluetooth,
+                address: 'FD:02:C8:2A:88:95',
+                status: PrinterConnectionStatus.available,
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(useMaterial3: true),
+            home: PrinterSettingsScreen(service: testService),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Available status pill must NOT be shown; Connect sits beside printer name on same band.
+        expect(find.text('Available'), findsNothing);
+        final nameRect = tester.getRect(find.text('Airdopes 138 Pro'));
+        final connectRect = tester.getRect(find.text('Connect').first);
+        expect(connectRect.left, greaterThan(nameRect.right - 1));
+        expect(
+          (connectRect.center.dy - nameRect.center.dy).abs(),
+          lessThan(28.0),
+        );
+
+        // Header curves bottom corners and keeps the 3D printer graphic compact (<= 56px).
+        final printerHeroImg = find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is AssetImage &&
+              (w.image as AssetImage).assetName == 'assets/images/printer_hero_3d.png',
+        );
+        expect(printerHeroImg, findsWidgets);
+        final heroSize = tester.getSize(printerHeroImg.first);
+        expect(heroSize.width, lessThanOrEqualTo(56.0));
+        expect(heroSize.height, lessThanOrEqualTo(56.0));
+
+        // Open Assign Printers by Role modal inside dark MaterialApp & verify dark visible option texts.
+        await tester.ensureVisible(find.text('Printer Assignment'));
+        await tester.tap(find.text('Printer Assignment'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Assign Printers by Role'), findsOneWidget);
+        final hints = tester.widgetList<Text>(find.text('Auto / Use Connected Printer')).toList();
+        expect(hints.length, 3);
+        for (final hintText in hints) {
+          expect(hintText.style?.color, isNotNull);
+          expect(hintText.style!.color, isNot(Colors.white));
+          expect(hintText.style!.color!.computeLuminance(), lessThan(0.35));
+        }
+
+        final closeButton =
+            tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.close_rounded));
+        expect((closeButton.icon as Icon).color, const Color(0xFF0D172A));
+
+        // Open first role dropdown menu and confirm popup menu options are rendered on-stage with dark visible ink.
+        expect(find.text('Auto / Any Connected Printer'), findsNothing);
+        await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+        await tester.pumpAndSettle();
+        final menuOptionTexts = tester
+            .widgetList<Text>(find.text('Auto / Any Connected Printer'))
+            .toList();
+        expect(menuOptionTexts, hasLength(1));
+        expect(menuOptionTexts.first.style?.color, const Color(0xFF0D172A));
         expect(tester.takeException(), isNull);
       },
     );

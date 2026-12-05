@@ -60,10 +60,11 @@ void main() {
     expect(find.text('Customer Web Storefront'), findsNothing);
     expect(find.text('Customer Web Menu'), findsOneWidget);
 
-    // Verify key cards
+    // Verify Store & Order Configuration cards (Outlet Info merged into Edit Business Profile)
+    expect(find.text('8 Items'), findsOneWidget);
     expect(find.text('Order Setting'), findsOneWidget);
     expect(find.text('POS View'), findsOneWidget);
-    expect(find.text('Outlet Info'), findsOneWidget);
+    expect(find.text('Outlet Info'), findsNothing);
     expect(find.text('Print Logs'), findsOneWidget);
     expect(find.text('Security PIN'), findsOneWidget);
     expect(find.text('Chotu AI Voice'), findsOneWidget);
@@ -120,19 +121,29 @@ void main() {
     expect(find.text('PRESENT PROFILE DATA'), findsNothing);
     expect(find.text('Add logo'), findsOneWidget);
     expect(find.text('Business profile name *'), findsOneWidget);
-    expect(find.text('Contact / owner name'), findsOneWidget);
     expect(find.text('Company name'), findsOneWidget);
+    expect(find.text('Contact / owner name'), findsOneWidget);
     expect(find.text('Phone number *'), findsOneWidget);
+    expect(find.text('Tagline / Slogan'), findsOneWidget);
+    expect(find.text('Outlet Address'), findsOneWidget);
     expect(find.text('Save profile'), findsOneWidget);
 
-    // Enter updated details
+    // Enter updated business & outlet details
     final textFields = find.byType(TextField);
-    expect(textFields, findsNWidgets(4));
+    expect(textFields, findsNWidgets(6));
 
     await tester.enterText(textFields.at(0), 'Updated Gourmet Kitchen');
-    await tester.enterText(textFields.at(2), 'Updated Master Chef');
     await tester.enterText(textFields.at(1), 'Updated Holdings Pvt Ltd');
+    await tester.enterText(textFields.at(2), 'Updated Master Chef');
+    await tester.ensureVisible(textFields.at(3));
+    await tester.pumpAndSettle();
     await tester.enterText(textFields.at(3), '+91 8888888888');
+    await tester.ensureVisible(textFields.at(4));
+    await tester.pumpAndSettle();
+    await tester.enterText(textFields.at(4), 'Fresh Brick Oven Pizzas');
+    await tester.ensureVisible(textFields.at(5));
+    await tester.pumpAndSettle();
+    await tester.enterText(textFields.at(5), '45 Connaught Place, New Delhi');
 
     // Save profile
     final saveBtn = find.text('Save profile');
@@ -147,12 +158,15 @@ void main() {
     expect(find.text('Edit business profile'), findsNothing);
     expect(find.text('Updated Gourmet Kitchen'), findsOneWidget);
     expect(find.text('Updated Holdings Pvt Ltd'), findsOneWidget);
+    expect(find.text('45 Connaught Place, New Delhi'), findsOneWidget);
 
-    // Verify DatabaseService has updated data
+    // Verify DatabaseService has updated business & outlet data
     final db = DatabaseService();
     expect(db.restaurant?.name, 'Updated Gourmet Kitchen');
     expect(db.restaurant?.companyName, 'Updated Holdings Pvt Ltd');
     expect(db.restaurant?.phone, '+91 8888888888');
+    expect(db.restaurant?.tagline, 'Fresh Brick Oven Pizzas');
+    expect(db.restaurant?.address, '45 Connaught Place, New Delhi');
     expect(db.currentUser?.name, 'Updated Master Chef');
   });
 
@@ -242,7 +256,7 @@ void main() {
     expect(find.text('Save Settings'), findsNothing);
   });
 
-  testWidgets('Tapping Security PIN card opens PIN modal and closes cleanly', (tester) async {
+  testWidgets('Tapping Security PIN card opens SecurityPinSettingsScreen and returns cleanly', (tester) async {
     tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -257,9 +271,10 @@ void main() {
 
     expect(find.text('Security / Manager PIN'), findsOneWidget);
     expect(find.text('Auto Generate'), findsOneWidget);
-    expect(find.text('Save PIN'), findsOneWidget);
+    expect(find.text('PIN Access Control'), findsOneWidget);
+    expect(find.text('Save Settings'), findsOneWidget);
 
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 
     expect(find.text('Security / Manager PIN'), findsNothing);

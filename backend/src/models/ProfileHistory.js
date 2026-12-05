@@ -23,12 +23,16 @@ const profileHistorySchema = new mongoose.Schema(
       companyName: { type: String, default: '' },
       profileLogo: { type: String, default: '' },
       phone: { type: String, default: '' },
+      tagline: { type: String, default: '' },
+      address: { type: String, default: '' },
     },
     updatedProfile: {
       name: { type: String, default: '' },
       companyName: { type: String, default: '' },
       profileLogo: { type: String, default: '' },
       phone: { type: String, default: '' },
+      tagline: { type: String, default: '' },
+      address: { type: String, default: '' },
     },
     changedFields: [{ type: String }],
     changeReason: {

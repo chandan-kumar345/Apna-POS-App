@@ -278,6 +278,42 @@ class WhatsAppConnectionInfo {
       connectedAt: parseDate(json['connectedAt']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'connected': connected,
+    'phoneNumberId': phoneNumberId,
+    'phoneNumber': phoneNumber,
+    'wabaId': wabaId,
+    'hasCustomToken': hasCustomToken,
+    'hasAppSecret': hasAppSecret,
+    if (connectedAt != null) 'connectedAt': connectedAt!.toIso8601String(),
+  };
+}
+
+class WhatsAppTemplateButton {
+  final String type;
+  final String text;
+  final String url;
+
+  const WhatsAppTemplateButton({
+    required this.type,
+    required this.text,
+    this.url = '',
+  });
+
+  factory WhatsAppTemplateButton.fromJson(Map<String, dynamic> json) {
+    return WhatsAppTemplateButton(
+      type: json['type']?.toString().toUpperCase() ?? 'QUICK_REPLY',
+      text: json['text']?.toString() ?? '',
+      url: json['url']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'type': type,
+    'text': text,
+    if (url.isNotEmpty) 'url': url,
+  };
 }
 
 class WhatsAppTemplateParam {
@@ -298,6 +334,12 @@ class WhatsAppTemplateParam {
       example: json['example']?.toString() ?? '',
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'key': key,
+    'label': label,
+    'example': example,
+  };
 }
 
 class WhatsAppTemplateModel {
@@ -310,6 +352,7 @@ class WhatsAppTemplateModel {
   final String body;
   final String footer;
   final List<WhatsAppTemplateParam> parameters;
+  final List<WhatsAppTemplateButton> buttons;
 
   const WhatsAppTemplateModel({
     required this.id,
@@ -321,24 +364,98 @@ class WhatsAppTemplateModel {
     this.body = '',
     this.footer = '',
     this.parameters = const [],
+    this.buttons = const [],
   });
 
   factory WhatsAppTemplateModel.fromJson(Map<String, dynamic> json) {
+    final components = json['components'] as List<dynamic>? ?? const [];
+    String resolvedHeader = json['header']?.toString() ?? '';
+    String resolvedBody = json['body']?.toString() ?? '';
+    String resolvedFooter = json['footer']?.toString() ?? '';
+    final List<WhatsAppTemplateButton> resolvedButtons =
+        (json['buttons'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map((b) => WhatsAppTemplateButton.fromJson(Map<String, dynamic>.from(b)))
+            .toList();
+
+    List<dynamic> exampleBodyParams = const [];
+    for (final rawComp in components) {
+      if (rawComp is! Map) continue;
+      final comp = Map<String, dynamic>.from(rawComp);
+      final type = comp['type']?.toString().toUpperCase() ?? '';
+      if (type == 'HEADER' && resolvedHeader.isEmpty && comp['format']?.toString().toUpperCase() == 'TEXT') {
+        resolvedHeader = comp['text']?.toString() ?? '';
+      } else if (type == 'BODY') {
+        if (resolvedBody.isEmpty) resolvedBody = comp['text']?.toString() ?? '';
+        final ex = comp['example'];
+        if (ex is Map && ex['body_text'] is List && (ex['body_text'] as List).isNotEmpty) {
+          final first = (ex['body_text'] as List).first;
+          if (first is List) exampleBodyParams = first;
+        }
+      } else if (type == 'FOOTER' && resolvedFooter.isEmpty) {
+        resolvedFooter = comp['text']?.toString() ?? '';
+      } else if (type == 'BUTTONS' && resolvedButtons.isEmpty && comp['buttons'] is List) {
+        for (final rawBtn in comp['buttons'] as List) {
+          if (rawBtn is Map) {
+            resolvedButtons.add(WhatsAppTemplateButton.fromJson(Map<String, dynamic>.from(rawBtn)));
+          }
+        }
+      }
+    }
+
+    if (resolvedBody.isEmpty) {
+      resolvedBody = json['description']?.toString() ?? '';
+    }
+
     final paramsList = json['parameters'] as List<dynamic>? ?? [];
+    var parsedParams = paramsList
+        .whereType<Map>()
+        .map((p) => WhatsAppTemplateParam.fromJson(Map<String, dynamic>.from(p)))
+        .toList();
+
+    if (parsedParams.isEmpty && resolvedBody.isNotEmpty) {
+      final seenKeys = <String>{};
+      final matches = RegExp(r'\{\{(\d+)\}\}').allMatches(resolvedBody);
+      int idx = 0;
+      for (final m in matches) {
+        final key = m.group(1) ?? '';
+        if (key.isEmpty || !seenKeys.add(key)) continue;
+        final example = idx < exampleBodyParams.length ? exampleBodyParams[idx].toString() : '';
+        parsedParams.add(WhatsAppTemplateParam(
+          key: key,
+          label: 'Parameter $key',
+          example: example,
+        ));
+        idx++;
+      }
+    }
+
     return WhatsAppTemplateModel(
       id: json['id']?.toString() ?? json['name']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       status: json['status']?.toString() ?? 'APPROVED',
       category: json['category']?.toString() ?? 'UTILITY',
       language: json['language']?.toString() ?? 'en_US',
-      header: json['header']?.toString() ?? '',
-      body: json['body']?.toString() ?? '',
-      footer: json['footer']?.toString() ?? '',
-      parameters: paramsList
-          .map((p) => WhatsAppTemplateParam.fromJson(p as Map<String, dynamic>))
-          .toList(),
+      header: resolvedHeader,
+      body: resolvedBody,
+      footer: resolvedFooter,
+      parameters: parsedParams,
+      buttons: resolvedButtons,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'status': status,
+    'category': category,
+    'language': language,
+    'header': header,
+    'body': body,
+    'footer': footer,
+    'parameters': parameters.map((p) => p.toJson()).toList(),
+    if (buttons.isNotEmpty) 'buttons': buttons.map((b) => b.toJson()).toList(),
+  };
 }
 
 class WhatsAppChatService {
@@ -353,26 +470,59 @@ class WhatsAppChatService {
   // In-memory instant caching for sub-millisecond retrieval
   List<WhatsAppChatModel>? _chatsCache;
   final Map<String, List<WhatsAppMessageModel>> _messagesCache = {};
+  List<WhatsAppTemplateModel>? _templatesCache;
+  WhatsAppConnectionInfo? _connectionCache;
+  DateTime? _lastChatsSyncedAt;
+  final Map<String, DateTime> _lastMessagesSyncedAt = {};
+
+  // Request coalescing to eliminate duplicate network fetches
+  Future<List<WhatsAppChatModel>>? _inFlightChatsFetch;
+  final Map<String, Future<List<WhatsAppMessageModel>>> _inFlightMessagesFetch = {};
+  Future<List<WhatsAppTemplateModel>>? _inFlightTemplatesFetch;
 
   // Real-time reactive stream controllers
   final StreamController<WhatsAppMessageModel> _messageStreamController =
       StreamController<WhatsAppMessageModel>.broadcast();
   final StreamController<List<WhatsAppChatModel>> _chatsStreamController =
       StreamController<List<WhatsAppChatModel>>.broadcast();
+  final StreamController<List<WhatsAppTemplateModel>> _templatesStreamController =
+      StreamController<List<WhatsAppTemplateModel>>.broadcast();
 
   Stream<WhatsAppMessageModel> get onMessageReceived => _messageStreamController.stream;
   Stream<List<WhatsAppChatModel>> get onChatsUpdated => _chatsStreamController.stream;
+  Stream<List<WhatsAppTemplateModel>> get onTemplatesUpdated => _templatesStreamController.stream;
 
   static const String _prefChatsKey = 'cached_wa_chats_v1';
+  static const String _prefTemplatesKey = 'cached_wa_templates_v1';
+  static const String _prefConnKey = 'cached_wa_conn_v1';
   static String _prefMsgsKey(String chatId) => 'cached_wa_msgs_v1_$chatId';
 
-  List<WhatsAppChatModel>? get cachedChats => _chatsCache != null ? List.unmodifiable(_chatsCache!) : null;
+  List<WhatsAppChatModel>? get cachedChats {
+    if (_chatsCache != null) return List.unmodifiable(_chatsCache!);
+    final dbChats = DatabaseService().getWhatsAppChats();
+    if (dbChats.isNotEmpty) {
+      _chatsCache = dbChats;
+      return List.unmodifiable(dbChats);
+    }
+    return null;
+  }
 
-  /// Returns cached messages for a conversation if available in memory
+  /// Returns cached messages for a conversation synchronously from memory or local DB
   List<WhatsAppMessageModel>? getCachedMessages(String chatId) {
     final list = _messagesCache[chatId];
-    return list != null ? List.unmodifiable(list) : null;
+    if (list != null) return List.unmodifiable(list);
+    final dbMsgs = DatabaseService().getWhatsAppMessages(chatId);
+    if (dbMsgs.isNotEmpty) {
+      _messagesCache[chatId] = dbMsgs;
+      return List.unmodifiable(dbMsgs);
+    }
+    return null;
   }
+
+  List<WhatsAppTemplateModel>? get cachedTemplates =>
+      _templatesCache != null ? List.unmodifiable(_templatesCache!) : null;
+
+  WhatsAppConnectionInfo? get cachedConnection => _connectionCache;
 
   /// Hook into real-time socket events for instantaneous (<50ms) message reception
   void _initSocketListeners() {
@@ -484,7 +634,7 @@ class WhatsAppChatService {
 
   Future<void> _saveChatsToPrefs(List<WhatsAppChatModel> chats) async {
     try {
-      await DatabaseService().saveWhatsAppChats(chats);
+      await DatabaseService().saveWhatsAppChats(chats, notify: false);
       final prefs = await SharedPreferences.getInstance();
       final encoded = jsonEncode(chats.map((c) => c.toJson()).toList());
       await prefs.setString(_prefChatsKey, encoded);
@@ -556,6 +706,10 @@ class WhatsAppChatService {
   }
 
   Future<void> _revalidateChatsInBackground() async {
+    final last = _lastChatsSyncedAt;
+    if (last != null && DateTime.now().difference(last) < const Duration(seconds: 3)) {
+      return;
+    }
     try {
       final fresh = await _fetchChatsFromServer();
       if (fresh.isNotEmpty) {
@@ -567,42 +721,59 @@ class WhatsAppChatService {
   }
 
   Future<List<WhatsAppChatModel>> _fetchChatsFromServer({String? search}) async {
-    try {
-      final queryParams = <String, dynamic>{
-        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
-      };
-
-      final response = await _apiClient.get(
-        ApiEndpoints.whatsappChats,
-        queryParameters: queryParams.isNotEmpty ? queryParams : null,
-      );
-
-      if (response != null && response is Map<String, dynamic>) {
-        final data = response['data'] as Map<String, dynamic>? ?? response;
-        final list = data['chats'] as List<dynamic>? ?? [];
-        final parsed = list.map((item) => WhatsAppChatModel.fromJson(item as Map<String, dynamic>)).toList();
-
-        if (search == null || search.trim().isEmpty) {
-          _chatsCache = parsed;
-          _saveChatsToPrefs(parsed);
-          _chatsStreamController.add(List.from(parsed));
-        }
-        return parsed;
-      }
-      return _chatsCache ?? [];
-    } catch (e) {
-      debugPrint('[WhatsAppChatService] getChats error: $e');
-      return _chatsCache ?? [];
+    final hasSearch = search != null && search.trim().isNotEmpty;
+    if (!hasSearch && _inFlightChatsFetch != null) {
+      return _inFlightChatsFetch!;
     }
+
+    Future<List<WhatsAppChatModel>> run() async {
+      try {
+        final queryParams = <String, dynamic>{
+          if (hasSearch) 'search': search.trim(),
+        };
+
+        final response = await _apiClient.get(
+          ApiEndpoints.whatsappChats,
+          queryParameters: queryParams.isNotEmpty ? queryParams : null,
+        );
+
+        if (response != null && response is Map<String, dynamic>) {
+          final data = response['data'] as Map<String, dynamic>? ?? response;
+          final list = data['chats'] as List<dynamic>? ?? [];
+          final parsed = list
+              .whereType<Map>()
+              .map((item) => WhatsAppChatModel.fromJson(Map<String, dynamic>.from(item)))
+              .toList();
+
+          if (!hasSearch) {
+            _chatsCache = parsed;
+            _lastChatsSyncedAt = DateTime.now();
+            _saveChatsToPrefs(parsed);
+            _chatsStreamController.add(List.from(parsed));
+          }
+          return parsed;
+        }
+        return _chatsCache ?? [];
+      } catch (e) {
+        debugPrint('[WhatsAppChatService] getChats error: $e');
+        return _chatsCache ?? [];
+      } finally {
+        if (!hasSearch) _inFlightChatsFetch = null;
+      }
+    }
+
+    if (hasSearch) return run();
+    return _inFlightChatsFetch = run();
   }
 
   /// Retrieve messages for a specific conversation with 0ms instant cached render
   Future<List<WhatsAppMessageModel>> getChatMessages(String chatId, {bool forceRefresh = false}) async {
     // 1. Instant Cache hit
     if (!forceRefresh) {
-      if (_messagesCache.containsKey(chatId) && _messagesCache[chatId]!.isNotEmpty) {
+      final cached = getCachedMessages(chatId);
+      if (cached != null && cached.isNotEmpty) {
         _revalidateMessagesInBackground(chatId);
-        return List.from(_messagesCache[chatId]!);
+        return List.from(cached);
       }
       final localMsgs = await _loadMessagesFromPrefs(chatId);
       if (localMsgs.isNotEmpty) {
@@ -617,6 +788,10 @@ class WhatsAppChatService {
   }
 
   Future<void> _revalidateMessagesInBackground(String chatId) async {
+    final last = _lastMessagesSyncedAt[chatId];
+    if (last != null && DateTime.now().difference(last) < const Duration(seconds: 2)) {
+      return;
+    }
     try {
       final fresh = await _fetchMessagesFromServer(chatId);
       if (fresh.isNotEmpty) {
@@ -626,42 +801,68 @@ class WhatsAppChatService {
     } catch (_) {}
   }
 
-  Future<List<WhatsAppMessageModel>> _fetchMessagesFromServer(String chatId) async {
-    try {
-      final response = await _apiClient.get(ApiEndpoints.whatsappChatMessages(chatId));
-
-      if (response != null && response is Map<String, dynamic>) {
-        final data = response['data'] as Map<String, dynamic>? ?? response;
-        final list = data['messages'] as List<dynamic>? ?? [];
-        final parsed = list.map((item) => WhatsAppMessageModel.fromJson(item as Map<String, dynamic>)).toList();
-
-        _messagesCache[chatId] = parsed;
-        _saveMessagesToPrefs(chatId, parsed);
-
-        // Keep chat list preview synchronized with latest message in conversation
-        if (parsed.isNotEmpty && _chatsCache != null) {
-          final idx = _chatsCache!.indexWhere((c) => c.id == chatId);
-          if (idx != -1) {
-            final latest = parsed.last;
-            final updated = _chatsCache![idx].copyWith(
-              lastMessage: latest.messageType == 'image'
-                  ? '📷 Photo'
-                  : (latest.text.isNotEmpty ? latest.text : 'New message'),
-              lastMessageAt: latest.timestamp,
-              lastMessageDirection: latest.direction,
-            );
-            _chatsCache![idx] = updated;
-            _saveChatsToPrefs(_chatsCache!);
-            _chatsStreamController.add(List.from(_chatsCache!));
-          }
-        }
-        return parsed;
+  /// Warm local message cache into memory for top conversations so opening any top chat renders in 0ms
+  Future<void> prefetchChatsMessages(List<WhatsAppChatModel> chats, {int limit = 4}) async {
+    final targets = chats.take(limit).toList();
+    for (final chat in targets) {
+      if (_messagesCache.containsKey(chat.id)) continue;
+      final local = await _loadMessagesFromPrefs(chat.id);
+      if (local.isNotEmpty) {
+        _messagesCache[chat.id] = local;
       }
-      return _messagesCache[chatId] ?? [];
-    } catch (e) {
-      debugPrint('[WhatsAppChatService] getChatMessages error: $e');
-      return _messagesCache[chatId] ?? [];
     }
+  }
+
+  Future<List<WhatsAppMessageModel>> _fetchMessagesFromServer(String chatId) async {
+    if (_inFlightMessagesFetch.containsKey(chatId)) {
+      return _inFlightMessagesFetch[chatId]!;
+    }
+
+    Future<List<WhatsAppMessageModel>> run() async {
+      try {
+        final response = await _apiClient.get(ApiEndpoints.whatsappChatMessages(chatId));
+
+        if (response != null && response is Map<String, dynamic>) {
+          final data = response['data'] as Map<String, dynamic>? ?? response;
+          final list = data['messages'] as List<dynamic>? ?? [];
+          final parsed = list
+              .whereType<Map>()
+              .map((item) => WhatsAppMessageModel.fromJson(Map<String, dynamic>.from(item)))
+              .toList();
+
+          _messagesCache[chatId] = parsed;
+          _lastMessagesSyncedAt[chatId] = DateTime.now();
+          _saveMessagesToPrefs(chatId, parsed);
+
+          // Keep chat list preview synchronized with latest message in conversation
+          if (parsed.isNotEmpty && _chatsCache != null) {
+            final idx = _chatsCache!.indexWhere((c) => c.id == chatId);
+            if (idx != -1) {
+              final latest = parsed.last;
+              final updated = _chatsCache![idx].copyWith(
+                lastMessage: latest.messageType == 'image'
+                    ? '📷 Photo'
+                    : (latest.text.isNotEmpty ? latest.text : 'New message'),
+                lastMessageAt: latest.timestamp,
+                lastMessageDirection: latest.direction,
+              );
+              _chatsCache![idx] = updated;
+              _saveChatsToPrefs(_chatsCache!);
+              _chatsStreamController.add(List.from(_chatsCache!));
+            }
+          }
+          return parsed;
+        }
+        return _messagesCache[chatId] ?? [];
+      } catch (e) {
+        debugPrint('[WhatsAppChatService] getChatMessages error: $e');
+        return _messagesCache[chatId] ?? [];
+      } finally {
+        _inFlightMessagesFetch.remove(chatId);
+      }
+    }
+
+    return _inFlightMessagesFetch[chatId] = run();
   }
 
   /// Send an outgoing message to a customer with instant optimistic UI update
@@ -723,24 +924,93 @@ class WhatsAppChatService {
     }
   }
 
-  /// Retrieve Meta-approved message templates for business WABA account
-  Future<List<WhatsAppTemplateModel>> getApprovedTemplates() async {
+  Future<void> _saveTemplatesToPrefs(List<WhatsAppTemplateModel> templates) async {
     try {
-      final response = await _apiClient.get(ApiEndpoints.whatsappTemplates);
-      if (response != null && response is Map<String, dynamic>) {
-        final data = response['data'] as Map<String, dynamic>? ?? response;
-        final list = data['templates'] as List<dynamic>? ?? [];
-        if (list.isNotEmpty) {
-          return list
-              .map((t) => WhatsAppTemplateModel.fromJson(t as Map<String, dynamic>))
-              .toList();
-        }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefTemplatesKey,
+        jsonEncode(templates.map((t) => t.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  Future<List<WhatsAppTemplateModel>> _loadTemplatesFromPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefTemplatesKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        return decoded
+            .whereType<Map>()
+            .map((t) => WhatsAppTemplateModel.fromJson(Map<String, dynamic>.from(t)))
+            .toList();
       }
-    } catch (e) {
-      debugPrint('[WhatsAppChatService] getApprovedTemplates error: $e');
+    } catch (_) {}
+    return [];
+  }
+
+  /// Retrieve Meta-approved message templates with stale-while-revalidate caching
+  Future<List<WhatsAppTemplateModel>> getApprovedTemplates({bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      if (_templatesCache != null && _templatesCache!.isNotEmpty) {
+        unawaited(_fetchTemplatesFromServer(forceRefresh: false));
+        return List.from(_templatesCache!);
+      }
+      final stored = await _loadTemplatesFromPrefs();
+      if (stored.isNotEmpty) {
+        _templatesCache = stored;
+        unawaited(_fetchTemplatesFromServer(forceRefresh: false));
+        return List.from(stored);
+      }
     }
-    // Reliable default templates fallback
-    return [
+    return _fetchTemplatesFromServer(forceRefresh: forceRefresh);
+  }
+
+  Future<List<WhatsAppTemplateModel>> _fetchTemplatesFromServer({bool forceRefresh = false}) {
+    if (!forceRefresh && _inFlightTemplatesFetch != null) {
+      return _inFlightTemplatesFetch!;
+    }
+
+    Future<List<WhatsAppTemplateModel>> run() async {
+      try {
+        final response = await _apiClient.get(
+          ApiEndpoints.whatsappTemplates,
+          queryParameters: forceRefresh ? {'refresh': '1'} : null,
+        );
+        if (response != null && response is Map<String, dynamic>) {
+          final data = response['data'] as Map<String, dynamic>? ?? response;
+          final list = data['templates'] as List<dynamic>? ?? [];
+          if (list.isNotEmpty) {
+            final parsed = list
+                .whereType<Map>()
+                .map((t) => WhatsAppTemplateModel.fromJson(Map<String, dynamic>.from(t)))
+                .toList();
+            _templatesCache = parsed;
+            _saveTemplatesToPrefs(parsed);
+            _templatesStreamController.add(List.from(parsed));
+            return parsed;
+          }
+        }
+      } catch (e) {
+        debugPrint('[WhatsAppChatService] getApprovedTemplates error: $e');
+      } finally {
+        _inFlightTemplatesFetch = null;
+      }
+
+      if (_templatesCache != null && _templatesCache!.isNotEmpty) {
+        return List.from(_templatesCache!);
+      }
+      return _defaultFallbackTemplates;
+    }
+
+    final future = run();
+    if (!forceRefresh) {
+      _inFlightTemplatesFetch = future;
+    }
+    return future;
+  }
+
+  static final List<WhatsAppTemplateModel> _defaultFallbackTemplates = [
       const WhatsAppTemplateModel(
         id: 'tmpl_customer_support_reopen',
         name: 'customer_support_reopen',
@@ -843,11 +1113,10 @@ class WhatsAppChatService {
         body: '“{{1}}” is your verification code. For your security, do not share this code with anyone.',
         footer: 'Knowwu / APNA POS',
         parameters: [
-          WhatsAppTemplateParam(key: '1', label: 'OTP Code', example: '123456'),
-        ],
-      ),
-    ];
-  }
+        WhatsAppTemplateParam(key: '1', label: 'OTP Code', example: '123456'),
+      ],
+    ),
+  ];
 
   /// Send an approved Meta message template to customer (bypasses 24-hr window)
   Future<WhatsAppMessageModel?> sendTemplateMessage({
@@ -1040,18 +1309,45 @@ class WhatsAppChatService {
     }
   }
 
-  /// Get current connection status from server
-  Future<WhatsAppConnectionInfo?> getConnectionStatus() async {
+  /// Get current connection status from server with fast local cache
+  Future<WhatsAppConnectionInfo?> getConnectionStatus({bool forceRefresh = false}) async {
+    if (!forceRefresh && _connectionCache != null) {
+      unawaited(_fetchConnectionFromServer());
+      return _connectionCache;
+    }
+    if (!forceRefresh && _connectionCache == null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(_prefConnKey);
+        if (raw != null && raw.isNotEmpty) {
+          _connectionCache = WhatsAppConnectionInfo.fromJson(
+            Map<String, dynamic>.from(jsonDecode(raw) as Map),
+          );
+          unawaited(_fetchConnectionFromServer());
+          return _connectionCache;
+        }
+      } catch (_) {}
+    }
+    return _fetchConnectionFromServer();
+  }
+
+  Future<WhatsAppConnectionInfo?> _fetchConnectionFromServer() async {
     try {
       final response = await _apiClient.get(ApiEndpoints.whatsappConnectionStatus);
       if (response != null && response is Map<String, dynamic>) {
         final data = response['data'] as Map<String, dynamic>? ?? response;
-        return WhatsAppConnectionInfo.fromJson(data);
+        final info = WhatsAppConnectionInfo.fromJson(data);
+        _connectionCache = info;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_prefConnKey, jsonEncode(info.toJson()));
+        } catch (_) {}
+        return info;
       }
-      return null;
+      return _connectionCache;
     } catch (e) {
       debugPrint('[WhatsAppChatService] getConnectionStatus error: $e');
-      return null;
+      return _connectionCache;
     }
   }
 

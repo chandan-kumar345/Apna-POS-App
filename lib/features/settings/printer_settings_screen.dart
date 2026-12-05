@@ -78,6 +78,81 @@ abstract final class _PrinterTheme {
           offset: const Offset(0, 5),
         ),
       ];
+
+  static ThemeData lightTheme() {
+    final base = ThemeData.light(useMaterial3: true);
+    return base.copyWith(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: cobaltStart,
+        brightness: Brightness.light,
+        surface: Colors.white,
+        onSurface: ink,
+      ),
+      scaffoldBackgroundColor: pageTop,
+      canvasColor: Colors.white,
+      cardColor: Colors.white,
+      iconTheme: const IconThemeData(color: ink),
+      textTheme: base.textTheme.apply(
+        bodyColor: ink,
+        displayColor: ink,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFFF8FBFF),
+        labelStyle: const TextStyle(
+          color: inkSecondary,
+          fontWeight: FontWeight.w600,
+        ),
+        hintStyle: const TextStyle(
+          color: muted,
+          fontWeight: FontWeight.w500,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: brandBlue, width: 1.4),
+        ),
+      ),
+      popupMenuTheme: const PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.white,
+        textStyle: TextStyle(
+          color: ink,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: Colors.white,
+        selectedColor: selectedTintTop,
+        labelStyle: const TextStyle(
+          color: ink,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: cobaltStart,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+        side: const BorderSide(color: Color(0xFFDDE7F6)),
+      ),
+      dropdownMenuTheme: const DropdownMenuThemeData(
+        textStyle: TextStyle(
+          color: ink,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
 }
 
 /// Interactive Light-Porcelain Neumorphism Printer Settings Screen supporting
@@ -222,7 +297,9 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
         statusBarIconBrightness: Brightness.dark,
         statusBarBrightness: Brightness.light,
       ),
-      child: Scaffold(
+      child: Theme(
+        data: _PrinterTheme.lightTheme(),
+        child: Scaffold(
         backgroundColor: _PrinterTheme.pageTop,
         body: DecoratedBox(
           decoration: const BoxDecoration(
@@ -306,6 +383,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -566,28 +644,37 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
               ),
               const SizedBox(width: 6),
               Expanded(
-                child: RichText(
-                  text: TextSpan(
-                    text: 'Available Printers ',
-                    style: const TextStyle(
-                      fontSize: 13.6,
-                      fontWeight: FontWeight.w800,
-                      color: _PrinterTheme.ink,
-                      letterSpacing: -0.2,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: '(${printers.length})',
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: RichText(
+                      maxLines: 1,
+                      text: TextSpan(
+                        text: 'Available Printers ',
                         style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _PrinterTheme.muted,
+                          fontSize: 13.6,
+                          fontWeight: FontWeight.w800,
+                          color: _PrinterTheme.ink,
+                          letterSpacing: -0.2,
                         ),
+                        children: [
+                          TextSpan(
+                            text: '(${printers.length})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: _PrinterTheme.muted,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               InkWell(
                 onTap: _service.isScanning
                     ? null
@@ -1145,8 +1232,25 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
         ),
         for (final width in ThermalPaperWidth.values)
           ChoiceChip(
-            label: Text(width.label, style: const TextStyle(fontSize: 12)),
+            label: Text(
+              width.label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected == width ? FontWeight.w700 : FontWeight.w600,
+                color: selected == width
+                    ? _PrinterTheme.cobaltStart
+                    : _PrinterTheme.ink,
+              ),
+            ),
             selected: selected == width,
+            backgroundColor: Colors.white,
+            selectedColor: _PrinterTheme.selectedTintTop,
+            checkmarkColor: _PrinterTheme.cobaltStart,
+            side: BorderSide(
+              color: selected == width
+                  ? _PrinterTheme.selectedBorder
+                  : const Color(0xFFDDE7F6),
+            ),
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onSelected: (_) => onChanged(width),
           ),
@@ -1170,19 +1274,21 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
-            return Container(
-              margin: EdgeInsets.fromLTRB(10, 0, 10, bottomInset + 10),
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF7FAFF),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white, width: 1.5),
-                boxShadow: _PrinterTheme.cardShadows,
-              ),
-              child: SingleChildScrollView(
+        return Theme(
+          data: _PrinterTheme.lightTheme(),
+          child: StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+              return Container(
+                margin: EdgeInsets.fromLTRB(10, 0, 10, bottomInset + 10),
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7FAFF),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                  boxShadow: _PrinterTheme.cardShadows,
+                ),
+                child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1201,7 +1307,10 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                         ),
                         IconButton(
                           onPressed: () => Navigator.pop(sheetCtx),
-                          icon: const Icon(Icons.close_rounded),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: _PrinterTheme.ink,
+                          ),
                         ),
                       ],
                     ),
@@ -1218,7 +1327,14 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                           ChoiceChip(
                             label: Text(mode.displayLabel),
                             selected: activeTab == mode,
+                            backgroundColor: Colors.white,
                             selectedColor: _PrinterTheme.selectedTintTop,
+                            checkmarkColor: _PrinterTheme.cobaltStart,
+                            side: BorderSide(
+                              color: activeTab == mode
+                                  ? _PrinterTheme.selectedBorder
+                                  : const Color(0xFFDDE7F6),
+                            ),
                             labelStyle: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: activeTab == mode
@@ -1238,6 +1354,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                     if (activeTab == PrinterTransport.network) ...[
                       TextField(
                         controller: nameCtrl,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: _PrinterTheme.ink,
+                        ),
                         decoration: const InputDecoration(
                           labelText: 'Printer Name (Optional)',
                           hintText: 'e.g. Kitchen LAN / Billing Counter',
@@ -1253,6 +1374,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                             child: TextField(
                               controller: ipCtrl,
                               keyboardType: TextInputType.number,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: _PrinterTheme.ink,
+                              ),
                               decoration: const InputDecoration(
                                 labelText: 'Static IP Address *',
                                 hintText: '192.168.1.101',
@@ -1267,6 +1393,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                             child: TextField(
                               controller: portCtrl,
                               keyboardType: TextInputType.number,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: _PrinterTheme.ink,
+                              ),
                               decoration: const InputDecoration(
                                 labelText: 'Port',
                                 border: OutlineInputBorder(),
@@ -1405,6 +1536,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
               ),
             );
           },
+        ),
         );
       },
     );
@@ -1420,131 +1552,151 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
-            return Container(
-              margin: EdgeInsets.fromLTRB(10, 0, 10, bottomInset + 10),
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF7FAFF),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white, width: 1.5),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Configure ${device.name}',
-                            style: const TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
+        return Theme(
+          data: _PrinterTheme.lightTheme(),
+          child: StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+              return Container(
+                margin: EdgeInsets.fromLTRB(10, 0, 10, bottomInset + 10),
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7FAFF),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Configure ${device.name}',
+                              style: const TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w800,
+                                color: _PrinterTheme.ink,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(sheetCtx),
+                            icon: const Icon(
+                              Icons.close_rounded,
                               color: _PrinterTheme.ink,
                             ),
                           ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(sheetCtx),
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      '${device.transport.displayLabel} • ${device.subtitleAddress}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: _PrinterTheme.muted,
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Printer Alias',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                      Text(
+                        '${device.transport.displayLabel} • ${device.subtitleAddress}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: _PrinterTheme.muted,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildPaperWidthSelector(
-                      paperWidth,
-                      (w) => setSheetState(() => paperWidth = w),
-                      label: 'Paper Width:',
-                    ),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Set as Default Fallback Printer',
-                        style: TextStyle(
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: nameCtrl,
+                        style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
+                          color: _PrinterTheme.ink,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Printer Alias',
+                          border: OutlineInputBorder(),
+                          isDense: true,
                         ),
                       ),
-                      value: isDefault,
-                      onChanged: (v) => setSheetState(() => isDefault = v),
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              await _handleTestPrint(device);
-                            },
-                            icon: const Icon(Icons.print_rounded, size: 17),
-                            label: const Text('Test Print'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              await _service.updateDeviceConfiguration(
-                                device.id,
-                                resetPaperCounter: true,
-                              );
-                              if (sheetCtx.mounted) {
-                                _showToast('Paper roll counter reset');
-                              }
-                            },
-                            icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                            label: const Text('New Roll'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      onPressed: () async {
-                        await _service.updateDeviceConfiguration(
-                          device.id,
-                          name: nameCtrl.text,
-                          paperWidth: paperWidth,
-                          isDefault: isDefault,
-                        );
-                        if (!sheetCtx.mounted) return;
-                        Navigator.pop(sheetCtx);
-                        _showToast('Configuration updated');
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _PrinterTheme.cobaltStart,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
+                      const SizedBox(height: 12),
+                      _buildPaperWidthSelector(
+                        paperWidth,
+                        (w) => setSheetState(() => paperWidth = w),
+                        label: 'Paper Width:',
                       ),
-                      child: const Text('Save Printer Settings'),
-                    ),
-                  ],
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Set as Default Fallback Printer',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: _PrinterTheme.ink,
+                          ),
+                        ),
+                        value: isDefault,
+                        onChanged: (v) => setSheetState(() => isDefault = v),
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                await _handleTestPrint(device);
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _PrinterTheme.ink,
+                                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                              ),
+                              icon: const Icon(Icons.print_rounded, size: 17),
+                              label: const Text('Test Print'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                await _service.updateDeviceConfiguration(
+                                  device.id,
+                                  resetPaperCounter: true,
+                                );
+                                if (sheetCtx.mounted) {
+                                  _showToast('Paper roll counter reset');
+                                }
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _PrinterTheme.ink,
+                                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                              ),
+                              icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                              label: const Text('New Roll'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: () async {
+                          await _service.updateDeviceConfiguration(
+                            device.id,
+                            name: nameCtrl.text,
+                            paperWidth: paperWidth,
+                            isDefault: isDefault,
+                          );
+                          if (!sheetCtx.mounted) return;
+                          Navigator.pop(sheetCtx);
+                          _showToast('Configuration updated');
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _PrinterTheme.cobaltStart,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Text('Save Printer Settings'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
@@ -1556,133 +1708,188 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final printers = _service.printers;
-            final assignments = _service.assignments;
+        return Theme(
+          data: _PrinterTheme.lightTheme(),
+          child: StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final printers = _service.printers;
+              final assignments = _service.assignments;
 
-            return Container(
-              margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF7FAFF),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white, width: 1.5),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Assign Printers by Role',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: _PrinterTheme.ink,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(sheetCtx),
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ],
-                    ),
-                    const Text(
-                      'Route receipts, kitchen KOTs, and sales reports to separate printers.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _PrinterTheme.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    for (final role in PrinterRole.values) ...[
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: focusRole == role
-                              ? _PrinterTheme.selectedTintTop
-                              : Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: focusRole == role
-                                ? _PrinterTheme.selectedBorder
-                                : const Color(0xFFDDE7F6),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              role.title,
-                              style: const TextStyle(
-                                fontSize: 14,
+              return Container(
+                margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7FAFF),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Assign Printers by Role',
+                              style: TextStyle(
+                                fontSize: 17,
                                 fontWeight: FontWeight.w800,
                                 color: _PrinterTheme.ink,
                               ),
                             ),
-                            Text(
-                              role.description,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: _PrinterTheme.muted,
-                              ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(sheetCtx),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: _PrinterTheme.ink,
                             ),
-                            const SizedBox(height: 8),
-                            DropdownButtonFormField<String>(
-                              initialValue: printers.any(
-                                (p) => p.id == assignments.printerIdFor(role),
-                              )
-                                  ? assignments.printerIdFor(role)
-                                  : null,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 9,
-                                ),
-                              ),
-                              hint: const Text('Auto / Use Connected Printer'),
-                              items: [
-                                const DropdownMenuItem<String>(
-                                  value: '',
-                                  child: Text('Auto / Any Connected Printer'),
-                                ),
-                                for (final p in printers)
-                                  DropdownMenuItem<String>(
-                                    value: p.id,
-                                    child: Text(
-                                      '${p.name} (${p.subtitleAddress})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                              ],
-                              onChanged: (selectedId) async {
-                                await _service.assignRole(
-                                  role,
-                                  (selectedId == null || selectedId.isEmpty)
-                                      ? null
-                                      : selectedId,
-                                );
-                                setSheetState(() {});
-                              },
-                            ),
-                          ],
+                          ),
+                        ],
+                      ),
+                      const Text(
+                        'Route receipts, kitchen KOTs, and sales reports to separate printers.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _PrinterTheme.muted,
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      for (final role in PrinterRole.values) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: focusRole == role
+                                ? _PrinterTheme.selectedTintTop
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: focusRole == role
+                                  ? _PrinterTheme.selectedBorder
+                                  : const Color(0xFFDDE7F6),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                role.title,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: _PrinterTheme.ink,
+                                ),
+                              ),
+                              Text(
+                                role.description,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: _PrinterTheme.muted,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              DropdownButtonFormField<String>(
+                                initialValue: printers.any(
+                                  (p) => p.id == assignments.printerIdFor(role),
+                                )
+                                    ? assignments.printerIdFor(role)
+                                    : null,
+                                isExpanded: true,
+                                dropdownColor: Colors.white,
+                                iconEnabledColor: _PrinterTheme.inkSecondary,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: _PrinterTheme.ink,
+                                ),
+                                decoration: InputDecoration(
+                                  filled: true,
+                                  fillColor: const Color(0xFFF8FBFF),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                      color: _PrinterTheme.brandBlue,
+                                      width: 1.4,
+                                    ),
+                                  ),
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                hint: const Text(
+                                  'Auto / Use Connected Printer',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _PrinterTheme.inkSecondary,
+                                  ),
+                                ),
+                                items: [
+                                  const DropdownMenuItem<String>(
+                                    value: '',
+                                    child: Text(
+                                      'Auto / Any Connected Printer',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: _PrinterTheme.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  for (final p in printers)
+                                    DropdownMenuItem<String>(
+                                      value: p.id,
+                                      child: Text(
+                                        '${p.name} (${p.subtitleAddress})',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: _PrinterTheme.ink,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (selectedId) async {
+                                  await _service.assignRole(
+                                    role,
+                                    (selectedId == null || selectedId.isEmpty)
+                                        ? null
+                                        : selectedId,
+                                  );
+                                  setSheetState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
@@ -1694,94 +1901,118 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return Container(
-          margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF7FAFF),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.white, width: 1.5),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Quick Printer Setup',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
+        return Theme(
+          data: _PrinterTheme.lightTheme(),
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF7FAFF),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: Colors.white, width: 1.5),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Quick Printer Setup',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: _PrinterTheme.ink,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(sheetCtx),
+                      icon: const Icon(
+                        Icons.close_rounded,
                         color: _PrinterTheme.ink,
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: _PrinterTheme.selectedTintTop,
+                    child: Icon(
+                      Icons.radar_rounded,
+                      color: _PrinterTheme.cobaltStart,
+                    ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(sheetCtx),
-                    icon: const Icon(Icons.close_rounded),
+                  title: const Text(
+                    '1. Auto Scan Nearby Printers',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _PrinterTheme.ink,
+                    ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: _PrinterTheme.selectedTintTop,
-                  child: Icon(
-                    Icons.radar_rounded,
-                    color: _PrinterTheme.cobaltStart,
+                  subtitle: const Text(
+                    'Detects Bluetooth, LAN :9100 & USB printers',
+                    style: TextStyle(color: _PrinterTheme.muted),
                   ),
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    await _handleTransportTap(null);
+                  },
                 ),
-                title: const Text(
-                  '1. Auto Scan Nearby Printers',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text('Detects Bluetooth, LAN :9100 & USB printers'),
-                onTap: () async {
-                  Navigator.pop(sheetCtx);
-                  await _handleTransportTap(null);
-                },
-              ),
-              ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: _PrinterTheme.selectedTintTop,
-                  child: Icon(
-                    Icons.wifi_rounded,
-                    color: _PrinterTheme.cobaltStart,
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: _PrinterTheme.selectedTintTop,
+                    child: Icon(
+                      Icons.wifi_rounded,
+                      color: _PrinterTheme.cobaltStart,
+                    ),
                   ),
-                ),
-                title: const Text(
-                  '2. Add LAN / Wi-Fi IP Printer',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text('Connect directly using static IPv4 & port 9100'),
-                onTap: () async {
-                  Navigator.pop(sheetCtx);
-                  await _showAddPrinterModal(
-                    initialTransport: PrinterTransport.network,
-                  );
-                },
-              ),
-              ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: _PrinterTheme.selectedTintTop,
-                  child: Icon(
-                    Icons.layers_rounded,
-                    color: _PrinterTheme.cobaltStart,
+                  title: const Text(
+                    '2. Add LAN / Wi-Fi IP Printer',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _PrinterTheme.ink,
+                    ),
                   ),
+                  subtitle: const Text(
+                    'Connect directly using static IPv4 & port 9100',
+                    style: TextStyle(color: _PrinterTheme.muted),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    await _showAddPrinterModal(
+                      initialTransport: PrinterTransport.network,
+                    );
+                  },
                 ),
-                title: const Text(
-                  '3. Assign Bill / KOT / Report Roles',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: _PrinterTheme.selectedTintTop,
+                    child: Icon(
+                      Icons.layers_rounded,
+                      color: _PrinterTheme.cobaltStart,
+                    ),
+                  ),
+                  title: const Text(
+                    '3. Assign Bill / KOT / Report Roles',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _PrinterTheme.ink,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Choose which printer prints customer bills & KOTs',
+                    style: TextStyle(color: _PrinterTheme.muted),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    await _showRoleAssignmentModal();
+                  },
                 ),
-                subtitle: const Text('Choose which printer prints customer bills & KOTs'),
-                onTap: () async {
-                  Navigator.pop(sheetCtx);
-                  await _showRoleAssignmentModal();
-                },
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -1794,126 +2025,143 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final jobs = _service.queue;
-            return Container(
-              margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF7FAFF),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white, width: 1.5),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Print Queue (${jobs.length})',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: _PrinterTheme.ink,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(sheetCtx),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                  if (jobs.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 20),
-                      child: Text(
-                        'No failed or queued print jobs. Everything printed cleanly!',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: _PrinterTheme.muted),
-                      ),
-                    )
-                  else ...[
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 240),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: jobs.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 6),
-                        itemBuilder: (_, idx) {
-                          final job = jobs[idx];
-                          return ListTile(
-                            dense: true,
-                            tileColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            title: Text(
-                              job.title,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            subtitle: Text(
-                              '${job.role.shortLabel} • Attempts: ${job.attempts}/${job.maxAttempts}',
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline_rounded),
-                              onPressed: () async {
-                                await _service.removeQueueJob(job.id);
-                                setSheetState(() {});
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+        return Theme(
+          data: _PrinterTheme.lightTheme(),
+          child: StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final jobs = _service.queue;
+              return Container(
+                margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF7FAFF),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Row(
                       children: [
                         Expanded(
-                          child: OutlinedButton(
-                            onPressed: () async {
-                              await _service.clearPrintQueue();
-                              setSheetState(() {});
-                            },
-                            child: const Text('Clear Queue'),
+                          child: Text(
+                            'Print Queue (${jobs.length})',
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: _PrinterTheme.ink,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: _service.isDrainingQueue
-                                ? null
-                                : () async {
-                                    final sent = await _service.drainPrintQueue(
-                                      forceRetryAll: true,
-                                    );
-                                    if (!sheetCtx.mounted) return;
-                                    setSheetState(() {});
-                                    _showToast(
-                                      sent > 0
-                                          ? '$sent queued job(s) printed!'
-                                          : 'Printers still unreachable',
-                                      isError: sent == 0,
-                                    );
-                                  },
-                            icon: const Icon(Icons.replay_rounded, size: 18),
-                            label: const Text('Retry Failed'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _PrinterTheme.cobaltStart,
-                              foregroundColor: Colors.white,
-                            ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(sheetCtx),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: _PrinterTheme.ink,
                           ),
                         ),
                       ],
                     ),
+                    if (jobs.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 20),
+                        child: Text(
+                          'No failed or queued print jobs. Everything printed cleanly!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: _PrinterTheme.muted),
+                        ),
+                      )
+                    else ...[
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 240),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: jobs.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 6),
+                          itemBuilder: (_, idx) {
+                            final job = jobs[idx];
+                            return ListTile(
+                              dense: true,
+                              tileColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              title: Text(
+                                job.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: _PrinterTheme.ink,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${job.role.shortLabel} • Attempts: ${job.attempts}/${job.maxAttempts}',
+                                style: const TextStyle(color: _PrinterTheme.muted),
+                              ),
+                              trailing: IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: _PrinterTheme.inkSecondary,
+                                ),
+                                onPressed: () async {
+                                  await _service.removeQueueJob(job.id);
+                                  setSheetState(() {});
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () async {
+                                await _service.clearPrintQueue();
+                                setSheetState(() {});
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _PrinterTheme.ink,
+                                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                              ),
+                              child: const Text('Clear Queue'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: _service.isDrainingQueue
+                                  ? null
+                                  : () async {
+                                      final sent = await _service.drainPrintQueue(
+                                        forceRetryAll: true,
+                                      );
+                                      if (!sheetCtx.mounted) return;
+                                      setSheetState(() {});
+                                      _showToast(
+                                        sent > 0
+                                            ? '$sent queued job(s) printed!'
+                                            : 'Printers still unreachable',
+                                        isError: sent == 0,
+                                      );
+                                    },
+                              icon: const Icon(Icons.replay_rounded, size: 18),
+                              label: const Text('Retry Failed'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _PrinterTheme.cobaltStart,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
-                ],
-              ),
-            );
-          },
+                ),
+              );
+            },
+          ),
         );
       },
     );
@@ -1929,119 +2177,132 @@ class _PrinterHeaderBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final topPad = MediaQuery.paddingOf(context).top;
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
+    const headerRadius = BorderRadius.vertical(bottom: Radius.circular(28));
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
           begin: Alignment.centerLeft,
           end: Alignment.centerRight,
           colors: [_PrinterTheme.headerSkySoft, _PrinterTheme.headerSky],
         ),
+        borderRadius: headerRadius,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.9),
+          width: 1.2,
+        ),
+        boxShadow: _PrinterTheme.softShadows,
       ),
-      child: Padding(
-        padding: EdgeInsets.only(top: topPad),
-        child: SizedBox(
-          height: 92,
-          width: double.infinity,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final w = constraints.maxWidth;
-                    return CustomPaint(
-                      painter: _PrinterHeaderWavePainter(
-                        waveFlatEndX: w * 0.50,
-                        waveTopEndX: w * 0.58,
-                      ),
-                    );
-                  },
+      child: ClipRRect(
+        borderRadius: headerRadius,
+        child: Padding(
+          padding: EdgeInsets.only(top: topPad),
+          child: SizedBox(
+            height: 80,
+            width: double.infinity,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final w = constraints.maxWidth;
+                      return CustomPaint(
+                        painter: _PrinterHeaderWavePainter(
+                          waveFlatEndX: w * 0.50,
+                          waveTopEndX: w * 0.58,
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
-              Positioned(
-                right: 10,
-                top: 4,
-                bottom: 4,
-                child: SizedBox(
-                  width: 86,
-                  child: Image.asset(
-                    'assets/images/printer_hero_3d.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.print_rounded,
-                      size: 54,
-                      color: Color(0xFF1E293B),
+                Positioned(
+                  right: 14,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: Image.asset(
+                        'assets/images/printer_hero_3d.png',
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.print_rounded,
+                          size: 32,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 100, 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      InkWell(
-                        onTap: onBack,
-                        borderRadius: BorderRadius.circular(19),
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFFFFFFFF), Color(0xFFF0F5FC)],
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 76, 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        InkWell(
+                          onTap: onBack,
+                          borderRadius: BorderRadius.circular(19),
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFFFFFFFF), Color(0xFFF0F5FC)],
+                              ),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 1.4),
+                              boxShadow: _PrinterTheme.softShadows,
                             ),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 1.4),
-                            boxShadow: _PrinterTheme.softShadows,
-                          ),
-                          child: const Icon(
-                            Icons.arrow_back_rounded,
-                            color: _PrinterTheme.ink,
-                            size: 18,
+                            child: const Icon(
+                              Icons.arrow_back_rounded,
+                              color: _PrinterTheme.ink,
+                              size: 18,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Printer Settings',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 17.5,
-                                fontWeight: FontWeight.w800,
-                                color: _PrinterTheme.ink,
-                                letterSpacing: -0.35,
-                                height: 1.1,
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Printer Settings',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 17.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: _PrinterTheme.ink,
+                                  letterSpacing: -0.35,
+                                  height: 1.1,
+                                ),
                               ),
-                            ),
-                            SizedBox(height: 3),
-                            Text(
-                              'Manage, connect and configure printers for Bills, KOT and Reports.',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.6,
-                                fontWeight: FontWeight.w500,
-                                color: _PrinterTheme.inkSecondary,
-                                height: 1.22,
+                              SizedBox(height: 3),
+                              Text(
+                                'Manage, connect and configure printers for Bills, KOT and Reports.',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.6,
+                                  fontWeight: FontWeight.w500,
+                                  color: _PrinterTheme.inkSecondary,
+                                  height: 1.22,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -2354,10 +2615,11 @@ class _AvailablePrinterRow extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(isConn ? 12 : 10, 8, 2, 8),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                    final isTight = constraints.maxWidth < 325;
+                    final showConnectedBelow =
+                        isConn && constraints.maxWidth < 295;
                     final thumbnail = Container(
-                      width: 36,
-                      height: 36,
+                      width: 34,
+                      height: 34,
                       padding: const EdgeInsets.all(3.5),
                       decoration: BoxDecoration(
                         color: const Color(0xFFEFF5FE),
@@ -2369,7 +2631,7 @@ class _AvailablePrinterRow extends StatelessWidget {
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) => const Icon(
                           Icons.print_rounded,
-                          size: 20,
+                          size: 19,
                           color: _PrinterTheme.ink,
                         ),
                       ),
@@ -2426,37 +2688,37 @@ class _AvailablePrinterRow extends StatelessWidget {
                         ],
                       ],
                     );
-                    final statusBadge = Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7.5,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeBg,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isConn
-                                ? Icons.check_circle_rounded
-                                : Icons.circle,
-                            size: isConn ? 10.5 : 6,
-                            color: badgeInk,
-                          ),
-                          const SizedBox(width: 3.5),
-                          Text(
-                            device.status.label,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: badgeInk,
+                    final statusBadge = isConn
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7.5,
+                              vertical: 3,
                             ),
-                          ),
-                        ],
-                      ),
-                    );
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 10.5,
+                                  color: badgeInk,
+                                ),
+                                const SizedBox(width: 3.5),
+                                Text(
+                                  device.status.label,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: badgeInk,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : null;
                     final actionControl = isConn
                         ? InkWell(
                             onTap: onConfigure,
@@ -2488,37 +2750,78 @@ class _AvailablePrinterRow extends StatelessWidget {
                     final moreBtn = PopupMenuButton<String>(
                       padding: EdgeInsets.zero,
                       tooltip: 'Printer actions',
+                      color: Colors.white,
+                      surfaceTintColor: Colors.white,
                       onSelected: onMenuAction,
                       itemBuilder: (_) => [
                         const PopupMenuItem(
                           value: 'test_print',
-                          child: Text('Test Print'),
+                          child: Text(
+                            'Test Print',
+                            style: TextStyle(
+                              color: _PrinterTheme.ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                         const PopupMenuItem(
                           value: 'configure',
-                          child: Text('Paper Size & Rename'),
+                          child: Text(
+                            'Paper Size & Rename',
+                            style: TextStyle(
+                              color: _PrinterTheme.ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                         const PopupMenuItem(
                           value: 'assign_bill',
-                          child: Text('Assign as Bill Printer'),
+                          child: Text(
+                            'Assign as Bill Printer',
+                            style: TextStyle(
+                              color: _PrinterTheme.ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                         const PopupMenuItem(
                           value: 'assign_kot',
-                          child: Text('Assign as KOT Printer'),
+                          child: Text(
+                            'Assign as KOT Printer',
+                            style: TextStyle(
+                              color: _PrinterTheme.ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                         const PopupMenuItem(
                           value: 'assign_report',
-                          child: Text('Assign as Report Printer'),
+                          child: Text(
+                            'Assign as Report Printer',
+                            style: TextStyle(
+                              color: _PrinterTheme.ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                         PopupMenuItem(
                           value: 'toggle_connect',
-                          child: Text(isConn ? 'Disconnect' : 'Connect'),
+                          child: Text(
+                            isConn ? 'Disconnect' : 'Connect',
+                            style: const TextStyle(
+                              color: _PrinterTheme.ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                         const PopupMenuItem(
                           value: 'forget',
                           child: Text(
                             'Remove Printer',
-                            style: TextStyle(color: _PrinterTheme.dangerInk),
+                            style: TextStyle(
+                              color: _PrinterTheme.dangerInk,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
@@ -2535,44 +2838,36 @@ class _AvailablePrinterRow extends StatelessWidget {
                       ),
                     );
 
-                    if (isTight) {
+                    final mainRow = Row(
+                      children: [
+                        thumbnail,
+                        const SizedBox(width: 8),
+                        Expanded(child: infoCol),
+                        const SizedBox(width: 6),
+                        if (statusBadge != null && !showConnectedBelow) ...[
+                          statusBadge,
+                          const SizedBox(width: 6),
+                        ],
+                        actionControl,
+                        moreBtn,
+                      ],
+                    );
+
+                    if (statusBadge != null && showConnectedBelow) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              thumbnail,
-                              const SizedBox(width: 8),
-                              Expanded(child: infoCol),
-                              moreBtn,
-                            ],
-                          ),
-                          const SizedBox(height: 6),
+                          mainRow,
+                          const SizedBox(height: 5),
                           Padding(
-                            padding: const EdgeInsets.only(left: 44, right: 6),
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [statusBadge, actionControl],
-                            ),
+                            padding: const EdgeInsets.only(left: 42),
+                            child: statusBadge,
                           ),
                         ],
                       );
                     }
 
-                    return Row(
-                      children: [
-                        thumbnail,
-                        const SizedBox(width: 8),
-                        Expanded(child: infoCol),
-                        const SizedBox(width: 5),
-                        statusBadge,
-                        const SizedBox(width: 6),
-                        actionControl,
-                        moreBtn,
-                      ],
-                    );
+                    return mainRow;
                   },
                 ),
               ),

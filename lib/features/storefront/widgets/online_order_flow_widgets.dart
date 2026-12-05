@@ -2041,6 +2041,13 @@ class _DeliveryAddressBottomSheetState
         if (_landmarkCtrl.text.trim().isEmpty && info.landmark.isNotEmpty) {
           _landmarkCtrl.text = info.landmark;
         }
+        if (_selectedLat == null &&
+            info.latitude != null &&
+            info.longitude != null &&
+            (info.latitude != 0 || info.longitude != 0)) {
+          _selectedLat = info.latitude;
+          _selectedLng = info.longitude;
+        }
         final placeSummary = [info.mainText, info.city, info.state]
             .where((s) => s.trim().isNotEmpty)
             .toSet()

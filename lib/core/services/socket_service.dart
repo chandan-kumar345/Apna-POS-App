@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../network/api_endpoints.dart';
 import '../models/table_model.dart';
@@ -9,6 +9,7 @@ import '../models/order_model.dart';
 import '../models/incoming_order_payload.dart';
 import '../security/secure_storage_service.dart';
 import '../database/database_service.dart';
+import 'fcm_service.dart';
 import 'local_notification_service.dart';
 import 'sound_service.dart';
 import '../../features/chat/meta_whatsapp_chat_screen.dart';
@@ -443,7 +444,7 @@ class SocketService {
     }
   }
 
-  void _handleOrderCreated(dynamic data) {
+  Future<void> _handleOrderCreated(dynamic data) async {
     try {
       if (data == null) return;
       final Map<String, dynamic> rawMap = data is Map ? Map<String, dynamic>.from(data) : {};
@@ -497,23 +498,14 @@ class SocketService {
         }
 
         if (orderModel.status == OrderStatus.pending && isExternalIncomingOrder) {
-          final dedupeOrderKey = orderId.isNotEmpty ? orderId : orderNum;
-          if (dedupeOrderKey.isNotEmpty) {
-            final now = DateTime.now().millisecondsSinceEpoch;
-            if (_recentProcessedOrderIds.containsKey(dedupeOrderKey)) {
-              final prev = _recentProcessedOrderIds[dedupeOrderKey]!;
-              if (now - prev < 20000) {
-                debugPrint('[SocketService] Suppressing duplicate order:created handling for: $dedupeOrderKey');
-                return;
-              }
-            }
-            _recentProcessedOrderIds[dedupeOrderKey] = now;
-            if (_recentProcessedOrderIds.length > 50) {
-              _recentProcessedOrderIds.removeWhere((_, time) => now - time > 30000);
-            }
+          final dedupeKeys = <String>[
+            if (orderId.isNotEmpty) 'order_$orderId',
+            if (orderNum.isNotEmpty) 'ordernum_${orderNum.replaceAll('#', '')}',
+          ];
+          if (_isDuplicateSocketKey(dedupeKeys, windowMs: 30000)) {
+            debugPrint('[SocketService] Suppressing duplicate order:created handling for: $dedupeKeys');
+            return;
           }
-          // 1. Play incoming order ringtone
-          SoundService.playOrderRingtone();
 
           final notifTitle = isTable
               ? '🔔 Table $tblNum • #${orderModel.orderNumber} • ₹${orderModel.totalAmount.toStringAsFixed(0)}'
@@ -536,15 +528,12 @@ class SocketService {
             'items': orderModel.items.map((i) => i.toJson()).toList(),
           };
 
-          // 2. High priority notification in native notification bar
-          LocalNotificationService().showPushNotification(
-            id: orderModel.id.isNotEmpty ? orderModel.id.hashCode.abs().remainder(100000) : 0,
-            tag: 'order_${orderModel.id.isNotEmpty ? orderModel.id : orderModel.orderNumber}',
+          await _presentIncomingExternalOrderAlert(
+            orderId: orderModel.id,
+            orderNumber: orderModel.orderNumber,
             title: notifTitle,
             body: notifBody,
-            payload: jsonEncode(orderPayload),
-            type: NotificationType.whatsappOrderRequest,
-            channelId: 'apna_pos_whatsapp_orders_v2',
+            orderPayload: orderPayload,
             metadata: {
               'orderId': orderModel.id,
               'orderNumber': orderModel.orderNumber,
@@ -556,14 +545,7 @@ class SocketService {
               'totalAmount': orderModel.totalAmount.toString(),
               'tableNumber': tblNum,
             },
-            playSound: true,
-            skipDedupe: true,
           );
-
-          // 3. Trigger interactive Accept / Reject screen modal
-          SoundService.boostHardwareVolume();
-          SoundService.bringAppToFront(payload: jsonEncode(orderPayload), isUrgent: true);
-          LocalNotificationService.handlePayloadDirectly(orderPayload);
         }
       }
     } catch (e) {
@@ -605,7 +587,64 @@ class SocketService {
     }
   }
 
-  void _handleNotificationNew(dynamic data) {
+  bool _isDuplicateSocketKey(List<String> keys, {int windowMs = 30000}) {
+    final validKeys = keys.where((k) => k.trim().isNotEmpty).toList();
+    if (validKeys.isEmpty) return false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final key in validKeys) {
+      final prev = _recentProcessedOrderIds[key];
+      if (prev != null && now - prev < windowMs) {
+        return true;
+      }
+    }
+    for (final key in validKeys) {
+      _recentProcessedOrderIds[key] = now;
+    }
+    if (_recentProcessedOrderIds.length > 150) {
+      _recentProcessedOrderIds.removeWhere((_, time) => now - time > 120000);
+    }
+    return false;
+  }
+
+  Future<void> _presentIncomingExternalOrderAlert({
+    required String orderId,
+    required String orderNumber,
+    required String title,
+    required String body,
+    required Map<String, dynamic> orderPayload,
+    required Map<String, dynamic> metadata,
+  }) async {
+    final encodedPayload = jsonEncode(orderPayload);
+    final delivered = await LocalNotificationService().showPushNotification(
+      id: orderId.isNotEmpty
+          ? orderId.hashCode.abs().remainder(100000)
+          : (orderNumber.isNotEmpty
+                ? orderNumber.hashCode.abs().remainder(100000)
+                : 0),
+      tag: 'order_${orderId.isNotEmpty ? orderId : orderNumber}',
+      title: title,
+      body: body,
+      payload: encodedPayload,
+      type: NotificationType.whatsappOrderRequest,
+      channelId: 'apna_pos_whatsapp_orders_v2',
+      metadata: metadata,
+      playSound: true,
+    );
+
+    if (delivered) {
+      SoundService.boostHardwareVolume();
+      SoundService.bringAppToFront(payload: encodedPayload, isUrgent: true);
+    }
+    LocalNotificationService.handlePayloadDirectly(orderPayload);
+  }
+
+  bool get _shouldDeferBackgroundSocketPush {
+    if (!FcmService.isSupported) return false;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle != null && lifecycle != AppLifecycleState.resumed;
+  }
+
+  Future<void> _handleNotificationNew(dynamic data) async {
     try {
       if (data == null) return;
       final Map<String, dynamic> rawMap = data is Map ? Map<String, dynamic>.from(data) : {};
@@ -624,6 +663,20 @@ class SocketService {
       // Suppress new order push notifications
       if (type == 'new_order' || type == 'newOrder') return;
 
+      final combinedMeta = <String, dynamic>{...metadata, ...notifData};
+      final ids = LocalNotificationService.extractIdentifiers(combinedMeta);
+
+      // Multi-room socket guard: a single emission may reach business, user, rest_001, and default rooms.
+      final socketNotifKeys = <String>[
+        if (ids.notificationId.isNotEmpty) 'sock_notif_${ids.notificationId}',
+        if (ids.notificationId.isEmpty && title.trim().isNotEmpty)
+          'sock_notif_content_${title.trim().toLowerCase()}_${message.trim().toLowerCase()}_${ids.entityId}',
+      ];
+      if (_isDuplicateSocketKey(socketNotifKeys, windowMs: 30000)) {
+        debugPrint('[SocketService] Suppressing duplicate notification:new socket frame for: "$title"');
+        return;
+      }
+
       debugPrint('[SocketService] 🔔 Instant notification received via socket: "$title"');
 
       // WhatsApp messages are already handled by _handleWhatsAppMessage with 0ms dedicated logic
@@ -632,8 +685,14 @@ class SocketService {
         return;
       }
 
+      // When mobile app is backgrounded, yield briefly so native FCM delivery
+      // records/renders first and Socket acts only as fallback without double banners.
+      if (_shouldDeferBackgroundSocketPush) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+
       if (type == 'daily_sales_summary' || notifData['entityType'] == 'sales_report') {
-        LocalNotificationService().showPushNotification(
+        await LocalNotificationService().showPushNotification(
           id: 9991,
           tag: 'daily_sales_summary',
           title: title,
@@ -641,8 +700,11 @@ class SocketService {
           payload: jsonEncode(notifData),
           type: NotificationType.dailySalesSummary,
           entityType: notifData['entityType']?.toString(),
-          entityId: notifData['entityId']?.toString(),
-          metadata: metadata,
+          entityId: ids.entityId.isNotEmpty ? ids.entityId : notifData['entityId']?.toString(),
+          metadata: {
+            ...combinedMeta,
+            if (ids.notificationId.isNotEmpty) 'notificationId': ids.notificationId,
+          },
           playSound: true,
           channelId: 'apna_pos_sales_v2',
           channelName: 'Sales & Business Reports',
@@ -651,20 +713,27 @@ class SocketService {
         return;
       }
 
-      final entityId = notifData['entityId']?.toString() ?? '';
-      final notifId = entityId.isNotEmpty ? entityId.hashCode.abs().remainder(100000) : 0;
-      final effectiveTag = entityId.isNotEmpty ? '${notifData['entityType'] ?? type}_$entityId' : null;
+      final entityId = ids.entityId;
+      final tagKey = ids.notificationId.isNotEmpty
+          ? 'notif_${ids.notificationId}'
+          : (entityId.isNotEmpty ? '${notifData['entityType'] ?? type}_$entityId' : null);
+      final notifId = ids.notificationId.isNotEmpty
+          ? ids.notificationId.hashCode.abs().remainder(100000)
+          : (entityId.isNotEmpty ? entityId.hashCode.abs().remainder(100000) : 0);
 
-      LocalNotificationService().showPushNotification(
+      await LocalNotificationService().showPushNotification(
         id: notifId,
-        tag: effectiveTag,
+        tag: tagKey,
         title: title,
         body: message,
         payload: jsonEncode(notifData),
         type: LocalNotificationService().resolveNotificationType(type),
         entityType: notifData['entityType']?.toString(),
         entityId: entityId.isNotEmpty ? entityId : null,
-        metadata: metadata,
+        metadata: {
+          ...combinedMeta,
+          if (ids.notificationId.isNotEmpty) 'notificationId': ids.notificationId,
+        },
         playSound: true,
       );
     } catch (e) {
@@ -672,7 +741,7 @@ class SocketService {
     }
   }
 
-  void _handleWhatsAppMessage(dynamic data) {
+  Future<void> _handleWhatsAppMessage(dynamic data) async {
     try {
       if (data == null) return;
       final Map<String, dynamic> rawMap = data is Map ? Map<String, dynamic>.from(data) : {};
@@ -687,11 +756,23 @@ class SocketService {
       // 2. Trigger high-priority push notification for incoming WhatsApp messages
       if (msgMap != null && (msgMap['direction']?.toString().toUpperCase() == 'INCOMING')) {
         final chatId = msgMap['chatId']?.toString() ?? chatMap?['_id']?.toString() ?? chatMap?['id']?.toString() ?? '';
+        final messageId = (msgMap['_id'] ?? msgMap['id'] ?? msgMap['messageId'] ?? msgMap['wamid'] ?? '').toString().trim();
         final customerPhone = msgMap['customerPhone']?.toString() ?? chatMap?['customerPhone']?.toString() ?? '';
         final customerName = chatMap?['customerName']?.toString() ?? '';
         final text = msgMap['text']?.toString() ?? '';
         final messageType = msgMap['messageType']?.toString() ?? 'text';
         final isImage = messageType == 'image' || (msgMap['mediaUrl'] != null && msgMap['mediaUrl'].toString().isNotEmpty);
+
+        // Drop multi-room duplicate socket notifications for the same incoming WhatsApp message
+        final waDedupeKeys = <String>[
+          if (messageId.isNotEmpty) 'sock_wa_msg_$messageId',
+          if (messageId.isEmpty && chatId.isNotEmpty)
+            'sock_wa_body_${chatId}_${text.trim().toLowerCase()}',
+        ];
+        if (_isDuplicateSocketKey(waDedupeKeys, windowMs: 30000)) {
+          debugPrint('[SocketService] Suppressing duplicate whatsapp:message alert for chat=$chatId msg=$messageId');
+          return;
+        }
 
         final senderDisplay = customerName.isNotEmpty && !customerName.startsWith('Customer ')
             ? customerName
@@ -710,11 +791,17 @@ class SocketService {
           // Play in-chat audio chime without blocking screen
           SoundService.playNotificationSound();
         } else {
+          // When mobile app is backgrounded, yield briefly so native FCM delivery
+          // records/renders first without racing against the Socket isolate.
+          if (_shouldDeferBackgroundSocketPush) {
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+
           final deterministicId = chatId.isNotEmpty ? chatId.hashCode.abs().remainder(100000) : 0;
           final deterministicTag = chatId.isNotEmpty ? 'chat_$chatId' : null;
 
           // Trigger instant floating push notification banner with sound and vibration
-          LocalNotificationService().showPushNotification(
+          await LocalNotificationService().showPushNotification(
             id: deterministicId,
             tag: deterministicTag,
             title: 'WhatsApp: $senderDisplay',
@@ -723,9 +810,11 @@ class SocketService {
               'type': 'whatsapp_message',
               'entityType': 'whatsapp_chat',
               'entityId': chatId,
+              if (messageId.isNotEmpty) 'messageId': messageId,
               'notificationTag': deterministicTag,
               'metadata': {
                 'chatId': chatId,
+                if (messageId.isNotEmpty) 'messageId': messageId,
                 'customerPhone': customerPhone,
                 'customerName': senderDisplay,
                 'messageType': messageType,
@@ -736,6 +825,7 @@ class SocketService {
             entityId: chatId,
             metadata: {
               'chatId': chatId,
+              if (messageId.isNotEmpty) 'messageId': messageId,
               'notificationTag': deterministicTag,
               'customerPhone': customerPhone,
               'customerName': senderDisplay,
@@ -773,7 +863,7 @@ class SocketService {
     }
   }
 
-  void _handleWhatsAppOrderRequest(dynamic data) {
+  Future<void> _handleWhatsAppOrderRequest(dynamic data) async {
     try {
       if (data == null) return;
       final Map<String, dynamic> rawMap = data is Map ? Map<String, dynamic>.from(data) : {};
@@ -828,63 +918,15 @@ class SocketService {
         return;
       }
 
-      final dedupeOrderKey = orderId.isNotEmpty ? orderId : orderNumber;
-      if (dedupeOrderKey.isNotEmpty) {
-        final now = DateTime.now().millisecondsSinceEpoch;
-        if (_recentProcessedOrderIds.containsKey(dedupeOrderKey)) {
-          final prev = _recentProcessedOrderIds[dedupeOrderKey]!;
-          if (now - prev < 20000) {
-            debugPrint('[SocketService] Suppressing duplicate whatsapp:order:request for: $dedupeOrderKey');
-            return;
-          }
-        }
-        _recentProcessedOrderIds[dedupeOrderKey] = now;
-        if (_recentProcessedOrderIds.length > 50) {
-          _recentProcessedOrderIds.removeWhere((_, time) => now - time > 30000);
-        }
+      final dedupeKeys = <String>[
+        if (orderId.isNotEmpty) 'order_$orderId',
+        if (orderNumber.isNotEmpty) 'ordernum_${orderNumber.replaceAll('#', '')}',
+      ];
+      if (_isDuplicateSocketKey(dedupeKeys, windowMs: 30000)) {
+        debugPrint('[SocketService] Suppressing duplicate whatsapp:order:request for: $dedupeKeys');
+        return;
       }
 
-      // 1. Play continuous incoming order ringtone
-      SoundService.playOrderRingtone();
-
-      // 2. Trigger high-priority floating push notification in native notification tray
-      LocalNotificationService().showPushNotification(
-        id: orderId.isNotEmpty ? orderId.hashCode.abs().remainder(100000) : 0,
-        tag: 'order_${orderId.isNotEmpty ? orderId : orderNumber}',
-        title: '🔔 #$orderNumber • ₹${totalAmount.toStringAsFixed(0)}',
-        body: '$customerName (${orderType.toUpperCase()})',
-        payload: jsonEncode({
-          'type': 'whatsapp_order_request',
-          'orderId': orderId,
-          'orderNumber': orderNumber,
-          'customerPhone': customerPhone,
-          'customerName': customerName,
-          'totalAmount': totalAmount.toString(),
-          'orderType': orderType,
-          'deliveryAddress': deliveryAddress,
-          'tableNumber': tblNum,
-          'orderSource': oSource,
-          'items': items,
-        }),
-        type: NotificationType.whatsappOrderRequest,
-        channelId: 'apna_pos_whatsapp_orders_v2',
-        metadata: {
-          'orderId': orderId,
-          'orderNumber': orderNumber,
-          'type': 'whatsapp_order_request',
-          'orderSource': oSource,
-          'orderType': orderType,
-          'tableNumber': tblNum,
-          'customerName': customerName,
-          'customerPhone': customerPhone,
-          'totalAmount': totalAmount.toString(),
-        },
-        playSound: true,
-        skipDedupe: true,
-      );
-
-      // 3. Resiliently trigger the incoming WhatsApp order action dialog & full-screen accept
-      SoundService.boostHardwareVolume();
       final orderPayload = {
         'type': 'whatsapp_order_request',
         'orderId': orderId,
@@ -898,8 +940,25 @@ class SocketService {
         'tableNumber': tblNum,
         'items': items,
       };
-      SoundService.bringAppToFront(payload: jsonEncode(orderPayload), isUrgent: true);
-      LocalNotificationService.handlePayloadDirectly(orderPayload);
+
+      await _presentIncomingExternalOrderAlert(
+        orderId: orderId,
+        orderNumber: orderNumber,
+        title: '🔔 #$orderNumber • ₹${totalAmount.toStringAsFixed(0)}',
+        body: '$customerName (${orderType.toUpperCase()})',
+        orderPayload: orderPayload,
+        metadata: {
+          'orderId': orderId,
+          'orderNumber': orderNumber,
+          'type': 'whatsapp_order_request',
+          'orderSource': oSource,
+          'orderType': orderType,
+          'tableNumber': tblNum,
+          'customerName': customerName,
+          'customerPhone': customerPhone,
+          'totalAmount': totalAmount.toString(),
+        },
+      );
     } catch (e) {
       debugPrint('[SocketService] Error processing whatsapp:order:request: $e');
     }
@@ -1074,4 +1133,23 @@ class SocketService {
       debugPrint('[SocketService] Error during disconnect: $e');
     }
   }
+
+  @visibleForTesting
+  Future<void> handleOrderCreatedForTest(dynamic data) =>
+      _handleOrderCreated(data);
+
+  @visibleForTesting
+  Future<void> handleNotificationNewForTest(dynamic data) =>
+      _handleNotificationNew(data);
+
+  @visibleForTesting
+  Future<void> handleWhatsAppMessageForTest(dynamic data) =>
+      _handleWhatsAppMessage(data);
+
+  @visibleForTesting
+  Future<void> handleWhatsAppOrderRequestForTest(dynamic data) =>
+      _handleWhatsAppOrderRequest(data);
+
+  @visibleForTesting
+  void resetDedupeForTests() => _recentProcessedOrderIds.clear();
 }

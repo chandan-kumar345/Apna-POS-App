@@ -157,6 +157,35 @@ describe('Delivery Settings API, Algorithm & Multi-Channel Integration', () => {
       expect(quoteNearby.distanceKm).toBeLessThan(3.0);
       expect(quoteNearby.deliverable).toBe(true);
       expect(quoteNearby.deliveryFee).toBe(30);
+
+      // Tampered distanceKm: 0 must NOT override real far customer coordinates (~16+ km away)
+      const quoteSpoofed = deliveryService.calculateDeliveryQuote(
+        {
+          address: { location: { type: 'Point', coordinates: [77.2167, 28.6315] } },
+          orderSettings: {
+            services: { delivery: true },
+            deliverySettings: {
+              enabled: true,
+              configured: true,
+              chargeMode: 'standard',
+              baseCharge: 30,
+              baseDistanceKm: 5,
+              chargePerKm: 10,
+              maxDistanceKm: 10,
+            },
+          },
+        },
+        {
+          subtotal: 200,
+          orderType: 'delivery',
+          distanceKm: 0,
+          latitude: 28.4595,
+          longitude: 77.0266,
+        }
+      );
+      expect(quoteSpoofed.distanceKm).toBeGreaterThan(15.0);
+      expect(quoteSpoofed.withinCoverage).toBe(false);
+      expect(quoteSpoofed.deliverable).toBe(false);
     });
 
     test('free_all charge mode waives delivery fee regardless of distance within coverage', () => {
@@ -286,6 +315,25 @@ describe('Delivery Settings API, Algorithm & Multi-Channel Integration', () => {
       expect(updated.orderSettings.services.delivery).toBe(true);
       expect(updated.storefront.deliveryEta).toBe('30 – 45 mins');
       expect(updated.orderSettings.deliverySettings.configured).toBe(true);
+
+      // Updating outletAddress + GPS coordinates persists cleanly and exposes them in GET /delivery-settings
+      const outletUpdateRes = await request(app)
+        .put('/api/v1/delivery-settings')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          outletAddress: 'Uttam Nagar, New Delhi – 110059',
+          outletCity: 'New Delhi',
+          outletPostalCode: '110059',
+          outletLatitude: 28.6219,
+          outletLongitude: 77.0585,
+        });
+      expect(outletUpdateRes.status).toBe(200);
+      expect(outletUpdateRes.body.data.outletLocation).toMatchObject({
+        latitude: 28.6219,
+        longitude: 77.0585,
+        postalCode: '110059',
+      });
+      expect(outletUpdateRes.body.data.outletLocation.address).toContain('Uttam Nagar');
 
       // Re-saving onboarding order settings must NOT wipe deliverySettings
       const orderSettingsRes = await request(app)

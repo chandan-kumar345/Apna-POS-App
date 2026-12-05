@@ -70,17 +70,6 @@ class _StorefrontCartSheetState extends State<StorefrontCartSheet> {
 
   double get _deliveryFee {
     if (_orderType != OrderType.delivery || _subtotal <= 0) return 0.0;
-    if (!widget.restaurant.deliverySettingsConfigured &&
-        widget.restaurant.deliveryChargeMode == 'standard' &&
-        widget.restaurant.deliveryBaseCharge <= 0 &&
-        widget.restaurant.deliveryChargePerKm <= 0) {
-      if (widget.restaurant.freeDeliveryEnabled &&
-          widget.restaurant.freeDeliveryMinOrder > 0 &&
-          _subtotal >= widget.restaurant.freeDeliveryMinOrder) {
-        return 0.0;
-      }
-      return 30.0;
-    }
     return DeliveryCalculator.calculateQuote(
       widget.restaurant,
       subtotal: _subtotal,

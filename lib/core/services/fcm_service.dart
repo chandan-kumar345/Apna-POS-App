@@ -14,6 +14,84 @@ import 'sound_service.dart';
 import '../../features/notifications/models/notification_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _FcmDispatchDescriptor {
+  final NotificationIdentifiers ids;
+  final String? effectiveTag;
+  final int notifId;
+  final bool isDailySummary;
+
+  const _FcmDispatchDescriptor({
+    required this.ids,
+    required this.effectiveTag,
+    required this.notifId,
+    required this.isDailySummary,
+  });
+}
+
+_FcmDispatchDescriptor _describeFcmMessage(
+  RemoteMessage message,
+  Map<String, dynamic> data, {
+  required bool isOrder,
+  required bool isChatMessage,
+  required String? typeStr,
+}) {
+  final ids = LocalNotificationService.extractIdentifiers(data);
+  final cleanType = (typeStr ?? '').toLowerCase().trim();
+  final isDailySummary =
+      cleanType == 'daily_sales_summary' ||
+      data['entityType'] == 'sales_report' ||
+      data['type'] == 'daily_sales_summary';
+
+  final orderId = ids.orderId;
+  final orderNum = ids.orderNumber;
+  final resolvedEntityId = ids.entityId;
+  final chatOrEntityId = ids.chatId.isNotEmpty ? ids.chatId : resolvedEntityId;
+
+  final effectiveTag =
+      data['notificationTag']?.toString() ??
+      (isDailySummary
+          ? 'daily_sales_summary'
+          : (isChatMessage && chatOrEntityId.isNotEmpty
+                ? 'chat_$chatOrEntityId'
+                : (isOrder && (orderId.isNotEmpty || orderNum.isNotEmpty)
+                      ? 'order_${orderId.isNotEmpty ? orderId : orderNum}'
+                      : (ids.notificationId.isNotEmpty
+                            ? 'notif_${ids.notificationId}'
+                            : (resolvedEntityId.isNotEmpty
+                                  ? 'notif_$resolvedEntityId'
+                                  : null)))));
+
+  final int notifId;
+  if (isDailySummary) {
+    notifId = 9991;
+  } else if (isOrder && (orderId.isNotEmpty || orderNum.isNotEmpty)) {
+    notifId = (orderId.isNotEmpty ? orderId : orderNum)
+        .hashCode
+        .abs()
+        .remainder(100000);
+  } else if (ids.notificationId.isNotEmpty) {
+    notifId = ids.notificationId.hashCode.abs().remainder(100000);
+  } else if (isChatMessage && chatOrEntityId.isNotEmpty) {
+    notifId = chatOrEntityId.hashCode.abs().remainder(100000);
+  } else if (effectiveTag != null && effectiveTag.isNotEmpty) {
+    notifId = effectiveTag.hashCode.abs().remainder(100000);
+  } else {
+    final title = (message.notification?.title ?? data['title'] ?? '').toString();
+    final body = (message.notification?.body ?? data['message'] ?? '').toString();
+    notifId = '${title.trim().toLowerCase()}|${body.trim().toLowerCase()}|$cleanType'
+        .hashCode
+        .abs()
+        .remainder(100000);
+  }
+
+  return _FcmDispatchDescriptor(
+    ids: ids,
+    effectiveTag: effectiveTag,
+    notifId: notifId,
+    isDailySummary: isDailySummary,
+  );
+}
+
 /// Top-level background message handler invoked by OS when app is terminated or in background
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -27,7 +105,6 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final data = IncomingOrderPayload.normalize(message.data);
     final typeStr = data['type']?.toString();
     final alert = IncomingOrderAlert(data);
-    final orderId = alert.orderId, orderNum = alert.orderNumber;
     final isChatMessage = alert.isChat;
     final isOrder = alert.isIncoming;
     if (alert.isOrder && !isOrder) return;
@@ -39,44 +116,31 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     }
 
     final hasNotificationPayload = message.notification != null;
-    final isDailySummary =
-        typeStr == 'daily_sales_summary' ||
-        data['entityType'] == 'sales_report' ||
-        data['type'] == 'daily_sales_summary';
+    final descriptor = _describeFcmMessage(
+      message,
+      data,
+      isOrder: isOrder,
+      isChatMessage: isChatMessage,
+      typeStr: typeStr,
+    );
+    final ids = descriptor.ids;
+    final orderId = ids.orderId.isNotEmpty ? ids.orderId : alert.orderId;
+    final orderNum = ids.orderNumber.isNotEmpty ? ids.orderNumber : alert.orderNumber;
 
-    final resolvedEntityId =
-        (data['entityId'] ?? data['chatId'] ?? data['orderId'] ?? '')
-            .toString()
-            .trim();
-    final effectiveTag =
-        data['notificationTag']?.toString() ??
-        (isDailySummary
-            ? 'daily_sales_summary'
-            : (isChatMessage && resolvedEntityId.isNotEmpty
-                  ? 'chat_$resolvedEntityId'
-                  : (isOrder && (orderId.isNotEmpty || orderNum.isNotEmpty)
-                        ? 'order_${orderId.isNotEmpty ? orderId : orderNum}'
-                        : null)));
-
-    final int notifId = isDailySummary
-        ? 9991
-        : (isOrder && orderId.isNotEmpty
-              ? orderId.hashCode.abs().remainder(100000)
-              : (isChatMessage && resolvedEntityId.isNotEmpty
-                    ? resolvedEntityId.hashCode.abs().remainder(100000)
-                    : 0));
-
-    // 1. Cross-isolate deduplication check (synchronizes across FCM background and UI isolates)
+    // 1. Cross-isolate deduplication check (synchronizes across FCM background, native, and UI isolates)
     final isDuplicate = await LocalNotificationService.shouldSuppressDuplicate(
-      id: notifId != 0 ? notifId : null,
-      tag: effectiveTag,
+      id: descriptor.notifId != 0 ? descriptor.notifId : null,
+      tag: descriptor.effectiveTag,
       orderId: orderId.isNotEmpty ? orderId : null,
       orderNumber: orderNum.isNotEmpty ? orderNum : null,
-      entityId: resolvedEntityId.isNotEmpty ? resolvedEntityId : null,
+      notificationId: ids.notificationId.isNotEmpty ? ids.notificationId : null,
+      messageId: ids.messageId.isNotEmpty ? ids.messageId : null,
+      fcmMessageId: message.messageId,
+      entityId: ids.entityId.isNotEmpty ? ids.entityId : null,
       type: typeStr,
       title: message.notification?.title ?? data['title']?.toString(),
       body: message.notification?.body ?? data['message']?.toString(),
-      debounceSeconds: isDailySummary ? 120 : 25,
+      debounceSeconds: descriptor.isDailySummary ? 120 : 25,
     );
 
     if (isDuplicate) {
@@ -134,6 +198,7 @@ class FcmService {
   FcmService._internal();
 
   bool _isInitialized = false;
+  Future<void>? _initFuture;
 
   static bool get isSupported {
     if (kIsWeb) return true;
@@ -142,12 +207,18 @@ class FcmService {
   }
 
   /// Initialize Firebase Cloud Messaging listeners and background handlers
-  Future<void> init() async {
+  Future<void> init() {
+    if (_isInitialized) return Future.value();
+    return _initFuture ??= _performInit();
+  }
+
+  Future<void> _performInit() async {
     if (_isInitialized) return;
     if (!isSupported) {
       debugPrint(
         '[FcmService] Push notifications skipped (unsupported platform: $defaultTargetPlatform)',
       );
+      _initFuture = null;
       return;
     }
 
@@ -163,10 +234,11 @@ class FcmService {
         '[FcmService] Notification permission status: ${settings.authorizationStatus}',
       );
 
-      // Configure foreground options
+      // Configure foreground options: alert=false prevents iOS from rendering a second OS banner
+      // alongside LocalNotificationService.showPushNotification.
       await FirebaseMessaging.instance
           .setForegroundNotificationPresentationOptions(
-            alert: true,
+            alert: false,
             badge: true,
             sound:
                 false, // Local playback applies the user's selected sound once.
@@ -220,9 +292,14 @@ class FcmService {
       _isInitialized = true;
       debugPrint('[FcmService] Initialized successfully');
     } catch (e) {
+      _initFuture = null;
       debugPrint('[FcmService] Initialization error: $e');
     }
   }
+
+  @visibleForTesting
+  Future<void> handleForegroundMessageForTest(RemoteMessage message) =>
+      _handleForegroundMessage(message);
 
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
     final notification = message.notification;
@@ -234,7 +311,6 @@ class FcmService {
     final typeStr = data['type']?.toString() ?? 'system';
 
     final alert = IncomingOrderAlert(data);
-    final orderId = alert.orderId, orderNum = alert.orderNumber;
     final isChatMessage = alert.isChat;
     final isOrder = alert.isIncoming;
     final isWhatsAppOrder = isOrder;
@@ -250,48 +326,28 @@ class FcmService {
       if (data['apna_native_order_handled'] == 'true') return;
     }
 
-    final isDailySummary =
-        typeStr == 'daily_sales_summary' ||
-        data['entityType'] == 'sales_report' ||
-        data['type'] == 'daily_sales_summary';
-
-    final resolvedEntityId =
-        (data['entityId'] ?? data['chatId'] ?? data['orderId'] ?? '')
-            .toString()
-            .trim();
-    final effectiveTag =
-        data['notificationTag']?.toString() ??
-        (isDailySummary
-            ? 'daily_sales_summary'
-            : (isChatMessage && resolvedEntityId.isNotEmpty
-                  ? 'chat_$resolvedEntityId'
-                  : (isWhatsAppOrder &&
-                            (orderId.isNotEmpty || orderNum.isNotEmpty)
-                        ? 'order_${orderId.isNotEmpty ? orderId : orderNum}'
-                        : (resolvedEntityId.isNotEmpty
-                              ? 'notif_$resolvedEntityId'
-                              : null))));
-
-    final int notifId;
-    if (isDailySummary) {
-      notifId = 9991;
-    } else if (isWhatsAppOrder && (orderId.isNotEmpty || orderNum.isNotEmpty)) {
-      notifId = orderId.isNotEmpty
-          ? orderId.hashCode.abs().remainder(100000)
-          : orderNum.hashCode.abs().remainder(100000);
-    } else if (isChatMessage && resolvedEntityId.isNotEmpty) {
-      notifId = resolvedEntityId.hashCode.abs().remainder(100000);
-    } else if (effectiveTag != null && effectiveTag.isNotEmpty) {
-      notifId = effectiveTag.hashCode.abs().remainder(100000);
-    } else {
-      notifId = 0;
-    }
+    final descriptor = _describeFcmMessage(
+      message,
+      data,
+      isOrder: isWhatsAppOrder,
+      isChatMessage: isChatMessage,
+      typeStr: typeStr,
+    );
+    final ids = descriptor.ids;
+    final orderId = ids.orderId.isNotEmpty ? ids.orderId : alert.orderId;
+    final orderNum = ids.orderNumber.isNotEmpty ? ids.orderNumber : alert.orderNumber;
+    final resolvedEntityId = ids.entityId;
+    final effectiveTag = descriptor.effectiveTag;
+    final notifId = descriptor.notifId;
+    final isDailySummary = descriptor.isDailySummary;
 
     final isDuplicate = await LocalNotificationService.shouldSuppressDuplicate(
       id: notifId != 0 ? notifId : null,
       tag: effectiveTag,
       orderId: orderId.isNotEmpty ? orderId : null,
       orderNumber: orderNum.isNotEmpty ? orderNum : null,
+      notificationId: ids.notificationId.isNotEmpty ? ids.notificationId : null,
+      messageId: ids.messageId.isNotEmpty ? ids.messageId : null,
       entityId: resolvedEntityId.isNotEmpty ? resolvedEntityId : null,
       type: typeStr,
       title: title,
@@ -306,7 +362,7 @@ class FcmService {
       return;
     }
 
-    LocalNotificationService().showPushNotification(
+    await LocalNotificationService().showPushNotification(
       id: notifId,
       title: title,
       body: body,
@@ -321,7 +377,11 @@ class FcmService {
           data['entityType']?.toString() ??
           (isChatMessage ? 'whatsapp_chat' : null),
       entityId: resolvedEntityId.isNotEmpty ? resolvedEntityId : null,
-      metadata: data,
+      metadata: {
+        ...data,
+        if (ids.notificationId.isNotEmpty) 'notificationId': ids.notificationId,
+        if (ids.messageId.isNotEmpty) 'messageId': ids.messageId,
+      },
       playSound: true,
       skipDedupe: true, // Already deduplicated above.
       channelId: isDailySummary

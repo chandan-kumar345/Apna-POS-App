@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apna POS | Restaurant billing and table management</title>
+<meta name="description" content="Manage restaurant billing, tables, online orders and customer loyalty with Apna POS.">
+<link rel="icon" href="/landing/brand.webp">
+<link rel="stylesheet" href="/landing/style.css">
+<script>
+  // Existing QR links and hash-based app routes still open the Flutter app.
+  const anchors = ['#top', '#features', '#solutions', '#how-it-works', '#contact', '#chotu'];
+  const params = new URLSearchParams(location.search);
+  if ((location.hash && !anchors.includes(location.hash)) || ['store','slug','R','r','restaurant','T','t','table','TABLE','tableNumber','tableCode','tableno'].some(key => params.has(key))) {
+    location.replace('/index.html' + location.search + location.hash);
+  }
+</script>
+</head>
+<body id="top">
+<header><div class="bar"><a class="brand" href="#top"><img src="/landing/brand.webp" alt="">Apna POS</a>
+<nav aria-label="Main navigation"><a class="" href="#features">Features</a><a class="" href="#solutions">Solutions</a><a class="" href="#how-it-works">How It Works</a><a class="" href="#contact">Contact</a></nav>
+<div class="actions"><a class="btn light" href="/login">Login</a><a class="btn" href="mailto:sooftcode@gmail.com?subject=Apna%20POS%20demo%20request">Book a Demo</a></div></div></header>
+<main>
+<section class="hero"><div class="hero-copy"><strong class="eyebrow">Built for restaurants</strong>
+<h1>Smart billing.<br>Smooth service.<br>Happier customers.</h1>
+<p>Manage billing, tables, online orders and customer loyalty from one place.</p>
+<div class="actions"><a class="btn" href="mailto:sooftcode@gmail.com?subject=Apna%20POS%20demo%20request">Book a Demo &nbsp; →</a><a class="btn light" href="#features">Explore Features</a></div>
+<div class="badges"><a class="" href="#features"><img src="/landing/receipt.webp" alt="">Billing &amp; KOT</a>
+<a class="" href="#features"><img src="/landing/qr.webp" alt="">Table QR</a>
+<a class="" href="#features"><img src="/landing/gift.webp" alt="">Loyalty</a></div></div><img src="/landing/hero.webp" alt="Apna POS billing terminal and table QR ordering in a restaurant"></section>
+<section id="features"><h2>Everything your restaurant needs</h2>
+<p class="intro">From the first order to the daily sales report.</p>
+<div class="features"><article><img src="/landing/billing.webp" alt=""><div><h3>Fast Billing &amp; KOT</h3><p>Create bills and send kitchen tickets.</p></div></article>
+<article><img src="/landing/tables.webp" alt=""><div><h3>Table Management</h3><p>Track running tables and open orders.</p></div></article>
+<article><img src="/landing/ordering.webp" alt=""><div><h3>Online &amp; QR Ordering</h3><p>Let guests browse, scan and order.</p></div></article>
+<article><img src="/landing/loyalty.webp" alt=""><div><h3>Loyalty &amp; Cashback</h3><p>Reward customers and encourage repeat visits.</p></div></article>
+<article><img src="/landing/campaigns.webp" alt=""><div><h3>Campaigns &amp; Messaging</h3><p>Share offers and reconnect with customers.</p></div></article>
+<article><img src="/landing/reports.webp" alt=""><div><h3>Sales &amp; Reports</h3><p>Review daily sales and payment summaries.</p></div></article></div></section>
+<section id="how-it-works"><h2>Connected from order to checkout</h2>
+<div class="workflow"><img src="/landing/terminal.webp" alt="Table dashboard with open orders and payment options"><div><article><img src="/landing/table-service.webp" alt=""><div><h3>Keep every table in view</h3><p>Monitor active tables and manage orders with ease.</p></div></article>
+<article><img src="/landing/kitchen.webp" alt=""><div><h3>Send orders to the kitchen</h3><p>Create KOTs and organise printer settings.</p></div></article>
+<article><img src="/landing/checkout.webp" alt=""><div><h3>Make checkout simple</h3><p>Handle cash, UPI and split payments.</p></div></article></div></div>
+<aside id="chotu"><img src="/landing/assistant.webp" alt=""><div><b>Chotu AI</b><h3>Your restaurant assistant</h3></div><p>Get quick answers, menu ideas and useful restaurant tips.</p><a class="" href="mailto:sooftcode@gmail.com?subject=Chotu%20AI%20demo%20request">Explore Chotu AI →</a></aside></section>
+<section id="solutions"><h2>Made for the way you serve</h2>
+<div class="venues"><figure><img src="/landing/cafe.webp" alt="Cafés"><figcaption>Cafés</figcaption></figure>
+<figure><img src="/landing/restaurant.webp" alt="Restaurants"><figcaption>Restaurants</figcaption></figure>
+<figure><img src="/landing/takeaway.webp" alt="Takeaway outlets"><figcaption>Takeaway outlets</figcaption></figure></div>
+<ol><li>Book a demo</li><li>Set up your menu</li><li>Start taking orders</li></ol>
+<div id="contact"><div><h2>Ready to simplify your restaurant?</h2><p>See Apna POS in action with a personalised demo.</p><a class="btn light" href="mailto:sooftcode@gmail.com?subject=Apna%20POS%20demo%20request">Book a Demo &nbsp; →</a></div><img src="/landing/phones.webp" alt="Apna POS mobile menu and order summary"></div></section>
+</main>
+<footer><a class="brand" href="#top"><img src="/landing/brand.webp" alt="">Apna POS</a><a class="" href="#features">Features</a><a class="" href="mailto:sooftcode@gmail.com">Contact</a><a class="" href="/privacy-policy">Privacy</a><a class="" href="/terms-of-service">Terms</a></footer>
+</body></html>

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/database/database_service.dart';
@@ -7,19 +8,15 @@ import '../../core/utils/delivery_calculator.dart';
 
 /// Shared visual tokens matching the Light Porcelain Neumorphic Delivery UI.
 class _DeliveryTheme {
-  static const Color pageTop = Color(0xFFEDF3FA);
+  static const Color pageTop = Color(0xFFEDF4FC);
   static const Color pageMid = Color(0xFFF3F8FF);
   static const Color pageBottom = Color(0xFFEAF1FA);
 
-  static const Color headerSky = Color(0xFFEEF4FE);
-  static const Color headerWaveTop = Color(0xFFFFFFFF);
-  static const Color headerWaveBottom = Color(0xFFF6FAFF);
-
   static const Color cardTop = Color(0xFFFFFFFF);
-  static const Color cardBottom = Color(0xFFF5F9FF);
+  static const Color cardBottom = Color(0xFFF7FAFF);
 
-  static const Color insetBottom = Color(0xFFF8FBFF);
-  static const Color insetBg = Color(0xFFF3F7FE);
+  static const Color insetBottom = Color(0xFFF9FBFF);
+  static const Color insetBg = Color(0xFFF2F6FD);
   static const Color prefixBg = Color(0xFFE9F0FA);
 
   static const Color insetBorder = Color(0xFFDDE7F6);
@@ -30,8 +27,8 @@ class _DeliveryTheme {
   static const Color inkSecondary = Color(0xFF334155);
   static const Color muted = Color(0xFF64748B);
 
-  static const Color cobaltStart = Color(0xFF0A66FF);
-  static const Color cobaltEnd = Color(0xFF2889FF);
+  static const Color cobaltStart = Color(0xFF0B6BFF);
+  static const Color cobaltEnd = Color(0xFF2386FF);
   static const Color brandBlue = Color(0xFF156EF5);
   static const Color brandBlueSoft = Color(0xFFE6F0FF);
   static const Color brandBlueSoftEnd = Color(0xFFDCEBFF);
@@ -40,7 +37,7 @@ class _DeliveryTheme {
   static const Color selectedCardBottom = Color(0xFFF7FBFF);
   static const Color selectedBorder = Color(0xFF2484F7);
 
-  static const Color violet = Color(0xFF7C3AED);
+  static const Color violet = Color(0xFF5B4AF5);
   static const Color violetSoft = Color(0xFFEDE8FF);
   static const Color violetSoftEnd = Color(0xFFE3DBFF);
 
@@ -50,14 +47,18 @@ class _DeliveryTheme {
   static const Color greenTintBg = Color(0xFFF0FDF4);
   static const Color greenTintBorder = Color(0xFFBBF7D0);
 
+  static const Color amber = Color(0xFFB45309);
+  static const Color amberSoft = Color(0xFFFEF3C7);
+  static const Color amberBorder = Color(0xFFFDE68A);
+
   static List<BoxShadow> get cardShadows => [
         BoxShadow(
-          color: const Color(0xFFB8CBE4).withValues(alpha: 0.42),
+          color: const Color(0xFFB8CBE4).withValues(alpha: 0.40),
           blurRadius: 18,
           offset: const Offset(0, 7),
         ),
         BoxShadow(
-          color: Colors.white.withValues(alpha: 0.95),
+          color: Colors.white.withValues(alpha: 0.96),
           blurRadius: 10,
           offset: const Offset(-3, -3),
         ),
@@ -65,7 +66,7 @@ class _DeliveryTheme {
 
   static List<BoxShadow> get softShadows => [
         BoxShadow(
-          color: const Color(0xFFB9CCE6).withValues(alpha: 0.36),
+          color: const Color(0xFFB9CCE6).withValues(alpha: 0.34),
           blurRadius: 8,
           offset: const Offset(0, 3),
         ),
@@ -91,6 +92,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
   late final TextEditingController _baseDistanceCtrl;
   late final TextEditingController _perKmChargeCtrl;
   late final TextEditingController _freeMinOrderCtrl;
+  late final TextEditingController _maxDistanceCtrl;
 
   String _chargeMode = 'standard'; // 'standard' | 'free_all'
   bool _freeDeliveryEnabled = false;
@@ -103,7 +105,9 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
   String _endTime = '11:00 PM';
   double? _outletLat;
   double? _outletLng;
+  String _outletAddress = '';
 
+  double _previewDistanceKm = 8.0;
   bool _isLoadingRemote = false;
   bool _isSaving = false;
   bool _isDetectingGps = false;
@@ -116,6 +120,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     _baseDistanceCtrl = TextEditingController();
     _perKmChargeCtrl = TextEditingController();
     _freeMinOrderCtrl = TextEditingController();
+    _maxDistanceCtrl = TextEditingController();
     _hydrateFromRestaurant(_db.restaurant);
     _syncLatestFromServer();
   }
@@ -126,12 +131,26 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     _baseDistanceCtrl.dispose();
     _perKmChargeCtrl.dispose();
     _freeMinOrderCtrl.dispose();
+    _maxDistanceCtrl.dispose();
     super.dispose();
   }
 
   String get _currencySymbol {
     final raw = _db.restaurant?.currencySymbol.trim() ?? '';
     return raw.isNotEmpty ? raw : '₹';
+  }
+
+  bool get _hasOutletGps =>
+      _outletLat != null &&
+      _outletLng != null &&
+      (_outletLat != 0 || _outletLng != 0);
+
+  String get _outletAddressDisplay {
+    if (_outletAddress.trim().isNotEmpty) return _outletAddress.trim();
+    if (_hasOutletGps) {
+      return '${_outletLat!.toStringAsFixed(4)}, ${_outletLng!.toStringAsFixed(4)}';
+    }
+    return 'Tap to set outlet address & GPS';
   }
 
   String _formatCleanNumber(double value) {
@@ -160,6 +179,9 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
       _baseDistanceCtrl.text = '5';
       _perKmChargeCtrl.text = '10';
       _freeMinOrderCtrl.text = '499';
+      _maxDistanceKm = 10.0;
+      _maxDistanceCtrl.text = '10';
+      _outletAddress = '';
       return;
     }
 
@@ -172,7 +194,8 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     _chargeMode =
         rest.deliveryChargeMode == 'free_all' ? 'free_all' : 'standard';
     _freeDeliveryEnabled = rest.freeDeliveryEnabled;
-    _maxDistanceKm = rest.maxDeliveryDistanceKm.clamp(1.0, 50.0);
+    _maxDistanceKm = rest.maxDeliveryDistanceKm.clamp(1.0, 100.0);
+    _maxDistanceCtrl.text = _formatCleanNumber(_maxDistanceKm);
 
     final baseChargeVal =
         (!configured && !hasAnyRate && rest.deliveryBaseCharge == 0)
@@ -214,6 +237,51 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         : '11:00 PM';
     _outletLat = rest.outletLatitude;
     _outletLng = rest.outletLongitude;
+    _outletAddress = rest.address.trim();
+  }
+
+  RestaurantModel _buildDraftRestaurant() {
+    final base = _db.restaurant ??
+        RestaurantModel(
+          id: 'draft',
+          name: 'Outlet',
+          tagline: '',
+          phone: '',
+          address: _outletAddress,
+          cuisineType: 'Indian',
+          services: const ['Dine In', 'Delivery'],
+        );
+    final parsedMaxDist = double.tryParse(_maxDistanceCtrl.text.trim());
+    final effectiveMaxDist = (parsedMaxDist != null && parsedMaxDist >= 1)
+        ? parsedMaxDist.clamp(1.0, 100.0)
+        : _maxDistanceKm;
+    return base.copyWith(
+      address: _outletAddress,
+      services: base.services.contains('Delivery')
+          ? base.services
+          : [...base.services, 'Delivery'],
+      deliveryEnabled: true,
+      deliverySettingsConfigured: true,
+      deliveryChargeMode: _chargeMode,
+      deliveryBaseCharge:
+          (double.tryParse(_baseChargeCtrl.text.trim()) ?? 0.0).clamp(0.0, 100000.0),
+      deliveryBaseDistanceKm:
+          (double.tryParse(_baseDistanceCtrl.text.trim()) ?? 0.0).clamp(0.0, 100.0),
+      deliveryChargePerKm:
+          (double.tryParse(_perKmChargeCtrl.text.trim()) ?? 0.0).clamp(0.0, 10000.0),
+      freeDeliveryEnabled: _freeDeliveryEnabled,
+      freeDeliveryMinOrder:
+          (double.tryParse(_freeMinOrderCtrl.text.trim()) ?? 0.0).clamp(0.0, 1000000.0),
+      maxDeliveryDistanceKm: effectiveMaxDist,
+      deliveryPrepTimeMinutes: _prepTimeMinutes,
+      deliveryEstimatedTime: _estimatedDeliveryTime,
+      deliveryAvailabilityMode: _availabilityMode,
+      deliveryAvailableDays: _availableDays,
+      deliveryStartTime: _startTime,
+      deliveryEndTime: _endTime,
+      outletLatitude: _outletLat,
+      outletLongitude: _outletLng,
+    );
   }
 
   Future<void> _syncLatestFromServer() async {
@@ -268,11 +336,14 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         setState(() {
           _outletLat = res.latitude;
           _outletLng = res.longitude;
+          if (res.fullAddress.trim().isNotEmpty) {
+            _outletAddress = res.fullAddress.trim();
+          }
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Outlet location pinned (${res.latitude!.toStringAsFixed(4)}, ${res.longitude!.toStringAsFixed(4)})',
+              'GPS Ready (${res.latitude!.toStringAsFixed(4)}, ${res.longitude!.toStringAsFixed(4)})',
             ),
             backgroundColor: _DeliveryTheme.greenDark,
             behavior: SnackBarBehavior.floating,
@@ -294,6 +365,30 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     }
   }
 
+  Future<void> _openOutletLocationSheet() async {
+    final result = await showModalBottomSheet<({String address, double? lat, double? lng})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _OutletLocationPickerSheet(
+        initialAddress: _outletAddress,
+        initialLat: _outletLat,
+        initialLng: _outletLng,
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _outletAddress = result.address;
+        if (result.lat != null &&
+            result.lng != null &&
+            (result.lat != 0 || result.lng != 0)) {
+          _outletLat = result.lat;
+          _outletLng = result.lng;
+        }
+      });
+    }
+  }
+
   Future<void> _handleSave() async {
     FocusScope.of(context).unfocus();
     setState(() => _errorMessage = null);
@@ -303,6 +398,8 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         double.tryParse(_baseDistanceCtrl.text.trim()) ?? 0.0;
     final chargePerKm = double.tryParse(_perKmChargeCtrl.text.trim()) ?? 0.0;
     final freeMinOrder = double.tryParse(_freeMinOrderCtrl.text.trim()) ?? 0.0;
+    final parsedMaxDist = double.tryParse(_maxDistanceCtrl.text.trim());
+    final maxDistanceKm = parsedMaxDist ?? _maxDistanceKm;
 
     if (baseCharge < 0 || chargePerKm < 0 || baseDistanceKm < 0) {
       setState(() => _errorMessage =
@@ -311,6 +408,11 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     }
     if (baseDistanceKm > 100) {
       setState(() => _errorMessage = 'Base distance cannot exceed 100 km.');
+      return;
+    }
+    if (maxDistanceKm < 1 || maxDistanceKm > 100) {
+      setState(() => _errorMessage =
+          'Max delivery distance must be between 1 and 100 km.');
       return;
     }
     if (_chargeMode == 'standard' &&
@@ -337,7 +439,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         chargePerKm: chargePerKm,
         freeDeliveryEnabled: _freeDeliveryEnabled,
         freeDeliveryMinOrder: freeMinOrder,
-        maxDistanceKm: _maxDistanceKm,
+        maxDistanceKm: maxDistanceKm,
         preparationTimeMinutes: _prepTimeMinutes,
         estimatedDeliveryTime: _estimatedDeliveryTime,
         availabilityMode: _availabilityMode,
@@ -346,6 +448,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         endTime: _endTime,
         outletLatitude: _outletLat,
         outletLongitude: _outletLng,
+        outletAddress: _outletAddress,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -367,6 +470,29 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  void _showFieldInfoDialog(String title, String body) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          body,
+          style: const TextStyle(fontSize: 13.5, color: _DeliveryTheme.inkSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -416,7 +542,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                         physics: const BouncingScrollPhysics(),
                         padding: EdgeInsets.fromLTRB(
                           14,
-                          10,
+                          8,
                           14,
                           pinSaveBar ? 14 : 20,
                         ),
@@ -486,7 +612,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
           end: Alignment.bottomCenter,
           colors: [
             _DeliveryTheme.pageMid.withValues(alpha: 0.0),
-            _DeliveryTheme.pageBottom.withValues(alpha: 0.92),
+            _DeliveryTheme.pageBottom.withValues(alpha: 0.94),
             _DeliveryTheme.pageBottom,
           ],
         ),
@@ -636,10 +762,10 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 11.2,
                     fontWeight: FontWeight.w500,
                     color: _DeliveryTheme.muted,
-                    height: 1.2,
+                    height: 1.25,
                   ),
                 ),
               ],
@@ -770,22 +896,23 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildSectionHeader(
-            icon: Icons.layers_rounded,
-            iconBg: _DeliveryTheme.violetSoft,
-            iconBgEnd: _DeliveryTheme.violetSoftEnd,
-            iconColor: _DeliveryTheme.violet,
+            icon: Icons.two_wheeler_rounded,
+            iconBg: _DeliveryTheme.brandBlueSoft,
+            iconBgEnd: _DeliveryTheme.brandBlueSoftEnd,
+            iconColor: _DeliveryTheme.brandBlue,
             title: 'Delivery Type',
           ),
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
-              final stackCards = constraints.maxWidth < 280;
-              final compactText = constraints.maxWidth < 340;
+              final stackCards = constraints.maxWidth < 285;
+              final compactText = constraints.maxWidth < 360;
               final stdCard = _buildChargeModeTile(
                 optionKey: const ValueKey('delivery_mode_standard'),
                 selected: isStandard,
-                icon: Icons.local_shipping_outlined,
+                icon: Icons.two_wheeler_rounded,
                 title: 'Standard Delivery',
+                subtitle: 'Chargeable delivery',
                 compact: compactText,
                 onTap: () => setState(() => _chargeMode = 'standard'),
               );
@@ -794,6 +921,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 selected: !isStandard,
                 icon: Icons.card_giftcard_rounded,
                 title: 'Free Delivery',
+                subtitle: 'No delivery charge',
                 compact: compactText,
                 onTap: () => setState(() => _chargeMode = 'free_all'),
               );
@@ -860,6 +988,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     required bool selected,
     required IconData icon,
     required String title,
+    required String subtitle,
     bool compact = false,
     required VoidCallback onTap,
   }) {
@@ -868,7 +997,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
       child: InkWell(
         key: optionKey,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(15),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           padding: EdgeInsets.symmetric(
@@ -886,12 +1015,12 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                     ]
                   : const [_DeliveryTheme.cardTop, _DeliveryTheme.insetBg],
             ),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(15),
             border: Border.all(
               color: selected
                   ? _DeliveryTheme.selectedBorder
                   : _DeliveryTheme.insetBorder,
-              width: selected ? 1.5 : 1.1,
+              width: selected ? 1.6 : 1.1,
             ),
             boxShadow: selected
                 ? [
@@ -917,30 +1046,40 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               SizedBox(width: compact ? 6 : 8),
               Icon(
                 icon,
-                size: compact ? 17 : 19,
+                size: compact ? 18 : 21,
                 color: _DeliveryTheme.brandBlue,
               ),
-              Container(
-                width: 1,
-                height: 20,
-                margin: EdgeInsets.symmetric(horizontal: compact ? 6 : 8),
-                color: selected
-                    ? const Color(0xFF9AC5FF)
-                    : _DeliveryTheme.divider,
-              ),
+              SizedBox(width: compact ? 6 : 8),
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  softWrap: true,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: compact ? 11.4 : 12.6,
-                    fontWeight: FontWeight.w800,
-                    color: _DeliveryTheme.ink,
-                    letterSpacing: -0.2,
-                    height: 1.15,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      softWrap: true,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 11.4 : 12.6,
+                        fontWeight: FontWeight.w800,
+                        color: _DeliveryTheme.ink,
+                        letterSpacing: -0.2,
+                        height: 1.12,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 9.5 : 10.2,
+                        fontWeight: FontWeight.w500,
+                        color: _DeliveryTheme.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -951,16 +1090,24 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
   }
 
   Widget _buildDeliveryChargesCard() {
+    final draft = _buildDraftRestaurant();
+    final sampleQuote = DeliveryCalculator.calculateQuote(
+      draft,
+      subtotal: 300,
+      distanceKm: _previewDistanceKm,
+    );
+
     return _buildSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildSectionHeader(
-            icon: Icons.paid_outlined,
-            iconBg: _DeliveryTheme.brandBlueSoft,
-            iconBgEnd: _DeliveryTheme.brandBlueSoftEnd,
-            iconColor: _DeliveryTheme.brandBlue,
+            icon: Icons.monetization_on_outlined,
+            iconBg: _DeliveryTheme.violetSoft,
+            iconBgEnd: _DeliveryTheme.violetSoftEnd,
+            iconColor: _DeliveryTheme.violet,
             title: 'Delivery Charges',
+            subtitle: 'Set your delivery fee and per km charge.',
           ),
           const SizedBox(height: 13),
           LayoutBuilder(
@@ -980,7 +1127,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                     Expanded(flex: 15, child: baseColumn),
                     Container(
                       width: 1,
-                      height: 60,
+                      height: 62,
                       margin: const EdgeInsets.symmetric(
                         horizontal: 9,
                         vertical: 2,
@@ -1007,8 +1154,144 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               );
             },
           ),
+          const SizedBox(height: 11),
+          // Live Quote Preview driven dynamically by DeliveryCalculator
+          Container(
+            key: const ValueKey('delivery_live_quote_preview'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3F7FE),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _DeliveryTheme.insetBorder),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final chipOptions = [3.0, 8.0, 12.0];
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.calculate_outlined,
+                          size: 14,
+                          color: _DeliveryTheme.brandBlue,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Est. @ ${_formatCleanNumber(_previewDistanceKm)} km:',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _DeliveryTheme.inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          sampleQuote.withinCoverage
+                              ? '$_currencySymbol${_formatCleanNumber(sampleQuote.deliveryFee)}'
+                              : 'Out of range',
+                          key: const ValueKey('delivery_live_quote_value'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: sampleQuote.withinCoverage
+                                ? _DeliveryTheme.brandBlue
+                                : const Color(0xFFDC2626),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: chipOptions.map((km) {
+                        final selected = _previewDistanceKm == km;
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: InkWell(
+                            key: ValueKey('delivery_preview_${km.toInt()}km'),
+                            onTap: () => setState(() => _previewDistanceKm = km),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? _DeliveryTheme.brandBlue
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: selected
+                                      ? _DeliveryTheme.brandBlue
+                                      : _DeliveryTheme.inputBorder,
+                                ),
+                              ),
+                              child: Text(
+                                '${km.toInt()}km',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected
+                                      ? Colors.white
+                                      : _DeliveryTheme.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _buildLabelWithInfo({
+    required String label,
+    required Key infoKey,
+    required String tooltipTitle,
+    required String tooltipMessage,
+  }) {
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.2,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF1E293B),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        InkWell(
+          key: infoKey,
+          onTap: () => _showFieldInfoDialog(tooltipTitle, tooltipMessage),
+          borderRadius: BorderRadius.circular(12),
+          child: const Padding(
+            padding: EdgeInsets.all(2),
+            child: Icon(
+              Icons.info_outline_rounded,
+              size: 14,
+              color: _DeliveryTheme.muted,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1020,15 +1303,12 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
-          'Base Fee',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12.2,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF1E293B),
-          ),
+        _buildLabelWithInfo(
+          label: 'Base Delivery Fee',
+          infoKey: const ValueKey('delivery_base_fee_info'),
+          tooltipTitle: 'Base Delivery Fee',
+          tooltipMessage:
+              'Flat delivery charge applied for all orders within the base distance (for first X km).',
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -1043,6 +1323,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 controller: _baseChargeCtrl,
                 prefixText: _currencySymbol,
                 splitPrefix: false,
+                onChanged: (_) => setState(() {}),
               ),
             ),
             Text(
@@ -1060,6 +1341,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 controller: _baseDistanceCtrl,
                 suffixText: 'km',
                 splitSuffix: true,
+                onChanged: (_) => setState(() {}),
               ),
             ),
           ],
@@ -1073,15 +1355,12 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
-          'Per KM Charge',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12.2,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF1E293B),
-          ),
+        _buildLabelWithInfo(
+          label: 'Per KM Charge',
+          infoKey: const ValueKey('delivery_per_km_info'),
+          tooltipTitle: 'Per KM Charge',
+          tooltipMessage:
+              'Extra fee charged for each km beyond your Base Distance up to Max Delivery Distance.',
         ),
         const SizedBox(height: 8),
         _buildNumericBox(
@@ -1090,6 +1369,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
           prefixText: _currencySymbol,
           suffixText: '/ km',
           splitPrefix: false,
+          onChanged: (_) => setState(() {}),
         ),
       ],
     );
@@ -1106,6 +1386,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     double borderRadius = 11,
     double fontSize = 13.5,
     bool enabled = true,
+    ValueChanged<String>? onChanged,
   }) {
     return Container(
       height: height,
@@ -1169,6 +1450,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               key: fieldKey,
               controller: controller,
               enabled: enabled,
+              onChanged: onChanged,
               textAlignVertical: TextAlignVertical.center,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
@@ -1234,6 +1516,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
             iconBgEnd: _DeliveryTheme.brandBlueSoftEnd,
             iconColor: _DeliveryTheme.brandBlue,
             title: 'Free Delivery Above',
+            subtitle: 'Offer free delivery on orders above a certain amount.',
             trailing: _buildPorcelainToggle(
               switchKey: const ValueKey('delivery_free_above_switch'),
               value: _freeDeliveryEnabled,
@@ -1253,6 +1536,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               borderRadius: 13,
               fontSize: 15,
               enabled: _freeDeliveryEnabled,
+              onChanged: (_) => setState(() {}),
             ),
           ),
         ],
@@ -1261,7 +1545,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
   }
 
   Widget _buildMaxDistanceCard() {
-    final hasPin = _outletLat != null && _outletLng != null;
+    final hasPin = _hasOutletGps;
     return _buildSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1272,12 +1556,13 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
             iconBgEnd: _DeliveryTheme.brandBlueSoftEnd,
             iconColor: _DeliveryTheme.brandBlue,
             title: 'Max Delivery Distance',
-            subtitle: 'Set the maximum distance for delivery.',
+            subtitle: 'Set the maximum delivery range from your outlet.',
             trailing: Tooltip(
               message: hasPin
-                  ? 'Outlet GPS pinned (${_outletLat!.toStringAsFixed(4)}, ${_outletLng!.toStringAsFixed(4)})'
-                  : 'Pin outlet GPS coordinates for KM distance pricing',
+                  ? 'Outlet GPS ready (${_outletLat!.toStringAsFixed(4)}, ${_outletLng!.toStringAsFixed(4)})'
+                  : 'Tap to detect outlet GPS coordinates',
               child: InkWell(
+                key: const ValueKey('delivery_gps_badge'),
                 onTap: _isDetectingGps ? null : _detectOutletGps,
                 borderRadius: BorderRadius.circular(99),
                 child: Container(
@@ -1288,12 +1573,12 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                   decoration: BoxDecoration(
                     color: hasPin
                         ? _DeliveryTheme.greenSoft
-                        : _DeliveryTheme.prefixBg,
+                        : _DeliveryTheme.amberSoft,
                     borderRadius: BorderRadius.circular(99),
                     border: Border.all(
                       color: hasPin
                           ? _DeliveryTheme.greenTintBorder
-                          : _DeliveryTheme.insetBorder,
+                          : _DeliveryTheme.amberBorder,
                     ),
                   ),
                   child: Row(
@@ -1308,22 +1593,22 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                       else
                         Icon(
                           hasPin
-                              ? Icons.gps_fixed_rounded
+                              ? Icons.near_me_rounded
                               : Icons.my_location_rounded,
                           size: 13,
                           color: hasPin
-                              ? _DeliveryTheme.green
-                              : _DeliveryTheme.brandBlue,
+                              ? _DeliveryTheme.greenDark
+                              : _DeliveryTheme.amber,
                         ),
                       const SizedBox(width: 4),
                       Text(
-                        hasPin ? 'GPS Pin ✓' : 'Pin GPS',
+                        hasPin ? 'GPS Ready ✓' : 'Set GPS',
                         style: TextStyle(
                           fontSize: 10.8,
                           fontWeight: FontWeight.w700,
                           color: hasPin
                               ? _DeliveryTheme.greenDark
-                              : _DeliveryTheme.inkSecondary,
+                              : _DeliveryTheme.amber,
                         ),
                       ),
                     ],
@@ -1332,64 +1617,140 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          _buildInsetBox(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 5.5,
-                          activeTrackColor: _DeliveryTheme.brandBlue,
-                          inactiveTrackColor: const Color(0xFFD5E1F2),
-                          thumbColor: Colors.white,
-                          overlayColor:
-                              _DeliveryTheme.brandBlue.withValues(alpha: 0.14),
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 9,
-                            elevation: 3,
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stack = constraints.maxWidth < 295;
+              final distanceInput = _buildNumericBox(
+                fieldKey: const ValueKey('delivery_max_distance_input'),
+                controller: _maxDistanceCtrl,
+                suffixText: 'km',
+                splitSuffix: false,
+                height: 44,
+                borderRadius: 13,
+                fontSize: 15,
+                onChanged: (raw) {
+                  final parsed = double.tryParse(raw.trim());
+                  if (parsed != null && parsed >= 1 && parsed <= 100) {
+                    setState(() => _maxDistanceKm = parsed);
+                  }
+                },
+              );
+              final outletTile = Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('delivery_outlet_location_tile'),
+                  onTap: _openOutletLocationSheet,
+                  borderRadius: BorderRadius.circular(13),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: _DeliveryTheme.brandBlueSoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.storefront_rounded,
+                            size: 17,
+                            color: _DeliveryTheme.brandBlue,
                           ),
                         ),
-                        child: Slider(
-                          key: const ValueKey('delivery_max_distance_slider'),
-                          value: _maxDistanceKm.clamp(1.0, 50.0),
-                          min: 1.0,
-                          max: 50.0,
-                          divisions: 49,
-                          onChanged: (v) =>
-                              setState(() => _maxDistanceKm = v.roundToDouble()),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Outlet',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: _DeliveryTheme.muted,
+                                ),
+                              ),
+                              Text(
+                                _outletAddressDisplay,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _DeliveryTheme.ink,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: _DeliveryTheme.muted,
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.white, _DeliveryTheme.insetBg],
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFBFDBFE)),
-                      ),
-                      child: Text(
-                        '${_maxDistanceKm.round()} km',
-                        key: const ValueKey('delivery_max_distance_badge'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: _DeliveryTheme.brandBlue,
-                        ),
-                      ),
-                    ),
+                  ),
+                ),
+              );
+
+              if (stack) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    distanceInput,
+                    const SizedBox(height: 8),
+                    outletTile,
                   ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(flex: 8, child: distanceInput),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 15, child: outletTile),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          _buildInsetBox(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+            child: Column(
+              children: [
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 4.5,
+                    activeTrackColor: _DeliveryTheme.brandBlue,
+                    inactiveTrackColor: const Color(0xFFD5E1F2),
+                    thumbColor: Colors.white,
+                    overlayColor:
+                        _DeliveryTheme.brandBlue.withValues(alpha: 0.14),
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 8.5,
+                      elevation: 3,
+                    ),
+                  ),
+                  child: Slider(
+                    key: const ValueKey('delivery_max_distance_slider'),
+                    value: _maxDistanceKm.clamp(1.0, 100.0),
+                    min: 1.0,
+                    max: 100.0,
+                    divisions: 99,
+                    onChanged: (v) {
+                      final rounded = v.roundToDouble();
+                      setState(() {
+                        _maxDistanceKm = rounded;
+                        _maxDistanceCtrl.text = rounded.toInt().toString();
+                      });
+                    },
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -1406,8 +1767,8 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                       Expanded(
                         child: Text(
                           hasPin
-                              ? 'Pinned: ${_outletLat!.toStringAsFixed(4)}, ${_outletLng!.toStringAsFixed(4)}'
-                              : 'Tap Pin GPS for exact distance checks',
+                              ? 'Max range: ${_maxDistanceKm.round()} km • GPS: ${_outletLat!.toStringAsFixed(4)}, ${_outletLng!.toStringAsFixed(4)}'
+                              : 'Max range: ${_maxDistanceKm.round()} km • Tap Outlet to set GPS',
                           textAlign: TextAlign.center,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1419,7 +1780,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                         ),
                       ),
                       const Text(
-                        '50 km',
+                        '100 km',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
@@ -1695,7 +2056,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                                       'Tue',
                                       'Wed',
                                       'Thu',
-                                      'Fri'
+                                      'Fri',
                                     ]);
                               }),
                               _buildQuickPresetChip('Weekends', () {
@@ -2007,131 +2368,180 @@ class _DeliveryHeaderBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
-            child: Container(
-              width: double.infinity,
-              height: 84,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [_DeliveryTheme.headerSky, _DeliveryTheme.pageTop],
-                ),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white, width: 1.5),
-                boxShadow: _DeliveryTheme.cardShadows,
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22.5),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final double w = constraints.maxWidth;
-                    final bool isNarrow = w < 350;
-                    final double graphicWidth = isNarrow ? 104 : 122;
+    final topPad = MediaQuery.paddingOf(context).top;
+    const headerRadius = BorderRadius.vertical(bottom: Radius.circular(26));
 
-                    return Stack(
-                      clipBehavior: Clip.hardEdge,
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFF6FAFF),
+            Color(0xFFFFFFFF),
+            Color(0xFFEDF5FF),
+          ],
+          stops: [0.0, 0.48, 1.0],
+        ),
+        borderRadius: headerRadius,
+        border: Border(
+          bottom: BorderSide(
+            color: Colors.white.withValues(alpha: 0.95),
+            width: 1.5,
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFAEC5E2).withValues(alpha: 0.34),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        key: const ValueKey('delivery_header_banner_clip'),
+        borderRadius: headerRadius,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final double w = constraints.maxWidth;
+            final bool isNarrow = w < 360;
+            final double contentHeight = isNarrow ? 102 : 108;
+            final double totalHeight = topPad + contentHeight;
+            final double graphicWidth = isNarrow ? 138 : (w > 520 ? 176 : 156);
+            final double textRightReserve = isNarrow ? 118 : (w > 520 ? 168 : 134);
+            final double horizontalInset = w > 660 ? (w - 620) / 2 : 16.0;
+
+            return SizedBox(
+              width: double.infinity,
+              height: totalHeight,
+              child: Stack(
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  // 1. Edge-to-edge top-left sky swoosh, luminous white wave, & bottom-right blue hill wave
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _DeliveryHeaderWavePainter(
+                        topPad: topPad,
+                        waveFlatEndX: w - graphicWidth - 6,
+                        waveTopEndX: w - graphicWidth + 28,
+                      ),
+                    ),
+                  ),
+
+                  // 2. Crisp transparent-background rider, blue scooter, orange fork/spoon box, greenery & pin
+                  Positioned(
+                    right: w > 660 ? horizontalInset : 4,
+                    top: topPad + 2,
+                    bottom: 0,
+                    child: SizedBox(
+                      width: graphicWidth,
+                      child: Image.asset(
+                        'assets/images/delivery_header_porcelain.png',
+                        fit: BoxFit.contain,
+                        alignment: Alignment.bottomRight,
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (_, _, _) => const Center(
+                          child: Icon(
+                            Icons.delivery_dining_rounded,
+                            color: _DeliveryTheme.brandBlue,
+                            size: 34,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // 3. Raised neomorphic circular back button + bold title & subtitle
+                  Positioned(
+                    left: horizontalInset,
+                    right: (w > 660 ? horizontalInset : 0) + textRightReserve,
+                    top: topPad + 6,
+                    bottom: 6,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        // 1. Light porcelain 3D scooter delivery illustration
-                        Positioned(
-                          right: 2,
-                          top: 2,
-                          bottom: 0,
-                          child: SizedBox(
-                            width: graphicWidth,
-                            child: Image.asset(
-                              'assets/images/delivery_header_porcelain.png',
-                              fit: BoxFit.contain,
-                              alignment: Alignment.bottomRight,
-                              filterQuality: FilterQuality.high,
-                              errorBuilder: (_, _, _) => const Center(
-                                child: Icon(
-                                  Icons.delivery_dining_rounded,
-                                  color: _DeliveryTheme.brandBlue,
-                                  size: 30,
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const ValueKey('delivery_back_button'),
+                            onTap: onBack,
+                            customBorder: const CircleBorder(),
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFF1F6FE),
+                                  ],
                                 ),
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 1.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFA9C0DE)
+                                        .withValues(alpha: 0.42),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                  const BoxShadow(
+                                    color: Colors.white,
+                                    blurRadius: 6,
+                                    offset: Offset(-2, -2),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.arrow_back_rounded,
+                                color: _DeliveryTheme.ink,
+                                size: 19,
                               ),
                             ),
                           ),
                         ),
-
-                        // 2. Smooth curved inner porcelain wave blending into the sky pocket
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _DeliveryHeaderWavePainter(
-                              waveFlatEndX: w - graphicWidth - 8,
-                              waveTopEndX: w - graphicWidth + 24,
-                            ),
-                          ),
-                        ),
-
-                        // 3. Back button & full non-truncated Delivery Settings title
-                        Positioned(
-                          left: 12,
-                          right: graphicWidth - 4,
-                          top: 0,
-                          bottom: 0,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  key: const ValueKey('delivery_back_button'),
-                                  onTap: onBack,
-                                  borderRadius: BorderRadius.circular(13),
-                                  child: Container(
-                                    width: 38,
-                                    height: 38,
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          Colors.white,
-                                          Color(0xFFF2F6FD),
-                                        ],
-                                      ),
-                                      borderRadius: BorderRadius.circular(13),
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 1.4,
-                                      ),
-                                      boxShadow: _DeliveryTheme.softShadows,
-                                    ),
-                                    child: const Icon(
-                                      Icons.arrow_back_rounded,
-                                      color: _DeliveryTheme.ink,
-                                      size: 19,
-                                    ),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Delivery Settings',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    color: _DeliveryTheme.ink,
+                                    fontSize: isNarrow ? 18.5 : 20.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.4,
+                                    height: 1.12,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      'Delivery Settings',
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: TextStyle(
-                                        color: _DeliveryTheme.ink,
-                                        fontSize: isNarrow ? 17.5 : 19,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.35,
-                                        height: 1.15,
-                                      ),
-                                    ),
+                              const SizedBox(height: 3.5),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Configure delivery type, charges and distance.',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    color: _DeliveryTheme.muted,
+                                    fontSize: isNarrow ? 9.8 : 10.6,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: -0.1,
+                                    height: 1.2,
                                   ),
                                 ),
                               ),
@@ -2139,12 +2549,12 @@ class _DeliveryHeaderBanner extends StatelessWidget {
                           ),
                         ),
                       ],
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -2152,58 +2562,654 @@ class _DeliveryHeaderBanner extends StatelessWidget {
 }
 
 class _DeliveryHeaderWavePainter extends CustomPainter {
+  final double topPad;
   final double waveFlatEndX;
   final double waveTopEndX;
 
   const _DeliveryHeaderWavePainter({
+    required this.topPad,
     required this.waveFlatEndX,
     required this.waveTopEndX,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final flatY = size.height;
-    final flatEnd = waveFlatEndX.clamp(40.0, size.width);
-    final topEnd = waveTopEndX.clamp(flatEnd + 16, size.width);
+    final w = size.width;
+    final h = size.height;
 
-    final path = Path()
+    // 1. Subtle luminous porcelain wave separating text side & graphic zone
+    final flatEnd = waveFlatEndX.clamp(40.0, w);
+    final topEnd = waveTopEndX.clamp(flatEnd + 16, w);
+    final centerWave = Path()
       ..moveTo(0, 0)
       ..lineTo(topEnd, 0)
       ..cubicTo(
-        topEnd - 16,
-        flatY * 0.30,
+        topEnd - 18,
+        h * 0.34,
         flatEnd + 22,
-        flatY,
+        h,
         flatEnd,
-        flatY,
+        h,
       )
-      ..lineTo(0, flatY)
+      ..lineTo(0, h)
       ..close();
 
-    final shadowPaint = Paint()
-      ..color = const Color(0xFFB3C7E3).withValues(alpha: 0.32)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
-    canvas.save();
-    canvas.translate(2, 0);
-    canvas.drawPath(path, shadowPaint);
-    canvas.restore();
+    canvas.drawPath(
+      centerWave,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFF4F8FF),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, topEnd, h)),
+    );
 
-    final fillPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          _DeliveryTheme.headerWaveTop,
-          _DeliveryTheme.headerWaveBottom,
-        ],
-      ).createShader(Rect.fromLTWH(0, 0, topEnd, flatY));
+    // 2. Top-left glossy blue corner swooshes (soft sky halo + vibrant cobalt ribbon)
+    final topLeftSoftW = (w * 0.34).clamp(96.0, 170.0);
+    final topLeftSoftH = (topPad + 54).clamp(48.0, h * 0.62);
+    final topLeftSoft = Path()
+      ..moveTo(0, 0)
+      ..lineTo(topLeftSoftW, 0)
+      ..cubicTo(
+        topLeftSoftW * 0.68,
+        topLeftSoftH * 0.36,
+        topLeftSoftW * 0.24,
+        topLeftSoftH * 0.72,
+        0,
+        topLeftSoftH,
+      )
+      ..close();
+    canvas.drawPath(
+      topLeftSoft,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFC2DFFF),
+            Color(0xFFE7F2FF),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, topLeftSoftW, topLeftSoftH)),
+    );
 
-    canvas.drawPath(path, fillPaint);
+    final topLeftW = (w * 0.24).clamp(72.0, 128.0);
+    final topLeftH = (topPad + 36).clamp(36.0, h * 0.44);
+    final topLeftBlue = Path()
+      ..moveTo(0, 0)
+      ..lineTo(topLeftW, 0)
+      ..cubicTo(
+        topLeftW * 0.64,
+        topLeftH * 0.42,
+        topLeftW * 0.22,
+        topLeftH * 0.76,
+        0,
+        topLeftH,
+      )
+      ..close();
+    canvas.drawPath(
+      topLeftBlue,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF2882FF),
+            Color(0xFF74BAFF),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, topLeftW, topLeftH)),
+    );
+
+    // 3. Bottom-right dual-layer curved cobalt/sky hillside waves under the scooter
+    final rightOuterW = (w * 0.34).clamp(112.0, 210.0);
+    final rightOuterWave = Path()
+      ..moveTo(w - rightOuterW, h)
+      ..cubicTo(
+        w - rightOuterW * 0.56,
+        h - 4,
+        w - rightOuterW * 0.22,
+        h - 24,
+        w,
+        h - 54,
+      )
+      ..lineTo(w, h)
+      ..close();
+    canvas.drawPath(
+      rightOuterWave,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [
+            const Color(0xFFA7D3FF).withValues(alpha: 0.75),
+            const Color(0xFFD6E9FF).withValues(alpha: 0.65),
+          ],
+        ).createShader(Rect.fromLTWH(w - rightOuterW, h - 56, rightOuterW, 56)),
+    );
+
+    final rightInnerW = (w * 0.26).clamp(84.0, 165.0);
+    final rightInnerWave = Path()
+      ..moveTo(w - rightInnerW, h)
+      ..cubicTo(
+        w - rightInnerW * 0.52,
+        h - 2,
+        w - rightInnerW * 0.16,
+        h - 18,
+        w,
+        h - 42,
+      )
+      ..lineTo(w, h)
+      ..close();
+    canvas.drawPath(
+      rightInnerWave,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [
+            Color(0xFF1F7BFF),
+            Color(0xFF69B5FF),
+          ],
+        ).createShader(Rect.fromLTWH(w - rightInnerW, h - 44, rightInnerW, 44)),
+    );
   }
 
   @override
   bool shouldRepaint(covariant _DeliveryHeaderWavePainter oldDelegate) {
-    return oldDelegate.waveFlatEndX != waveFlatEndX ||
+    return oldDelegate.topPad != topPad ||
+        oldDelegate.waveFlatEndX != waveFlatEndX ||
         oldDelegate.waveTopEndX != waveTopEndX;
+  }
+}
+
+class _OutletLocationPickerSheet extends StatefulWidget {
+  final String initialAddress;
+  final double? initialLat;
+  final double? initialLng;
+
+  const _OutletLocationPickerSheet({
+    required this.initialAddress,
+    required this.initialLat,
+    required this.initialLng,
+  });
+
+  @override
+  State<_OutletLocationPickerSheet> createState() =>
+      _OutletLocationPickerSheetState();
+}
+
+class _OutletLocationPickerSheetState
+    extends State<_OutletLocationPickerSheet> {
+  late final TextEditingController _searchCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _pinCtrl;
+  double? _modalLat;
+  double? _modalLng;
+  List<LocationAddressResult> _suggestions = [];
+  Timer? _debounce;
+  bool _busySearch = false;
+  bool _busyGps = false;
+  String? _modalError;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl = TextEditingController();
+    _addressCtrl = TextEditingController(text: widget.initialAddress);
+    _pinCtrl = TextEditingController(
+      text: LocationService.extractPinCode(widget.initialAddress),
+    );
+    _modalLat = widget.initialLat;
+    _modalLng = widget.initialLng;
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchCtrl.dispose();
+    _addressCtrl.dispose();
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runSearch(String raw) async {
+    final q = raw.trim();
+    if (q.length < 3) {
+      setState(() {
+        _suggestions = [];
+        _busySearch = false;
+      });
+      return;
+    }
+    setState(() => _busySearch = true);
+    final list = await LocationService.fetchAddressSuggestions(q);
+    if (!mounted) return;
+    setState(() {
+      _suggestions = list;
+      _busySearch = false;
+    });
+  }
+
+  Future<void> _useGps() async {
+    setState(() {
+      _busyGps = true;
+      _modalError = null;
+    });
+    try {
+      final loc = await LocationService.getCurrentLocationAddress();
+      if (!mounted) return;
+      setState(() {
+        _busyGps = false;
+        if (loc.fullAddress.trim().isNotEmpty) {
+          _addressCtrl.text = loc.fullAddress.trim();
+        }
+        if (loc.pincode.trim().isNotEmpty) {
+          _pinCtrl.text = loc.pincode.trim();
+        }
+        if (loc.latitude != null &&
+            loc.longitude != null &&
+            (loc.latitude != 0 || loc.longitude != 0)) {
+          _modalLat = loc.latitude;
+          _modalLng = loc.longitude;
+        } else {
+          _modalError = 'Unable to read device GPS coordinates.';
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busyGps = false;
+          _modalError = 'GPS detection failed. Try searching address or PIN.';
+        });
+      }
+    }
+  }
+
+  Future<void> _onPinChanged(String val) async {
+    final p = val.trim();
+    if (!RegExp(r'^[1-9][0-9]{5}$').hasMatch(p)) return;
+    final info = await LocationService.lookupPincode(p);
+    if (!mounted || info == null) return;
+    setState(() {
+      if (_addressCtrl.text.trim().isEmpty && info.fullAddress.isNotEmpty) {
+        _addressCtrl.text = '${info.fullAddress} – $p';
+      }
+      if (info.latitude != null && info.longitude != null) {
+        _modalLat = info.latitude;
+        _modalLng = info.longitude;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasGps = _modalLat != null && _modalLng != null;
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            _DeliveryTheme.brandBlueSoft,
+                            _DeliveryTheme.brandBlueSoftEnd,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white, width: 1.2),
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        color: _DeliveryTheme.brandBlue,
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Outlet Address & GPS Pin',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: _DeliveryTheme.ink,
+                            ),
+                          ),
+                          Text(
+                            'Used as origin to calculate customer distance & KM fees.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: _DeliveryTheme.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const ValueKey('outlet_modal_gps_btn'),
+                  onPressed: _busyGps ? null : _useGps,
+                  icon: _busyGps
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.my_location_rounded, size: 17),
+                  label: Text(
+                    _busyGps ? 'Detecting GPS...' : 'Auto-Detect Outlet GPS',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _DeliveryTheme.brandBlue,
+                    side: const BorderSide(color: _DeliveryTheme.selectedBorder),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('outlet_modal_search_input'),
+                  controller: _searchCtrl,
+                  onChanged: (v) {
+                    _debounce?.cancel();
+                    _debounce = Timer(
+                      const Duration(milliseconds: 280),
+                      () => _runSearch(v),
+                    );
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Search area, street, landmark...',
+                    hintStyle: const TextStyle(
+                      fontSize: 12.5,
+                      color: _DeliveryTheme.muted,
+                    ),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    suffixIcon: _busySearch
+                        ? const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: _DeliveryTheme.insetBg,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(13),
+                      borderSide:
+                          const BorderSide(color: _DeliveryTheme.inputBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(13),
+                      borderSide:
+                          const BorderSide(color: _DeliveryTheme.inputBorder),
+                    ),
+                  ),
+                ),
+                if (_suggestions.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    constraints: const BoxConstraints(maxHeight: 145),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _DeliveryTheme.inputBorder),
+                    ),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _suggestions.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final item = _suggestions[i];
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(
+                            Icons.location_on_outlined,
+                            size: 18,
+                            color: _DeliveryTheme.brandBlue,
+                          ),
+                          title: Text(
+                            item.mainText.isNotEmpty
+                                ? item.mainText
+                                : item.fullAddress,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: item.secondaryText.isNotEmpty
+                              ? Text(
+                                  item.secondaryText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11),
+                                )
+                              : null,
+                          onTap: () async {
+                            setState(() {
+                              _suggestions = [];
+                              _busySearch = true;
+                            });
+                            final resolved =
+                                await LocationService.resolveSuggestionDetails(item);
+                            if (!mounted) return;
+                            setState(() {
+                              _busySearch = false;
+                              _addressCtrl.text = resolved.fullAddress.isNotEmpty
+                                  ? resolved.fullAddress
+                                  : item.fullAddress;
+                              if (resolved.pincode.isNotEmpty) {
+                                _pinCtrl.text = resolved.pincode;
+                              }
+                              if (resolved.latitude != null &&
+                                  resolved.longitude != null) {
+                                _modalLat = resolved.latitude;
+                                _modalLng = resolved.longitude;
+                              }
+                            });
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('outlet_modal_address_input'),
+                  controller: _addressCtrl,
+                  maxLines: 2,
+                  minLines: 1,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Outlet Address',
+                    hintText: 'e.g. Uttam Nagar, New Delhi – 110059',
+                    filled: true,
+                    fillColor: _DeliveryTheme.insetBg,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(13),
+                      borderSide:
+                          const BorderSide(color: _DeliveryTheme.inputBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(13),
+                      borderSide:
+                          const BorderSide(color: _DeliveryTheme.inputBorder),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('outlet_modal_pin_input'),
+                        controller: _pinCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        onChanged: _onPinChanged,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: InputDecoration(
+                          counterText: '',
+                          labelText: 'PIN Code',
+                          hintText: '110059',
+                          filled: true,
+                          fillColor: _DeliveryTheme.insetBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(13),
+                            borderSide: const BorderSide(
+                              color: _DeliveryTheme.inputBorder,
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(13),
+                            borderSide: const BorderSide(
+                              color: _DeliveryTheme.inputBorder,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: hasGps
+                              ? _DeliveryTheme.greenSoft
+                              : _DeliveryTheme.amberSoft,
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: hasGps
+                                ? _DeliveryTheme.greenTintBorder
+                                : _DeliveryTheme.amberBorder,
+                          ),
+                        ),
+                        child: Text(
+                          hasGps
+                              ? 'GPS: ${_modalLat!.toStringAsFixed(3)}, ${_modalLng!.toStringAsFixed(3)}'
+                              : 'GPS not pinned yet',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: hasGps
+                                ? _DeliveryTheme.greenDark
+                                : _DeliveryTheme.amber,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_modalError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _modalError!,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFFDC2626),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  key: const ValueKey('outlet_modal_apply_btn'),
+                  onPressed: () {
+                    var finalAddr = _addressCtrl.text.trim();
+                    final pin = _pinCtrl.text.trim();
+                    if (pin.isNotEmpty &&
+                        finalAddr.isNotEmpty &&
+                        !finalAddr.contains(pin)) {
+                      finalAddr = '$finalAddr – $pin';
+                    }
+                    Navigator.pop(
+                      context,
+                      (address: finalAddr, lat: _modalLat, lng: _modalLng),
+                    );
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _DeliveryTheme.brandBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'Apply Outlet Location',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

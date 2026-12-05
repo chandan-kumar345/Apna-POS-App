@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +24,7 @@ import '../storefront/screens/customer_storefront_screen.dart';
 import 'delivery_settings_screen.dart';
 import 'payment_settings_screen.dart';
 import 'notification_settings_screen.dart';
+import 'security_pin_settings_screen.dart';
 
 /// App-Matched Light Porcelain Neumorphic Theme Tokens (aligned with Option 5B Header & App Shell)
 class _NeumorphicTheme {
@@ -304,7 +304,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
   }
 
   // ==========================================
-  // MODAL 0: EDIT BUSINESS PROFILE (NAME, COMPANY, LOGO, PHONE)
+  // MODAL 0: EDIT BUSINESS PROFILE (IDENTITY, LOGO & OUTLET DETAILS)
   // ==========================================
   void _showEditBusinessProfileModal() {
     final rest = db.restaurant;
@@ -327,6 +327,14 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
         ? rest.phone.trim()
         : (currentOwner?.phone ?? '');
 
+    final String presentTagline = (rest?.tagline.trim().isNotEmpty == true)
+        ? rest!.tagline.trim()
+        : _taglineController.text.trim();
+
+    final String presentAddress = (rest?.address.trim().isNotEmpty == true)
+        ? rest!.address.trim()
+        : _addressController.text.trim();
+
     // Resolve owner profile logo from authoritative sources (excluding generic placeholder)
     String presentLogo = '';
     if (rest?.logoUrl != null && rest!.logoUrl!.trim().isNotEmpty && rest.logoUrl!.trim() != 'assets/images/logo.png') {
@@ -340,9 +348,11 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
     }
 
     final nameCtrl = TextEditingController(text: presentBizName);
-    final ownerNameCtrl = TextEditingController(text: presentOwnerName);
     final companyNameCtrl = TextEditingController(text: presentCompanyName);
+    final ownerNameCtrl = TextEditingController(text: presentOwnerName);
     final phoneCtrl = TextEditingController(text: presentPhone);
+    final taglineCtrl = TextEditingController(text: presentTagline);
+    final addressCtrl = TextEditingController(text: presentAddress);
 
     String logoUrl = presentLogo;
     String? modalError;
@@ -354,7 +364,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final screenWidth = MediaQuery.sizeOf(context).width;
+            final media = MediaQuery.sizeOf(context);
 
             Future<void> pickImage(ImageSource source) async {
               try {
@@ -394,7 +404,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                           blurRadius: 24,
                         ),
                       ],
-                      border: Border.all(color: Color(0xFFD6E2EE), width: 1.2),
+                      border: Border.all(color: const Color(0xFFD6E2EE), width: 1.2),
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
                     child: Column(
@@ -420,7 +430,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                         const SizedBox(height: 16),
                         ListTile(
                           leading: const Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB)),
-                          title: const Text('Choose from Gallery', style: TextStyle(fontWeight: FontWeight.w700)),
+                          title: const Text('Choose from Gallery', style: TextStyle(fontWeight: FontWeight.w700, color: _NeumorphicTheme.textDark)),
                           onTap: () {
                             Navigator.pop(sheetCtx);
                             pickImage(ImageSource.gallery);
@@ -428,7 +438,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                         ),
                         ListTile(
                           leading: const Icon(Icons.camera_alt_rounded, color: Color(0xFF16A34A)),
-                          title: const Text('Take Photo', style: TextStyle(fontWeight: FontWeight.w700)),
+                          title: const Text('Take Photo', style: TextStyle(fontWeight: FontWeight.w700, color: _NeumorphicTheme.textDark)),
                           onTap: () {
                             Navigator.pop(sheetCtx);
                             pickImage(ImageSource.camera);
@@ -436,16 +446,18 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                         ),
                         ListTile(
                           leading: const Icon(Icons.link_rounded, color: Color(0xFF0284C7)),
-                          title: const Text('Enter Image URL', style: TextStyle(fontWeight: FontWeight.w700)),
+                          title: const Text('Enter Image URL', style: TextStyle(fontWeight: FontWeight.w700, color: _NeumorphicTheme.textDark)),
                           onTap: () {
                             Navigator.pop(sheetCtx);
                             final urlCtrl = TextEditingController(text: logoUrl.startsWith('http') ? logoUrl : '');
                             showDialog(
                               context: context,
                               builder: (urlDlgCtx) => AlertDialog(
-                                title: const Text('Image URL', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                                backgroundColor: _NeumorphicTheme.surface,
+                                title: const Text('Image URL', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _NeumorphicTheme.textDark)),
                                 content: TextField(
                                   controller: urlCtrl,
+                                  style: const TextStyle(color: _NeumorphicTheme.textDark),
                                   decoration: const InputDecoration(
                                     hintText: 'https://example.com/logo.png',
                                     border: OutlineInputBorder(),
@@ -486,9 +498,11 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
 
             Future<void> saveProfile() async {
               final n = nameCtrl.text.trim();
-              final o = ownerNameCtrl.text.trim();
               final c = companyNameCtrl.text.trim();
+              final o = ownerNameCtrl.text.trim();
               final p = phoneCtrl.text.trim();
+              final t = taglineCtrl.text.trim();
+              final a = addressCtrl.text.trim();
 
               if (n.isEmpty) {
                 setModalState(() => modalError = 'Please enter business profile name');
@@ -514,12 +528,16 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                   ownerName: o,
                   companyName: c,
                   phone: p,
+                  tagline: t,
+                  address: a,
                   logoUrl: effectiveLogo,
-                  changeReason: 'Profile updated from Business Settings Hub',
+                  changeReason: 'Profile & outlet details updated from Business Settings Hub',
                 );
 
                 _nameController.text = n;
                 _phoneController.text = p;
+                _taglineController.text = t;
+                _addressController.text = a;
 
                 if (dialogCtx.mounted) {
                   Navigator.pop(dialogCtx);
@@ -534,162 +552,314 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
               }
             }
 
-            const profileBlue = Color(0xFF005BCD);
-            const profileInk = Color(0xFF142338);
-            final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(9));
-
-            Widget field(TextEditingController controller, String label, IconData icon,
-                {bool phone = false}) {
-              final outline = OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-              );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ExcludeSemantics(child: Text(label, style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700, color: profileInk,
-                  ))),
-                  const SizedBox(height: 7),
-                  Semantics(
-                    label: label,
-                    child: TextField(
-                      controller: controller,
-                      enabled: !isSaving,
-                      keyboardType: phone ? TextInputType.phone : TextInputType.text,
-                      textInputAction: phone ? TextInputAction.done : TextInputAction.next,
-                      style: const TextStyle(fontSize: 15, color: profileInk),
-                      decoration: InputDecoration(
-                        filled: true, fillColor: Colors.white,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                        prefixIcon: SizedBox(width: 54, child: Row(children: [
-                          const SizedBox(width: 14),
-                          Icon(icon, size: 19, color: profileInk),
-                          const SizedBox(width: 10),
-                          Container(width: 1, height: 20, color: const Color(0xFFD5DCE5)),
-                        ])),
-                        border: outline, enabledBorder: outline,
-                        focusedBorder: outline.copyWith(borderSide: const BorderSide(color: profileBlue, width: 2)),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-
             final previewLogo = logoUrl.isEmpty ? presentLogo : logoUrl;
+            final hasLogo = previewLogo.isNotEmpty && previewLogo != 'none';
+
             return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              clipBehavior: Clip.antiAlias,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: screenWidth >= 600 ? 480 : screenWidth),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 20, 20, 14),
-                      child: Text('Edit business profile', style: TextStyle(
-                        color: profileInk, fontSize: 23, height: 1.16,
-                        fontWeight: FontWeight.w800, letterSpacing: -0.5,
-                      )),
-                    ),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE2F1FF),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(children: [
-                                SizedBox.square(
-                                  dimension: 54,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: _buildLogoImageWidget(previewLogo,
-                                      fallbackName: presentBizName, size: 54),
+                constraints: BoxConstraints(
+                  maxWidth: media.width >= 600 ? 540 : media.width * 0.94,
+                  maxHeight: media.height * 0.90,
+                ),
+                child: _buildNeumorphicDialogContainer(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Neumorphic Modal Header
+                      Row(
+                        children: [
+                          _buildNeumorphicIconBadge(
+                            icon: Icons.storefront_rounded,
+                            accentColor: _NeumorphicTheme.blueBrand,
+                            size: 44,
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Edit business profile',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w900,
+                                    color: _NeumorphicTheme.textDark,
+                                    letterSpacing: -0.3,
                                   ),
                                 ),
-                                const SizedBox(width: 10),
-                                Container(width: 1, height: 30, color: const Color(0xFFBACDDD)),
-                                const SizedBox(width: 9),
-                                Expanded(child: Wrap(
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    const Text('Business logo', style: TextStyle(
-                                      color: profileInk, fontSize: 13, fontWeight: FontWeight.w700)),
-                                    TextButton(
-                                      style: TextButton.styleFrom(foregroundColor: profileBlue,
-                                        padding: const EdgeInsets.symmetric(horizontal: 4)),
-                                      onPressed: isSaving ? null : showLogoPickerOptions,
-                                      child: Text(previewLogo.isEmpty || previewLogo == 'none'
-                                          ? 'Add logo' : 'Change logo'),
-                                    ),
-                                  ],
-                                )),
-                                if (previewLogo.isNotEmpty && previewLogo != 'none')
-                                  IconButton(
-                                    tooltip: 'Remove logo',
-                                    icon: DecoratedBox(
-                                      decoration: BoxDecoration(color: Colors.white,
-                                        border: Border.all(color: const Color(0xFFCAD7E2)),
-                                        borderRadius: BorderRadius.circular(8)),
-                                      child: const Padding(padding: EdgeInsets.all(6),
-                                        child: Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFC43131))),
-                                    ),
-                                    onPressed: isSaving ? null : () => setModalState(() => logoUrl = 'none'),
+                                SizedBox(height: 2),
+                                Text(
+                                  'Business identity, logo & outlet details',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _NeumorphicTheme.textMuted,
                                   ),
-                              ]),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 22),
-                            field(nameCtrl, 'Business profile name *', Icons.storefront_outlined),
-                            const SizedBox(height: 16),
-                            field(companyNameCtrl, 'Company name', Icons.business_outlined),
-                            const SizedBox(height: 16),
-                            field(ownerNameCtrl, 'Contact / owner name', Icons.person_outline),
-                            const SizedBox(height: 16),
-                            field(phoneCtrl, 'Phone number *', Icons.phone_outlined, phone: true),
-                          ],
+                          ),
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              gradient: _NeumorphicTheme.pillGradient,
+                              shape: BoxShape.circle,
+                              boxShadow: _NeumorphicTheme.softRaisedShadows,
+                              border: Border.all(color: Colors.white, width: 1.2),
+                            ),
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                              icon: const Icon(Icons.close_rounded, size: 18, color: _NeumorphicTheme.textMuted),
+                              tooltip: 'Close',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      const Divider(color: Color(0xFFD3DFEE), height: 1),
+                      const SizedBox(height: 14),
+
+                      // Scrollable Neumorphic Form Body
+                      Flexible(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Raised Porcelain Business Logo Card
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                                decoration: BoxDecoration(
+                                  gradient: _NeumorphicTheme.cardGradient,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(color: Colors.white, width: 1.5),
+                                  boxShadow: _NeumorphicTheme.softRaisedShadows,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 54,
+                                      height: 54,
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(
+                                        color: _NeumorphicTheme.sunkenSurface,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(color: const Color(0xFFCBD5E1), width: 1),
+                                      ),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(11),
+                                        child: _buildLogoImageWidget(
+                                          previewLogo,
+                                          fallbackName: presentBizName,
+                                          size: 50,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        alignment: WrapAlignment.spaceBetween,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          const Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'Business logo',
+                                                style: TextStyle(
+                                                  color: _NeumorphicTheme.textDark,
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              Text(
+                                                'Shown on invoices & web menu',
+                                                style: TextStyle(
+                                                  color: _NeumorphicTheme.textMuted,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          InkWell(
+                                            onTap: isSaving ? null : showLogoPickerOptions,
+                                            borderRadius: BorderRadius.circular(20),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                              decoration: BoxDecoration(
+                                                gradient: _NeumorphicTheme.pillGradient,
+                                                borderRadius: BorderRadius.circular(20),
+                                                border: Border.all(color: Colors.white, width: 1.4),
+                                                boxShadow: _NeumorphicTheme.softRaisedShadows,
+                                              ),
+                                              child: Text(
+                                                hasLogo ? 'Change logo' : 'Add logo',
+                                                style: const TextStyle(
+                                                  color: _NeumorphicTheme.blueBrand,
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (hasLogo) ...[
+                                      const SizedBox(width: 8),
+                                      InkWell(
+                                        onTap: isSaving ? null : () => setModalState(() => logoUrl = 'none'),
+                                        borderRadius: BorderRadius.circular(11),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            gradient: _NeumorphicTheme.pillGradient,
+                                            borderRadius: BorderRadius.circular(11),
+                                            border: Border.all(color: Colors.white, width: 1.2),
+                                            boxShadow: _NeumorphicTheme.softRaisedShadows,
+                                          ),
+                                          child: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 17,
+                                            color: Color(0xFFDC2626),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+
+                              _buildNeumorphicInputField(
+                                controller: nameCtrl,
+                                label: 'Business profile name *',
+                                hint: 'e.g. Pizza 47',
+                                prefixIcon: Icons.storefront_rounded,
+                                enabled: !isSaving,
+                                textInputAction: TextInputAction.next,
+                              ),
+                              const SizedBox(height: 12),
+                              _buildNeumorphicInputField(
+                                controller: companyNameCtrl,
+                                label: 'Company name',
+                                hint: 'e.g. Apna POS Kitchen Pvt Ltd',
+                                prefixIcon: Icons.business_rounded,
+                                enabled: !isSaving,
+                                textInputAction: TextInputAction.next,
+                              ),
+                              const SizedBox(height: 12),
+                              _buildNeumorphicInputField(
+                                controller: ownerNameCtrl,
+                                label: 'Contact / owner name',
+                                hint: 'e.g. Rahul Sharma',
+                                prefixIcon: Icons.person_rounded,
+                                enabled: !isSaving,
+                                textInputAction: TextInputAction.next,
+                              ),
+
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                                    decoration: BoxDecoration(
+                                      color: _NeumorphicTheme.sunkenSurface,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(color: const Color(0xFFCBD5E1), width: 1),
+                                    ),
+                                    child: const Text(
+                                      'OUTLET DETAILS',
+                                      style: TextStyle(
+                                        fontSize: 9.8,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.7,
+                                        color: _NeumorphicTheme.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Divider(color: Color(0xFFD3DFEE), height: 1),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+
+                              _buildNeumorphicInputField(
+                                controller: phoneCtrl,
+                                label: 'Phone number *',
+                                hint: '+91 9709593705',
+                                prefixIcon: Icons.phone_rounded,
+                                keyboardType: TextInputType.phone,
+                                enabled: !isSaving,
+                                textInputAction: TextInputAction.next,
+                              ),
+                              const SizedBox(height: 12),
+                              _buildNeumorphicInputField(
+                                controller: taglineCtrl,
+                                label: 'Tagline / Slogan',
+                                hint: 'Authentic Flavors & Swift Service',
+                                prefixIcon: Icons.short_text_rounded,
+                                enabled: !isSaving,
+                                textInputAction: TextInputAction.next,
+                              ),
+                              const SizedBox(height: 12),
+                              _buildNeumorphicInputField(
+                                controller: addressCtrl,
+                                label: 'Outlet Address',
+                                hint: '34, Chanakya Place, New Delhi',
+                                prefixIcon: Icons.location_on_rounded,
+                                maxLines: 2,
+                                enabled: !isSaving,
+                                textInputAction: TextInputAction.done,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    if (modalError != null)
-                      Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _buildNeumorphicErrorAlert(modalError!)),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
-                      child: Row(children: [
-                        Expanded(flex: 2, child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(shape: buttonShape,
-                            minimumSize: const Size(0, 48), foregroundColor: profileInk,
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            side: const BorderSide(color: Color(0xFFCAD5E0))),
-                          onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
-                          child: const Text('Cancel'),
-                        )),
-                        const SizedBox(width: 10),
-                        Expanded(flex: 3, child: FilledButton.icon(
-                          style: FilledButton.styleFrom(shape: buttonShape,
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            minimumSize: const Size(0, 48),
-                            backgroundColor: profileBlue, foregroundColor: Colors.white),
-                          onPressed: isSaving ? null : saveProfile,
-                          icon: isSaving ? const SizedBox.square(dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
-                          label: Text(isSaving ? 'Saving...' : 'Save profile'),
-                        )),
-                      ]),
-                    ),
-                  ],
+
+                      if (modalError != null) ...[
+                        const SizedBox(height: 12),
+                        _buildNeumorphicErrorAlert(modalError!),
+                      ],
+
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildNeumorphicButton(
+                              label: 'Cancel',
+                              isSecondary: true,
+                              onPressed: isSaving ? null : () => Navigator.pop(dialogCtx),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: _buildNeumorphicButton(
+                              label: isSaving ? 'Saving...' : 'Save profile',
+                              icon: Icons.check_rounded,
+                              isLoading: isSaving,
+                              onPressed: isSaving ? null : saveProfile,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -1054,168 +1224,6 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
   }
 
   // ==========================================
-  // MODAL 4: OUTLET INFO
-  // ==========================================
-  void _showOutletInfoModal() {
-    String? modalError;
-    final nameCtrl = TextEditingController(text: db.restaurant?.name ?? _nameController.text);
-    final taglineCtrl = TextEditingController(text: db.restaurant?.tagline ?? _taglineController.text);
-    final phoneCtrl = TextEditingController(text: db.restaurant?.phone ?? _phoneController.text);
-    final addressCtrl = TextEditingController(text: db.restaurant?.address ?? _addressController.text);
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 580),
-                child: _buildNeumorphicDialogContainer(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            _buildNeumorphicIconBadge(
-                              icon: Icons.storefront_rounded,
-                              accentColor: const Color(0xFF2563EB),
-                              size: 44,
-                            ),
-                            const SizedBox(width: 14),
-                            const Expanded(
-                              child: Text(
-                                'Outlet Info',
-                                softWrap: true,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                  color: _NeumorphicTheme.textDark,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.pop(dialogCtx),
-                              icon: const Icon(Icons.close_rounded, color: _NeumorphicTheme.textMuted),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        const Divider(color: Color(0xFFD3DFEE), height: 1),
-                        const SizedBox(height: 16),
-
-                        if (modalError != null) ...[
-                          _buildNeumorphicErrorAlert(modalError!),
-                          const SizedBox(height: 14),
-                        ],
-
-                        _buildNeumorphicInputField(
-                          controller: nameCtrl,
-                          label: 'Outlet Name *',
-                          hint: 'Apna POS Diner',
-                          prefixIcon: Icons.storefront_rounded,
-                        ),
-                        const SizedBox(height: 12),
-                        _buildNeumorphicInputField(
-                          controller: taglineCtrl,
-                          label: 'Tagline / Slogan',
-                          hint: 'Taste the Perfection',
-                          prefixIcon: Icons.short_text_rounded,
-                        ),
-                        const SizedBox(height: 12),
-                        _buildNeumorphicInputField(
-                          controller: phoneCtrl,
-                          label: 'Contact Phone *',
-                          hint: '+91 98765 43210',
-                          prefixIcon: Icons.phone_rounded,
-                        ),
-                        const SizedBox(height: 12),
-                        _buildNeumorphicInputField(
-                          controller: addressCtrl,
-                          label: 'Outlet Address *',
-                          hint: 'Connaught Place, New Delhi',
-                          maxLines: 2,
-                          prefixIcon: Icons.location_on_rounded,
-                        ),
-
-                        const SizedBox(height: 22),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildNeumorphicButton(
-                                label: 'Cancel',
-                                isSecondary: true,
-                                onPressed: () => Navigator.pop(dialogCtx),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: _buildNeumorphicButton(
-                                label: 'Save Outlet Info',
-                                icon: Icons.check_rounded,
-                                onPressed: () async {
-                                  if (nameCtrl.text.trim().isEmpty) {
-                                    setModalState(() => modalError = 'Please enter outlet name');
-                                    return;
-                                  }
-                                  if (phoneCtrl.text.trim().isEmpty) {
-                                    setModalState(() => modalError = 'Please enter contact phone number');
-                                    return;
-                                  }
-                                  if (addressCtrl.text.trim().isEmpty) {
-                                    setModalState(() => modalError = 'Please enter outlet address');
-                                    return;
-                                  }
-                                  final updated = (db.restaurant ??
-                                          RestaurantModel(
-                                            id: 'rest_001',
-                                            name: '',
-                                            tagline: '',
-                                            phone: '',
-                                            address: '',
-                                            cuisineType: 'Indian',
-                                          ))
-                                      .copyWith(
-                                    name: nameCtrl.text.trim(),
-                                    tagline: taglineCtrl.text.trim(),
-                                    phone: phoneCtrl.text.trim(),
-                                    address: addressCtrl.text.trim(),
-                                  );
-                                  await db.updateRestaurantProfile(updated);
-                                  _nameController.text = nameCtrl.text.trim();
-                                  _taglineController.text = taglineCtrl.text.trim();
-                                  _phoneController.text = phoneCtrl.text.trim();
-                                  _addressController.text = addressCtrl.text.trim();
-
-                                  if (!dialogCtx.mounted) return;
-                                  Navigator.pop(dialogCtx);
-                                  _refreshState();
-                                  _showSuccessSnackBar('Outlet info updated successfully!');
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // ==========================================
   // MODAL 5: TAX SETTINGS
   // ==========================================
   void _showTaxSettingsModal() {
@@ -1544,240 +1552,6 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                         _buildNeumorphicButton(
                           label: 'Done',
                           onPressed: () => Navigator.pop(dialogCtx),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // ==========================================
-  // MODAL 7: SECURITY / MANAGER PIN
-  // ==========================================
-  void _showSecurityPinModal() {
-    final currentPin = db.managerPin;
-    final pinCtrl = TextEditingController(text: currentPin);
-    bool obscurePin = true;
-    String? errorMessage;
-
-    void generateRandomPin(StateSetter setModalState) {
-      final randomNum = 1000 + Random().nextInt(9000);
-      setModalState(() {
-        pinCtrl.text = randomNum.toString();
-        errorMessage = null;
-      });
-    }
-
-    showDialog(
-      context: context,
-      barrierDismissible: true,
-      useRootNavigator: true,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final screenWidth = MediaQuery.sizeOf(context).width;
-            final dialogWidth = screenWidth >= 520 ? 440.0 : (screenWidth * 0.94);
-
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-              child: SizedBox(
-                width: dialogWidth,
-                child: _buildNeumorphicDialogContainer(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            _buildNeumorphicIconBadge(
-                              icon: Icons.key_rounded,
-                              accentColor: const Color(0xFFDC2626),
-                              size: 44,
-                            ),
-                            const SizedBox(width: 14),
-                            const Expanded(
-                              child: Text(
-                                'Security / Manager PIN',
-                                softWrap: true,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                  color: _NeumorphicTheme.textDark,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () => Navigator.of(dialogCtx, rootNavigator: true).pop(),
-                              icon: const Icon(Icons.close_rounded, color: _NeumorphicTheme.textMuted),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        const Divider(color: Color(0xFFD3DFEE), height: 1),
-                        const SizedBox(height: 16),
-
-                        if (errorMessage != null) ...[
-                          _buildNeumorphicErrorAlert(errorMessage!),
-                          const SizedBox(height: 14),
-                        ],
-
-                        // PIN Input with Auto-Generate
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                const Text(
-                                  'Enter 4-Digit PIN',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-                                ),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    InkWell(
-                                      onTap: () => generateRandomPin(setModalState),
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: _NeumorphicTheme.sunkenSurface,
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: const [
-                                            Icon(Icons.casino_outlined, size: 13, color: Color(0xFF2563EB)),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'Auto Generate',
-                                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    InkWell(
-                                      onTap: () => setModalState(() => obscurePin = !obscurePin),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              obscurePin ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                                              size: 14,
-                                              color: const Color(0xFF64748B),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              obscurePin ? 'Show' : 'Hide',
-                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Container(
-                              decoration: BoxDecoration(
-                                color: _NeumorphicTheme.sunkenSurface,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
-                              ),
-                              child: TextField(
-                                controller: pinCtrl,
-                                keyboardType: TextInputType.number,
-                                maxLength: 4,
-                                obscureText: obscurePin,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: _NeumorphicTheme.textDark,
-                                  letterSpacing: 8,
-                                ),
-                                decoration: const InputDecoration(
-                                  counterText: '',
-                                  hintText: '••••',
-                                  hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 18, letterSpacing: 6),
-                                  border: InputBorder.none,
-                                  contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                                  prefixIcon: Icon(Icons.lock_outline_rounded, color: _NeumorphicTheme.navyBrand, size: 20),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(color: Color(0xFFDCFCE7), shape: BoxShape.circle),
-                              child: const Icon(Icons.check, size: 12, color: Color(0xFF15803D)),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Active PIN: ${db.managerPin}',
-                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 22),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildNeumorphicButton(
-                                label: 'Cancel',
-                                isSecondary: true,
-                                onPressed: () => Navigator.of(dialogCtx, rootNavigator: true).pop(),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: _buildNeumorphicButton(
-                                label: 'Save PIN',
-                                icon: Icons.check_rounded,
-                                onPressed: () async {
-                                  final p1 = pinCtrl.text.trim();
-                                  if (p1.length != 4 || int.tryParse(p1) == null) {
-                                    setModalState(() => errorMessage = 'PIN must be exactly 4 numeric digits');
-                                    return;
-                                  }
-                                  await db.updateManagerPin(p1);
-                                  if (dialogCtx.mounted) {
-                                    Navigator.of(dialogCtx, rootNavigator: true).pop();
-                                  }
-                                  _refreshState();
-                                  _showSuccessSnackBar('Manager security PIN updated to $p1 successfully!');
-                                },
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
@@ -3581,7 +3355,7 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                       _buildNeumorphicSectionHeader(
                         title: 'Store & Order Configuration',
                         icon: Icons.storefront_rounded,
-                        countText: '9 Items',
+                        countText: '8 Items',
                         accentColor: const Color(0xFF0052FF),
                       ),
                       const SizedBox(height: 14),
@@ -3647,11 +3421,14 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                             icon: Icons.shopping_bag_rounded,
                             accentColor: const Color(0xFF051C48),
                             badgeText: 'Primary',
-                            onTap: () {
-                              Navigator.push(
+                            onTap: () async {
+                              await Navigator.push<bool>(
                                 context,
-                                MaterialPageRoute(builder: (_) => const BusinessSettingsScreen(isFromOnboarding: false)),
+                                MaterialPageRoute(
+                                  builder: (_) => const BusinessSettingsScreen(isFromOnboarding: false),
+                                ),
                               );
+                              if (mounted) _refreshState();
                             },
                           ),
                           _buildSettingCard(
@@ -3677,14 +3454,6 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                           ),
                           _buildSettingCard(
                             width: cardWidth,
-                            title: 'Outlet Info',
-                            subtitle: 'Name, Address & Contact Info',
-                            icon: Icons.storefront_rounded,
-                            accentColor: const Color(0xFF2563EB),
-                            onTap: _showOutletInfoModal,
-                          ),
-                          _buildSettingCard(
-                            width: cardWidth,
                             title: 'Print Logs',
                             subtitle: 'Invoices, Snapshots & History',
                             icon: Icons.receipt_long_rounded,
@@ -3704,7 +3473,15 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
                             icon: Icons.lock_person_rounded,
                             accentColor: const Color(0xFFDC2626),
                             badgeText: 'PIN: ${db.managerPin}',
-                            onTap: _showSecurityPinModal,
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const SecurityPinSettingsScreen(),
+                                ),
+                              );
+                              if (mounted) _refreshState();
+                            },
                           ),
                           _buildSettingCard(
                             width: cardWidth,
@@ -4551,6 +4328,9 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
     IconData? prefixIcon,
     int maxLines = 1,
     bool isNumeric = false,
+    TextInputType? keyboardType,
+    TextInputAction? textInputAction,
+    bool enabled = true,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4573,8 +4353,11 @@ class _BusinessSettingsHubScreenState extends State<BusinessSettingsHubScreen> {
           ),
           child: TextField(
             controller: controller,
+            enabled: enabled,
             maxLines: maxLines,
-            keyboardType: isNumeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+            keyboardType: keyboardType ??
+                (isNumeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text),
+            textInputAction: textInputAction,
             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _NeumorphicTheme.textDark),
             decoration: InputDecoration(
               hintText: hint,

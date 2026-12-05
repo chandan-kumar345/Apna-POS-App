@@ -12,6 +12,7 @@ import '../models/table_model.dart';
 import '../models/order_model.dart';
 import '../models/inventory_model.dart';
 import '../models/extra_model.dart';
+import '../utils/delivery_calculator.dart';
 import '../models/print_log_model.dart';
 import '../models/staff_model.dart';
 import '../../features/auth/domain/entities/user_entity.dart';
@@ -2331,11 +2332,15 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
               closingTime: ordSet?['closingTime']?.toString().trim().isNotEmpty == true
                   ? ordSet!['closingTime'].toString().trim()
                   : (restaurant?.closingTime ?? '11:00 PM'),
-              taxRate: (ordSet?['tax']?['percentage'] as num?)?.toDouble() ?? 5.0,
-              tableCount: (ordSet?['tableCount'] as num?)?.toInt() ?? 12,
+              billingType: parsedModel.billingType,
+              gstNumber: parsedModel.gstNumber,
+              restaurantType: parsedModel.restaurantType,
+              taxRate: parsedModel.taxRate,
+              tableCount: parsedModel.tableCount,
               isOnboarded: onboardingCompleted,
               isSubscribed: isSubActive || (!isExplicitlyCancelled && isSubscribed),
-              upiId: ordSet?['upiId']?.toString() ?? 'apnapos@upi',
+              upiId: parsedModel.upiId,
+              paymentSettings: parsedModel.paymentSettings,
               posViewMode: ordSet?['posViewMode']?.toString() ?? 'with_image',
               enableChotuVoice: ordSet?['enableChotuVoice'] ?? true,
               deliveryEnabled: parsedModel.deliveryEnabled,
@@ -3333,6 +3338,82 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  Future<bool> hasAuthenticatedSession() => _authService.isAuthenticated();
+
+  Future<void> applyLocalOrderSettings({
+    required List<String> services,
+    required String billingType,
+    required String gstNumber,
+    required double taxRate,
+    required String restaurantType,
+    required String upiId,
+    required int tableCount,
+    bool? deliveryEnabled,
+  }) async {
+    final baseRest = restaurant ??
+        RestaurantModel(
+          id: currentBusinessId.isNotEmpty ? currentBusinessId : 'rest_001',
+          name: 'Apna POS Store',
+          tagline: '',
+          phone: '',
+          address: '',
+          cuisineType: 'Indian',
+        );
+    final normalizedServices = RestaurantModel.normalizeServicesList(services);
+    final cleanedServices = normalizedServices.isNotEmpty ? normalizedServices : const ['Dine In'];
+    final effectiveDeliveryEnabled = deliveryEnabled ?? cleanedServices.contains('Delivery');
+    final cleanedUpi = upiId.trim();
+
+    restaurant = baseRest.copyWith(
+      services: cleanedServices,
+      billingType: RestaurantModel.normalizeBillingType(billingType),
+      gstNumber: RestaurantModel.normalizeBillingType(billingType) == 'GST'
+          ? gstNumber.trim().toUpperCase()
+          : '',
+      taxRate: RestaurantModel.normalizeBillingType(billingType) == 'GST' ? taxRate : 0.0,
+      restaurantType: RestaurantModel.normalizeRestaurantType(restaurantType),
+      upiId: cleanedUpi.isNotEmpty ? cleanedUpi : baseRest.upiId,
+      tableCount: tableCount,
+      deliveryEnabled: effectiveDeliveryEnabled,
+    );
+    await _saveRestaurantToPrefs();
+    await _firestoreService.saveRestaurant(restaurant!);
+    notifyListeners();
+  }
+
+  Future<RestaurantModel?> fetchOrderSettings() async {
+    try {
+      if (!await _authService.isAuthenticated()) return restaurant;
+      final res = await ApiClient().get(ApiEndpoints.onboardingStatus);
+      final data = res is Map && res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : null;
+      final biz = data != null && data['business'] is Map
+          ? Map<String, dynamic>.from(data['business'] as Map)
+          : null;
+      if (biz != null) {
+        final parsed = RestaurantModel.fromJson(biz);
+        final current = restaurant ?? parsed;
+        restaurant = current.copyWith(
+          services: parsed.services,
+          billingType: parsed.billingType,
+          gstNumber: parsed.gstNumber,
+          taxRate: parsed.taxRate,
+          restaurantType: parsed.restaurantType,
+          tableCount: parsed.tableCount,
+          upiId: parsed.upiId,
+          deliveryEnabled: parsed.deliveryEnabled,
+        );
+        await _saveRestaurantToPrefs();
+        notifyListeners();
+      }
+      return restaurant;
+    } catch (e) {
+      debugPrint('[DatabaseService.fetchOrderSettings] error: $e');
+      return restaurant;
+    }
+  }
+
   Future<void> updateRestaurantProfile(RestaurantModel updated) async {
     final resolvedSlug = updated.slug.isNotEmpty
         ? updated.slug
@@ -3393,7 +3474,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         current.deliveryAvailableDays;
     final lat = (outletLocation?['latitude'] as num?)?.toDouble();
     final lng = (outletLocation?['longitude'] as num?)?.toDouble();
+    final mergedAddress = outletLocation?['address']?.toString().trim() ?? '';
     return current.copyWith(
+      address: mergedAddress.isNotEmpty ? mergedAddress : current.address,
       services: updatedServices,
       deliveryEnabled: enabled,
       deliverySettingsConfigured: dsMap['configured'] == true || current.deliverySettingsConfigured,
@@ -3476,6 +3559,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     required String endTime,
     double? outletLatitude,
     double? outletLongitude,
+    String? outletAddress,
   }) async {
     final baseRest = restaurant ??
         RestaurantModel(
@@ -3493,7 +3577,15 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       updatedServices.removeWhere((s) => s.toLowerCase() == 'delivery');
     }
 
+    final cleanedOutletAddress = outletAddress?.trim() ?? '';
+    final extractedPostal =
+        RegExp(r'\b([1-9][0-9]{5})\b').firstMatch(cleanedOutletAddress)?.group(1) ??
+            '';
+
     var localUpdated = baseRest.copyWith(
+      address: cleanedOutletAddress.isNotEmpty
+          ? cleanedOutletAddress
+          : baseRest.address,
       services: updatedServices,
       deliveryEnabled: enabled,
       deliverySettingsConfigured: true,
@@ -3530,6 +3622,8 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         'availableDays': availableDays,
         'startTime': startTime,
         'endTime': endTime,
+        if (cleanedOutletAddress.isNotEmpty) 'outletAddress': cleanedOutletAddress,
+        if (extractedPostal.isNotEmpty) 'outletPostalCode': extractedPostal,
         if (outletLatitude != null && outletLongitude != null && (outletLatitude != 0 || outletLongitude != 0)) ...{
           'outletLatitude': outletLatitude,
           'outletLongitude': outletLongitude,
@@ -3557,6 +3651,50 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     await _firestoreService.saveRestaurant(localUpdated);
     notifyListeners();
     return localUpdated;
+  }
+
+  /// Calculates a live delivery quote via POST /api/v1/delivery-settings/quote with local engine fallback.
+  Future<DeliveryQuoteResult> quoteDelivery({
+    required double subtotal,
+    String orderType = 'delivery',
+    double? distanceKm,
+    double? latitude,
+    double? longitude,
+    RestaurantModel? draftRestaurant,
+  }) async {
+    final target = draftRestaurant ?? restaurant;
+    if (draftRestaurant == null && await _authService.isAuthenticated()) {
+      try {
+        final res = await ApiClient().post(
+          ApiEndpoints.deliverySettingsQuote,
+          data: {
+            'subtotal': subtotal,
+            'orderType': orderType,
+            'distanceKm': ?distanceKm,
+            'latitude': ?latitude,
+            'longitude': ?longitude,
+          },
+        );
+        if (res is Map && res['data'] is Map) {
+          return DeliveryQuoteResult.fromJson(
+            Map<String, dynamic>.from(res['data'] as Map),
+          );
+        }
+      } catch (e) {
+        debugPrint('[DatabaseService.quoteDelivery] API fallback: $e');
+      }
+    }
+    if (target != null) {
+      return DeliveryCalculator.calculateQuote(
+        target,
+        subtotal: subtotal,
+        isDeliveryOrder: orderType.toLowerCase() == 'delivery',
+        distanceKm: distanceKm,
+        customerLat: latitude,
+        customerLng: longitude,
+      );
+    }
+    return DeliveryQuoteResult.fromJson({'subtotal': subtotal});
   }
 
   RestaurantModel _mergePaymentPayloadIntoRestaurant(
@@ -3896,17 +4034,33 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
             'items': cleanOrder.items.map((i) => i.toJson()).toList(),
           };
 
-          LocalNotificationService().showPushNotification(
-            id: cleanOrder.id.isNotEmpty ? cleanOrder.id.hashCode.abs().remainder(100000) : 0,
-            title: notifTitle,
-            body: notifBody,
-            payload: jsonEncode(orderMap),
-            type: NotificationType.whatsappOrderRequest,
-            channelId: 'apna_pos_whatsapp_orders_v2',
-            playSound: true,
-          );
-          SoundService.boostHardwareVolume();
-          SoundService.bringAppToFront(payload: jsonEncode(orderMap), isUrgent: true);
+          LocalNotificationService()
+              .showPushNotification(
+                id: cleanOrder.id.isNotEmpty
+                    ? cleanOrder.id.hashCode.abs().remainder(100000)
+                    : (cleanOrder.orderNumber.isNotEmpty
+                          ? cleanOrder.orderNumber.hashCode.abs().remainder(100000)
+                          : 0),
+                tag: 'order_${cleanOrder.id.isNotEmpty ? cleanOrder.id : cleanOrder.orderNumber}',
+                title: notifTitle,
+                body: notifBody,
+                payload: jsonEncode(orderMap),
+                type: NotificationType.whatsappOrderRequest,
+                channelId: 'apna_pos_whatsapp_orders_v2',
+                metadata: {
+                  'orderId': cleanOrder.id,
+                  'orderNumber': cleanOrder.orderNumber,
+                  'type': 'whatsapp_order_request',
+                  'orderSource': cleanOrder.orderSource ?? (isTable ? 'storefront' : 'profile'),
+                },
+                playSound: true,
+              )
+              .then((delivered) {
+                if (delivered) {
+                  SoundService.boostHardwareVolume();
+                  SoundService.bringAppToFront(payload: jsonEncode(orderMap), isUrgent: true);
+                }
+              });
           LocalNotificationService.handlePayloadDirectly(orderMap);
         } catch (_) {}
       }
@@ -3963,7 +4117,8 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           DatabaseService.markOrderDismissed(order.id, order.orderNumber);
           continue;
         }
-        _notifiedPendingOrderIds.add(orderKey);
+        if (order.id.isNotEmpty) _notifiedPendingOrderIds.add(order.id);
+        if (order.orderNumber.isNotEmpty) _notifiedPendingOrderIds.add(order.orderNumber);
         debugPrint('[DatabaseService] 🔔 Real-time pending storefront/table order detected from Firestore: #${order.orderNumber}');
 
         if (!orders.any((o) => o.id == order.id || o.orderNumber == order.orderNumber)) {
@@ -3986,19 +4141,31 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           'items': order.items.map((i) => i.toJson()).toList(),
         };
 
-        LocalNotificationService().showPushNotification(
-          id: order.id.hashCode.abs().remainder(100000),
-          tag: 'order_${order.id}',
-          title: 'New ${order.orderType.name} order ${order.orderNumber}',
-          body: '${order.customerName ?? 'Customer'}${order.tableNumber?.isNotEmpty == true ? ' - Table ${order.tableNumber}' : ''}',
-          payload: jsonEncode(orderMap),
-          type: NotificationType.whatsappOrderRequest,
-          channelId: 'apna_pos_whatsapp_orders_v2',
-          playSound: true,
-        );
-        SoundService.playOrderRingtone();
-        SoundService.boostHardwareVolume();
-        SoundService.bringAppToFront(payload: jsonEncode(orderMap), isUrgent: true);
+        LocalNotificationService()
+            .showPushNotification(
+              id: order.id.isNotEmpty
+                  ? order.id.hashCode.abs().remainder(100000)
+                  : order.orderNumber.hashCode.abs().remainder(100000),
+              tag: 'order_${order.id.isNotEmpty ? order.id : order.orderNumber}',
+              title: 'New ${order.orderType.name} order ${order.orderNumber}',
+              body: '${order.customerName ?? 'Customer'}${order.tableNumber?.isNotEmpty == true ? ' - Table ${order.tableNumber}' : ''}',
+              payload: jsonEncode(orderMap),
+              type: NotificationType.whatsappOrderRequest,
+              channelId: 'apna_pos_whatsapp_orders_v2',
+              metadata: {
+                'orderId': order.id,
+                'orderNumber': order.orderNumber,
+                'type': 'whatsapp_order_request',
+                'orderSource': order.orderSource ?? 'storefront',
+              },
+              playSound: true,
+            )
+            .then((delivered) {
+              if (delivered) {
+                SoundService.boostHardwareVolume();
+                SoundService.bringAppToFront(payload: jsonEncode(orderMap), isUrgent: true);
+              }
+            });
         LocalNotificationService.handlePayloadDirectly(orderMap);
       }
     }, onError: (Object error, StackTrace stackTrace) {
@@ -4091,13 +4258,15 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Update core Business Profile details (Name, Company, Logo, Phone)
+  /// Update core Business Profile & Outlet details (Name, Company, Logo, Phone, Tagline, Address)
   /// and sync with backend audit history, Firestore, and local prefs.
   Future<void> updateBusinessProfileDetails({
     required String businessName,
     required String companyName,
     required String phone,
     String? ownerName,
+    String? tagline,
+    String? address,
     String? logoUrl,
     String? changeReason,
   }) async {
@@ -4106,24 +4275,28 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           id: currentBusinessId,
           name: businessName,
           companyName: companyName,
-          tagline: '',
+          tagline: tagline ?? '',
           phone: phone,
-          address: '',
+          address: address ?? '',
           cuisineType: 'General',
         );
 
     final cleanName = businessName.trim();
     final cleanCompany = companyName.trim();
     final cleanPhone = phone.trim();
+    final cleanTagline = tagline != null ? tagline.trim() : current.tagline;
+    final cleanAddress = address != null ? address.trim() : current.address;
     final cleanOwnerName = (ownerName != null && ownerName.trim().isNotEmpty)
         ? ownerName.trim()
         : (currentUser?.name ?? cleanName);
-    final cleanLogo = (logoUrl != null && logoUrl.trim().isNotEmpty) ? logoUrl.trim() : current.logoUrl;
+    final cleanLogo = logoUrl != null ? logoUrl.trim() : current.logoUrl;
 
     final updated = current.copyWith(
       name: cleanName,
       companyName: cleanCompany,
       phone: cleanPhone,
+      tagline: cleanTagline,
+      address: cleanAddress,
       logoUrl: cleanLogo,
     );
 
@@ -4135,6 +4308,8 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
 
     if (cleanLogo != null && cleanLogo.isNotEmpty) {
       await _prefs?.setString('apna_pos_company_logo', cleanLogo);
+    } else if (logoUrl != null && logoUrl.trim().isEmpty) {
+      await _prefs?.remove('apna_pos_company_logo');
     }
     if (cleanCompany.isNotEmpty) {
       await _prefs?.setString('apna_pos_company_name', cleanCompany);
@@ -4145,7 +4320,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         name: cleanOwnerName,
         companyName: cleanCompany,
         phone: cleanPhone,
-        profilePhotoPath: cleanLogo ?? currentUser!.profilePhotoPath,
+        profilePhotoPath: logoUrl != null
+            ? cleanLogo
+            : currentUser!.profilePhotoPath,
       );
       await saveActiveUser(currentUser!);
     } else if (cleanOwnerName.isNotEmpty) {
@@ -4175,6 +4352,8 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           'ownerName': cleanOwnerName,
           'companyName': cleanCompany,
           'phone': cleanPhone,
+          'tagline': cleanTagline,
+          'address': cleanAddress,
           'profileLogo': cleanLogo ?? '',
           'changeReason': changeReason ?? 'Profile updated from Business Settings Hub',
         }).catchError((e) {
@@ -8750,11 +8929,13 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   // ============================================================
 
   /// Save WhatsApp chats list for active business in database
-  Future<void> saveWhatsAppChats(List<WhatsAppChatModel> chats) async {
+  Future<void> saveWhatsAppChats(List<WhatsAppChatModel> chats, {bool notify = true}) async {
     try {
       final encoded = jsonEncode(chats.map((c) => c.toJson()).toList());
       await _prefs?.setString(_businessKey('whatsapp_chats_v2'), encoded);
-      notifyListeners();
+      if (notify) {
+        notifyListeners();
+      }
     } catch (e) {
       debugPrint('[DatabaseService] Error saving WhatsApp chats: $e');
     }
@@ -9108,6 +9289,109 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       debugPrint('[DatabaseService] Error deleting custom ringtone: ');
       return false;
     }
+  }
+
+  String get _securitySettingsKey =>
+      'apna_pos_security_settings_$currentBusinessId';
+
+  String get _securityLogsKey => 'apna_pos_security_logs_$currentBusinessId';
+
+  static const Map<String, bool> defaultPinAccessControls = {
+    'view_reports': true,
+    'inventory_menu': true,
+    'payments_settlement': true,
+    'offers_discounts': true,
+    'printer_settings': true,
+    'void_refund': true,
+    'app_settings': true,
+    'user_staff_management': false,
+  };
+
+  Map<String, dynamic> getSecuritySettings() {
+    final defaults = <String, dynamic>{
+      'pinType': 'auto',
+      'biometricEnabled': true,
+      'autoLockMinutes': 5,
+      'accessControls': Map<String, bool>.from(defaultPinAccessControls),
+    };
+    try {
+      final raw = _prefs?.getString(_securitySettingsKey);
+      if (raw == null || raw.isEmpty) return defaults;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return defaults;
+      final controls = Map<String, bool>.from(defaultPinAccessControls);
+      final rawControls = decoded['accessControls'];
+      if (rawControls is Map) {
+        for (final entry in rawControls.entries) {
+          controls[entry.key.toString()] = entry.value == true;
+        }
+      }
+      return {
+        'pinType': decoded['pinType'] == 'custom' ? 'custom' : 'auto',
+        'biometricEnabled': decoded['biometricEnabled'] != false,
+        'autoLockMinutes': (decoded['autoLockMinutes'] as num?)?.toInt() ?? 5,
+        'accessControls': controls,
+      };
+    } catch (_) {
+      return defaults;
+    }
+  }
+
+  Future<void> saveSecuritySettings({
+    required String pinType,
+    required bool biometricEnabled,
+    required int autoLockMinutes,
+    required Map<String, bool> accessControls,
+  }) async {
+    final payload = {
+      'pinType': pinType == 'custom' ? 'custom' : 'auto',
+      'biometricEnabled': biometricEnabled,
+      'autoLockMinutes': autoLockMinutes,
+      'accessControls': accessControls,
+      'updatedAt': DateTime.now().toIso8601String(),
+    };
+    await _prefs?.setString(_securitySettingsKey, jsonEncode(payload));
+    notifyListeners();
+  }
+
+  List<Map<String, dynamic>> getSecurityAccessLogs() {
+    try {
+      final raw = _prefs?.getString(_securityLogsKey);
+      if (raw == null || raw.isEmpty) return [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> recordSecurityAccessLog({
+    required String action,
+    required String detail,
+    String actorName = 'Manager',
+    bool success = true,
+  }) async {
+    final existing = getSecurityAccessLogs();
+    final next = <Map<String, dynamic>>[
+      {
+        'id': 'sec_${DateTime.now().microsecondsSinceEpoch}',
+        'action': action,
+        'detail': detail,
+        'actorName': actorName,
+        'success': success,
+        'timestamp': DateTime.now().toIso8601String(),
+      },
+      ...existing,
+    ];
+    if (next.length > 50) {
+      next.removeRange(50, next.length);
+    }
+    await _prefs?.setString(_securityLogsKey, jsonEncode(next));
+    notifyListeners();
   }
 }
 

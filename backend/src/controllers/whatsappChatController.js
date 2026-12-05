@@ -63,7 +63,8 @@ class WhatsAppChatController {
   async getApprovedTemplates(req, res, next) {
     try {
       const userId = req.user?._id || req.user?.id;
-      const result = await whatsappChatService.getApprovedTemplates(req.businessId, userId);
+      const forceRefresh = req.query.refresh === '1' || req.query.force === 'true';
+      const result = await whatsappChatService.getApprovedTemplates(req.businessId, userId, { forceRefresh });
       return ApiResponse.success(res, result, 'Approved Meta WhatsApp templates retrieved');
     } catch (error) {
       next(error);

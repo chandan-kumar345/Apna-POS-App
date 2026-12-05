@@ -211,7 +211,7 @@ class StorefrontController {
         deliveryChargeMode: deliverySettings.chargeMode,
         freeDeliveryEnabled: deliverySettings.freeDeliveryEnabled,
         freeDeliveryMinOrder: deliverySettings.freeDeliveryMinOrder,
-        maxDeliveryDistanceKm: settings.deliverySettings?.maxDistanceKm ?? 0,
+        maxDeliveryDistanceKm: deliverySettings.maxDistanceKm,
         deliveryEnabled: deliverySettings.enabled,
         deliveryPrepTimeMinutes: deliverySettings.preparationTimeMinutes,
         deliveryAvailabilityMode: deliverySettings.availabilityMode,

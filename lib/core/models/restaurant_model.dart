@@ -64,6 +64,38 @@ class RestaurantModel {
     return replaced.isNotEmpty ? replaced : 'store';
   }
 
+  static List<String> normalizeServicesList(Iterable<dynamic> raw) {
+    final normalized = <String>[];
+    for (final entry in raw) {
+      final token = entry.toString().trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+      String? canonical;
+      if (token == 'dinein') {
+        canonical = 'Dine In';
+      } else if (token == 'takeaway') {
+        canonical = 'Takeaway';
+      } else if (token == 'delivery') {
+        canonical = 'Delivery';
+      }
+      if (canonical != null && !normalized.contains(canonical)) {
+        normalized.add(canonical);
+      }
+    }
+    return normalized;
+  }
+
+  static String normalizeRestaurantType(String? raw) {
+    final token = (raw ?? '').trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    if (token == 'veg' || token == 'pureveg') return 'Veg';
+    if (token == 'nonveg') return 'Non-Veg';
+    return 'Both';
+  }
+
+  static String normalizeBillingType(String? raw) {
+    final token = (raw ?? '').trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+    if (token == 'nogst' || token == 'nongst') return 'Non-GST';
+    return 'GST';
+  }
+
   String get storefrontSlug {
     if (slug.trim().isNotEmpty) return slug.trim();
     if (companyName.trim().isNotEmpty) return slugify(companyName);
@@ -196,16 +228,23 @@ class RestaurantModel {
       };
 
   factory RestaurantModel.fromJson(Map<String, dynamic> json) {
+    final ordSet = json['orderSettings'] is Map
+        ? Map<String, dynamic>.from(json['orderSettings'] as Map)
+        : null;
+    final ordTax = ordSet != null && ordSet['tax'] is Map
+        ? Map<String, dynamic>.from(ordSet['tax'] as Map)
+        : null;
     final ds = (json['deliverySettings'] is Map ? json['deliverySettings'] : null) ??
-        (json['orderSettings'] is Map && json['orderSettings']['deliverySettings'] is Map
-            ? json['orderSettings']['deliverySettings']
+        (ordSet != null && ordSet['deliverySettings'] is Map
+            ? ordSet['deliverySettings']
             : null);
-    final ordServicesMap = json['orderSettings'] is Map && json['orderSettings']['services'] is Map
-        ? Map<String, dynamic>.from(json['orderSettings']['services'] as Map)
+    final ordServicesMap = ordSet != null && ordSet['services'] is Map
+        ? Map<String, dynamic>.from(ordSet['services'] as Map)
         : null;
     final List<String> resolvedServices;
     if (json['services'] is List) {
-      resolvedServices = (json['services'] as List).map((e) => e.toString()).toList();
+      final cleaned = normalizeServicesList(json['services'] as List);
+      resolvedServices = cleaned.isNotEmpty ? cleaned : const ['Dine In'];
     } else if (ordServicesMap != null) {
       resolvedServices = <String>[
         if (ordServicesMap['dineIn'] == true) 'Dine In',
@@ -216,6 +255,23 @@ class RestaurantModel {
     } else {
       resolvedServices = const ['Dine In'];
     }
+
+    final resolvedBillingType = normalizeBillingType(
+      (json['billingType'] ?? ordTax?['type'])?.toString(),
+    );
+    final resolvedGstNumber =
+        (json['gstNumber'] ?? ordTax?['gstNumber'] ?? '').toString().trim();
+    final double resolvedTaxRate = json['taxRate'] != null
+        ? ((json['taxRate'] as num?)?.toDouble() ?? 5.0)
+        : (resolvedBillingType == 'Non-GST'
+            ? 0.0
+            : ((ordTax?['percentage'] as num?)?.toDouble() ?? 5.0));
+    final resolvedRestaurantType = normalizeRestaurantType(
+      (json['restaurantType'] ?? ordSet?['restaurantType'])?.toString(),
+    );
+    final int resolvedTableCount = (json['tableCount'] as num?)?.toInt() ??
+        (ordSet?['tableCount'] as num?)?.toInt() ??
+        12;
 
     double? resolvedLat = (json['outletLatitude'] as num?)?.toDouble();
     double? resolvedLng = (json['outletLongitude'] as num?)?.toDouble();
@@ -280,9 +336,9 @@ class RestaurantModel {
         address: json['address'] ?? 'Connaught Place, New Delhi',
         cuisineType: json['cuisineType'] ?? 'Indian & Multi-Cuisine',
         currencySymbol: json['currencySymbol'] ?? '₹',
-        taxRate: (json['taxRate'] as num?)?.toDouble() ?? 5.0,
+        taxRate: resolvedTaxRate,
         serviceCharge: (json['serviceCharge'] as num?)?.toDouble() ?? 0.0,
-        tableCount: json['tableCount'] ?? 12,
+        tableCount: resolvedTableCount,
         isOnboarded: json['isOnboarded'] ?? false,
         isSubscribed: json['isSubscribed'] == true ||
             json['isSubscriptionActive'] == true ||
@@ -298,11 +354,11 @@ class RestaurantModel {
                  json['premiumSubscription']['isSubscribed'] == true ||
                  json['premiumSubscription']['status'] == 'active')),
         services: resolvedServices,
-        billingType: json['billingType'] ?? 'GST',
-        gstNumber: json['gstNumber'] ?? '',
-        restaurantType: json['restaurantType'] ?? 'Both',
-        openingTime: json['openingTime'] ?? '09:00 AM',
-        closingTime: json['closingTime'] ?? '11:00 PM',
+        billingType: resolvedBillingType,
+        gstNumber: resolvedGstNumber,
+        restaurantType: resolvedRestaurantType,
+        openingTime: (json['openingTime'] ?? ordSet?['openingTime'] ?? '09:00 AM').toString(),
+        closingTime: (json['closingTime'] ?? ordSet?['closingTime'] ?? '11:00 PM').toString(),
         kitchenSections:
             (json['kitchenSections'] as List?)?.map((e) => e.toString()).toList() ?? const ['Main Kitchen', 'Beverages Bar'],
         upiId: resolvedUpiId,
