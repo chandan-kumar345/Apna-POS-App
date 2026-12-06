@@ -199,6 +199,25 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
+  Future<void> _completePaidOrderFromList(OrderModel order) async {
+    final completedOrder = await db.completePaidOrder(order.id);
+    if (!mounted) return;
+    setState(() {});
+    if (completedOrder != null) {
+      final methodLabel = completedOrder.paymentMethod.trim().isNotEmpty
+          ? completedOrder.paymentMethod
+          : 'UPI';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Order #${completedOrder.orderNumber} completed (Paid via $methodLabel)'),
+          backgroundColor: const Color(0xFF16A34A),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
   Future<void> _confirmCancelOrder(OrderModel order) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2343,7 +2362,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     const SizedBox(width: 6),
                   ],
 
-                  // Status Transition Button (Accept / Mark Ready / Settle)
+                  // Status Transition Button (Accept / Mark Ready / Complete Paid / Settle)
                   if (effectiveStatus == OrderStatus.pending ||
                       effectiveStatus == OrderStatus.preparing ||
                       effectiveStatus == OrderStatus.ready) ...[
@@ -2357,7 +2376,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             _selectedStatusFilter = 'Ready';
                           });
                         } else if (effectiveStatus == OrderStatus.ready) {
-                          _settleOrderFromList(order);
+                          if (order.isPaid) {
+                            unawaited(_completePaidOrderFromList(order));
+                          } else {
+                            _settleOrderFromList(order);
+                          }
                         }
                       },
                       borderRadius: BorderRadius.circular(12),
@@ -2366,13 +2389,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         decoration: BoxDecoration(
                           color: effectiveStatus == OrderStatus.preparing
                               ? const Color(0xFF10B981)
-                              : (effectiveStatus == OrderStatus.ready ? const Color(0xFFD97706) : const Color(0xFF0F172A)),
+                              : (effectiveStatus == OrderStatus.ready
+                                  ? (order.isPaid ? const Color(0xFF16A34A) : const Color(0xFFD97706))
+                                  : const Color(0xFF0F172A)),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
                           effectiveStatus == OrderStatus.pending
                               ? 'Accept'
-                              : (effectiveStatus == OrderStatus.preparing ? 'Mark Ready' : 'Settle'),
+                              : (effectiveStatus == OrderStatus.preparing
+                                  ? 'Mark Ready'
+                                  : (order.isPaid ? 'Complete Paid' : 'Settle')),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,

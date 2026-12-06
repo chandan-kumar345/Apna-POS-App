@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart' show Options;
+import '../models/printer_settings_model.dart';
 import '../network/api_client.dart';
 import '../network/api_endpoints.dart';
 import '../network/api_exception.dart';
@@ -14,6 +16,7 @@ import 'chotu_gemini_client.dart';
 import 'chotu_automation_client.dart';
 import 'chotu_print_dispatcher.dart';
 import 'bluetooth_printer_service.dart';
+import 'printer_settings_service.dart';
 
 class ChotuCommandItem {
   final String? productId;
@@ -77,6 +80,8 @@ class ChotuParsedCommand {
   final String? customerName;
   final String? customerPhone;
   final String? orderType;
+  final String? paymentMethod;
+  final bool paymentConfirmed;
   final bool ambiguity;
   final String? question;
   final double confidence;
@@ -96,6 +101,8 @@ class ChotuParsedCommand {
     this.customerName,
     this.customerPhone,
     this.orderType,
+    this.paymentMethod,
+    this.paymentConfirmed = false,
     this.ambiguity = false,
     this.question,
     required this.confidence,
@@ -127,6 +134,8 @@ class ChotuParsedCommand {
       customerName: map['customer_name']?.toString() ?? map['customerName']?.toString(),
       customerPhone: map['customer_phone']?.toString() ?? map['customerPhone']?.toString(),
       orderType: map['order_type']?.toString() ?? map['orderType']?.toString(),
+      paymentMethod: map['payment_method']?.toString() ?? map['paymentMethod']?.toString(),
+      paymentConfirmed: map['payment_confirmed'] == true || map['paymentConfirmed'] == true,
       ambiguity: map['ambiguity'] == true,
       question: map['question']?.toString(),
       confidence: (map['confidence'] as num?)?.toDouble() ?? 0.95,
@@ -148,6 +157,8 @@ class ChotuParsedCommand {
     'customer_name': customerName,
     'customer_phone': customerPhone,
     'order_type': orderType,
+    'payment_method': paymentMethod,
+    'payment_confirmed': paymentConfirmed,
     'ambiguity': ambiguity,
     'question': question,
     'confidence': confidence,
@@ -213,6 +224,20 @@ enum ChotuAvailability {
   unavailable,
 }
 
+enum KotPrintStatus {
+  printed,
+  printerNotConnected,
+  noItems,
+  printFailed,
+}
+
+class KotPrintOutcome {
+  final KotPrintStatus status;
+  final String tableNumber;
+  const KotPrintOutcome({required this.status, this.tableNumber = ''});
+  String get tableLabel => tableNumber.isNotEmpty ? 'Table $tableNumber ka ' : '';
+}
+
 class ChotuService extends ChangeNotifier {
   static final ChotuService _instance = ChotuService._internal();
   factory ChotuService() => _instance;
@@ -249,6 +274,8 @@ class ChotuService extends ChangeNotifier {
   int _healthRequest = 0;
   Future<bool>? _healthCheck;
   String? _healthCheckScope;
+  DateTime? _lastHealthyAt;
+  static const Duration _healthCacheTtl = Duration(seconds: 60);
   String get _automationScope {
     final db = DatabaseService();
     return '${ApiEndpoints.baseUrl}|${db.currentBusinessId}|${db.currentUser?.id ?? ''}';
@@ -267,6 +294,7 @@ class ChotuService extends ChangeNotifier {
 
   void _setAccessFailure(ApiException error) {
     _automationAgentEnabled = false;
+    _lastHealthyAt = null;
     if (error.statusCode == 401) {
       _availability = ChotuAvailability.signInRequired;
       _accessMessage = 'Sign in again to use Chotu AI.';
@@ -285,8 +313,16 @@ class ChotuService extends ChangeNotifier {
     }
   }
 
-  Future<bool> checkBackendHealth() {
+  Future<bool> checkBackendHealth({bool force = false}) {
     final scope = _automationScope;
+    if (!force &&
+        _automationHealthScope == scope &&
+        _availability == ChotuAvailability.ready &&
+        _automationAgentEnabled &&
+        _lastHealthyAt != null &&
+        DateTime.now().difference(_lastHealthyAt!) < _healthCacheTtl) {
+      return Future<bool>.value(true);
+    }
     if (_healthCheck != null && _healthCheckScope == scope) {
       return _healthCheck!;
     }
@@ -305,6 +341,7 @@ class ChotuService extends ChangeNotifier {
     _availability = ChotuAvailability.checking;
     _accessMessage = '';
     _backendGeminiConfigured = false;
+    _lastHealthyAt = null;
     notifyListeners();
     try {
       final res = await _apiClient.get(ApiEndpoints.chotuHealth);
@@ -320,6 +357,7 @@ class ChotuService extends ChangeNotifier {
       _availability = _automationAgentEnabled
           ? ChotuAvailability.ready
           : ChotuAvailability.unavailable;
+      _lastHealthyAt = _automationAgentEnabled ? DateTime.now() : null;
       _accessMessage = _automationAgentEnabled
           ? ''
           : 'Chotu is temporarily unavailable. Please retry.';
@@ -329,6 +367,7 @@ class ChotuService extends ChangeNotifier {
     } catch (_) {
       if (scope != _automationScope || request != _healthRequest) return false;
       _automationAgentEnabled = false;
+      _lastHealthyAt = null;
       _availability = ChotuAvailability.unavailable;
       _accessMessage = 'Chotu cannot connect right now. Please retry.';
     }
@@ -460,6 +499,7 @@ class ChotuService extends ChangeNotifier {
         }
       }
       bool physicalKotPrinted = false;
+      bool kotDeliveryUncertain = false;
       if (_automationScope == scope &&
           result['status'] == 'completed' &&
           result['printJobs'] is List &&
@@ -470,34 +510,65 @@ class ChotuService extends ChangeNotifier {
           canDispatch: () => _automationScope == scope,
         );
         if (message != null) {
-          physicalKotPrinted = true;
+          if (message.contains('unconfirmed')) {
+            kotDeliveryUncertain = true;
+          } else {
+            physicalKotPrinted = true;
+          }
           result = {
             ...result,
-            'chotuMessage': '${result['chotuMessage'] ?? ''} $message',
+            'chotuMessage': '${result['chotuMessage'] ?? ''} $message'.trim(),
           };
         }
       }
 
-      // If user instructed to print KOT and no physical print job was processed from backend:
+      // If user asked for KOT/kitchen print and no print job succeeded from backend
+      // (for example, KOT was already saved earlier on the table or printed via explicit reprint):
       final intent = result['intent']?.toString() ?? '';
+      final statusStr = result['status']?.toString() ?? '';
+      final isExplicitKotRequest =
+          intent == 'SEND_KOT' || isKotPrintPhrase(speechText);
       if (!physicalKotPrinted &&
-          (intent == 'SEND_KOT' || isKotPrintPhrase(speechText))) {
-        final targetTable = _currentTableContext ??
+          !kotDeliveryUncertain &&
+          isExplicitKotRequest &&
+          statusStr != 'rejected' &&
+          statusStr != 'needs_confirmation') {
+        final targetTable =
+            _currentTableContext ??
             result['tableNumber']?.toString() ??
             tableNumber ??
             '';
-        final printed = await printKotDirectly(targetTable);
-        if (printed) {
-          final tableLabel =
-              targetTable.isNotEmpty ? 'Table $targetTable ka ' : '';
-          final kotSuccessMsg = '${tableLabel}KOT print bhej diya gaya hai.';
+        final fallbackOrderMap = result['order'] is Map
+            ? Map<String, dynamic>.from(result['order'] as Map)
+            : null;
+        final outcome = await printKotWithResult(
+          targetTable,
+          fallbackOrderMap: fallbackOrderMap,
+        );
+        if (outcome.status == KotPrintStatus.printed) {
           result = {
             ...result,
             'status': 'completed',
-            'chotuMessage': (result['chotuMessage'] != null &&
-                    (result['chotuMessage'] as String).isNotEmpty)
-                ? '${result['chotuMessage']} $kotSuccessMsg'
-                : kotSuccessMsg,
+            'kotPrinted': true,
+            'chotuMessage':
+                '${outcome.tableLabel}KOT connected printer par print ho gaya sir.',
+          };
+        } else if (outcome.status == KotPrintStatus.printerNotConnected &&
+            statusStr == 'completed') {
+          result = {
+            ...result,
+            'kotPrinted': false,
+            'printerNotConnected': true,
+            'chotuMessage':
+                '${outcome.tableLabel}KOT save hai, lekin koi printer connected nahi hai. Printer Settings se printer connect kijiye.',
+          };
+        } else if (outcome.status == KotPrintStatus.printFailed &&
+            statusStr == 'completed') {
+          result = {
+            ...result,
+            'kotPrinted': false,
+            'chotuMessage':
+                '${outcome.tableLabel}KOT save hai, lekin printer par print fail hua. Printer check kijiye.',
           };
         }
       }
@@ -526,78 +597,176 @@ class ChotuService extends ChangeNotifier {
   }
 
   static bool isKotPrintPhrase(String text) {
-    final lower = text.toLowerCase();
-    return (lower.contains('kot') || lower.contains('kitchen')) &&
-        (lower.contains('print') ||
-            lower.contains('nikal') ||
-            lower.contains('bhej') ||
-            lower.contains('send') ||
-            lower.contains('karo') ||
-            lower.contains('do') ||
-            lower.contains('kerdo') ||
-            lower.contains('kardo') ||
-            lower.contains('de'));
+    final normalized = normalizeSpeechText(text).toLowerCase();
+    if (normalized.isEmpty) return false;
+    if (RegExp(r'\b(?:mat|nahi|nahin|not|no|without)\b').hasMatch(normalized)) {
+      return false;
+    }
+    if (RegExp(r'\b(?:bill|invoice|settle|add|laga|hata|remove)\b')
+            .hasMatch(normalized) &&
+        !RegExp(r'\b(?:kot|kitchen)\b').hasMatch(normalized)) {
+      return false;
+    }
+    return (RegExp(r'\b(?:kot|kitchen|kitchin)\b').hasMatch(normalized) &&
+            (RegExp(
+                  r'\b(?:print|nikal|bhej|send|laga|generate|kar|karo|do|kerdo|kardo|de|reprint|dubara|dobara|slip|parchi|chahiye)\b',
+                ).hasMatch(normalized) ||
+                RegExp(
+                  r'^(?:table\s*\d+\s*(?:ka|ke|ki)?\s*)?\b(?:kot|kitchen|kitchin)\b(?:\s*(?:table\s*\d+)?)?$',
+                ).hasMatch(normalized))) ||
+        normalized.contains('kot print') ||
+        normalized.contains('print kot') ||
+        normalized.contains('kitchen order') ||
+        normalized.contains('kitchen slip') ||
+        normalized.contains('kot nikal');
   }
 
-  /// Physical KOT Print Fallback: Directly prints Kitchen Order Ticket to the
-  /// connected Bluetooth or Windows thermal printer for the target table.
-  Future<bool> printKotDirectly(String tableNumber) async {
+  /// Fast non-blocking probe to check whether any printer (LAN, Windows, or Bluetooth) is ready.
+  Future<bool> hasConnectedPrinter() async {
+    try {
+      final printer = BluetoothPrinterService();
+      final testConnected = await printer.checkConnectedTestOverride();
+      if (testConnected != null) {
+        return testConnected;
+      }
+      final kotRoute =
+          PrinterSettingsService().resolveRouteForRole(PrinterRole.kot);
+      if (kotRoute.primary != null &&
+          (kotRoute.primary!.isConnected ||
+              kotRoute.primary!.transport == PrinterTransport.network ||
+              kotRoute.primary!.transport == PrinterTransport.usb)) {
+        return true;
+      }
+      if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
+        return false;
+      }
+      return await printer.isConnected().timeout(
+            const Duration(milliseconds: 600),
+            onTimeout: () => false,
+          );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Physical KOT Print helper with structured printer & order diagnostics.
+  Future<KotPrintOutcome> printKotWithResult(
+    String tableNumber, {
+    Map<String, dynamic>? fallbackOrderMap,
+  }) async {
+    String resolvedNum = tableNumber
+        .replaceFirst(RegExp(r'^(?:table\s*|t[-\s]*)', caseSensitive: false), '')
+        .trim();
     try {
       final db = DatabaseService();
-      String resolvedNum = tableNumber
-          .replaceFirst(RegExp(r'^(?:table\s*|t[-\s]*)', caseSensitive: false), '')
-          .trim();
 
       // If no table was explicitly provided, auto-resolve to the currently active or occupied table
       if (resolvedNum.isEmpty) {
         final activeTables = db.tables.where(
-          (t) => t.status == TableStatus.runningKot || t.status == TableStatus.occupied,
+          (t) =>
+              t.status == TableStatus.runningKot ||
+              t.status == TableStatus.occupied,
         ).toList();
         if (activeTables.isNotEmpty) {
           resolvedNum = activeTables.first.tableNumber.toString();
-        } else if (db.orders.any((o) => o.status == OrderStatus.preparing || o.status == OrderStatus.pending)) {
+        } else if (db.orders.any(
+          (o) =>
+              o.status == OrderStatus.preparing ||
+              o.status == OrderStatus.pending,
+        )) {
           final running = db.orders.firstWhere(
-            (o) => o.status == OrderStatus.preparing || o.status == OrderStatus.pending,
+            (o) =>
+                o.status == OrderStatus.preparing ||
+                o.status == OrderStatus.pending,
           );
           resolvedNum = (running.tableNumber ?? '')
-              .replaceFirst(RegExp(r'^(?:table\s*|t[-\s]*)', caseSensitive: false), '')
+              .replaceFirst(
+                RegExp(r'^(?:table\s*|t[-\s]*)', caseSensitive: false),
+                '',
+              )
               .trim();
+        } else {
+          for (final t in db.tables) {
+            final tNum = t.tableNumber.toString();
+            if (db.getLiveTableCart('T-$tNum').isNotEmpty ||
+                db.getLiveTableCart(t.name).isNotEmpty ||
+                db.getChotuDraftCart('T-$tNum').isNotEmpty ||
+                db.getChotuDraftCart(t.name).isNotEmpty) {
+              resolvedNum = tNum;
+              break;
+            }
+          }
         }
       }
 
-      final targetFormatted = resolvedNum.isEmpty ? tableNumber : 'T-$resolvedNum';
+      final targetFormatted =
+          resolvedNum.isEmpty ? tableNumber : 'T-$resolvedNum';
 
       // 1. Look for existing running/preparing order for this table
       OrderModel? order = db.orders.where((o) {
-        if (o.status == OrderStatus.completed || o.status == OrderStatus.cancelled) return false;
+        if (o.status == OrderStatus.completed ||
+            o.status == OrderStatus.cancelled) {
+          return false;
+        }
         final t = (o.tableNumber ?? '')
-            .replaceFirst(RegExp(r'^(?:table\s*|t[-\s]*)', caseSensitive: false), '')
+            .replaceFirst(
+              RegExp(r'^(?:table\s*|t[-\s]*)', caseSensitive: false),
+              '',
+            )
             .trim();
         return resolvedNum.isNotEmpty && t == resolvedNum;
       }).firstOrNull;
+
+      if (order == null && fallbackOrderMap != null) {
+        try {
+          order = OrderModel.fromJson(fallbackOrderMap);
+        } catch (_) {}
+      }
 
       // 2. If no active order, check live table cart or Chotu draft cart
       List<CartItemModel> items = [];
       if (order != null && order.items.isNotEmpty) {
         items = order.items;
       } else {
-        items = db.getLiveTableCart(targetFormatted).isNotEmpty
-            ? db.getLiveTableCart(targetFormatted)
-            : (db.getLiveTableCart(tableNumber).isNotEmpty
-                ? db.getLiveTableCart(tableNumber)
-                : db.getChotuDraftCart(targetFormatted));
+        for (final key in {
+          targetFormatted,
+          tableNumber,
+          resolvedNum,
+          'Table $resolvedNum',
+        }) {
+          if (key.trim().isEmpty) continue;
+          final live = db.getLiveTableCart(key);
+          if (live.isNotEmpty) {
+            items = live;
+            break;
+          }
+          final draft = db.getChotuDraftCart(key);
+          if (draft.isNotEmpty) {
+            items = draft;
+            break;
+          }
+        }
       }
 
-      if (items.isEmpty && order == null) {
-        debugPrint('[ChotuService] No items to print for table $tableNumber (resolved: $resolvedNum)');
-        return false;
+      if (items.isEmpty && (order == null || order.items.isEmpty)) {
+        debugPrint(
+          '[ChotuService] No items to print for table $tableNumber (resolved: $resolvedNum)',
+        );
+        return KotPrintOutcome(
+          status: KotPrintStatus.noItems,
+          tableNumber: resolvedNum,
+        );
       }
 
       final printOrder = order ??
           OrderModel(
             id: 'kot_${DateTime.now().millisecondsSinceEpoch}',
-            orderNumber: resolvedNum.isNotEmpty ? 'KOT-$resolvedNum' : 'KOT-${DateTime.now().millisecondsSinceEpoch % 1000}',
-            tableNumber: resolvedNum.isNotEmpty ? 'Table $resolvedNum' : (tableNumber.isNotEmpty ? tableNumber : 'Table 01'),
+            orderNumber: resolvedNum.isNotEmpty
+                ? 'KOT-$resolvedNum'
+                : 'KOT-${DateTime.now().millisecondsSinceEpoch % 1000}',
+            tableNumber: resolvedNum.isNotEmpty
+                ? 'Table $resolvedNum'
+                : (tableNumber.isNotEmpty ? tableNumber : 'Table 01'),
             items: items,
             subtotal: items.fold(0.0, (s, i) => s + i.totalPrice),
             taxAmount: 0.0,
@@ -607,18 +776,56 @@ class ChotuService extends ChangeNotifier {
           );
 
       final printer = BluetoothPrinterService();
-      bool connected = await printer.isConnected();
+      final testConnected = await printer.checkConnectedTestOverride();
+      if (testConnected != null) {
+        if (!testConnected) {
+          return KotPrintOutcome(
+            status: KotPrintStatus.printerNotConnected,
+            tableNumber: resolvedNum,
+          );
+        }
+        final testSuccess = await printer.dispatchTestKotOverride(
+              order: printOrder,
+              restaurant: db.restaurant,
+              kotNumber: printOrder.orderNumber,
+            ) ??
+            true;
+        return KotPrintOutcome(
+          status: testSuccess
+              ? KotPrintStatus.printed
+              : KotPrintStatus.printFailed,
+          tableNumber: resolvedNum,
+        );
+      }
+
+      final kotRoute =
+          PrinterSettingsService().resolveRouteForRole(PrinterRole.kot);
+      bool connected = kotRoute.primary != null &&
+          (kotRoute.primary!.isConnected ||
+              kotRoute.primary!.transport == PrinterTransport.network ||
+              kotRoute.primary!.transport == PrinterTransport.usb);
+
       if (!connected) {
-        connected = await printer.autoConnectSavedPrinter();
+        connected = await printer.isConnected().timeout(
+              const Duration(milliseconds: 900),
+              onTimeout: () => false,
+            );
       }
       if (!connected) {
-        await Future.delayed(const Duration(milliseconds: 300));
-        connected = await printer.autoConnectSavedPrinter();
+        connected = await printer.autoConnectSavedPrinter().timeout(
+              const Duration(milliseconds: 1800),
+              onTimeout: () => false,
+            );
       }
 
       if (!connected) {
-        debugPrint('[ChotuService] Thermal printer is not connected for KOT print');
-        return false;
+        debugPrint(
+          '[ChotuService] Thermal printer is not connected for KOT print',
+        );
+        return KotPrintOutcome(
+          status: KotPrintStatus.printerNotConnected,
+          tableNumber: resolvedNum,
+        );
       }
 
       final success = await printer.printKOT(
@@ -629,11 +836,24 @@ class ChotuService extends ChangeNotifier {
       );
 
       debugPrint('[ChotuService] printKotDirectly success: $success');
-      return success;
+      return KotPrintOutcome(
+        status: success ? KotPrintStatus.printed : KotPrintStatus.printFailed,
+        tableNumber: resolvedNum,
+      );
     } catch (e) {
       debugPrint('[ChotuService] printKotDirectly error: $e');
-      return false;
+      return KotPrintOutcome(
+        status: KotPrintStatus.printFailed,
+        tableNumber: resolvedNum,
+      );
     }
+  }
+
+  /// Physical KOT Print Fallback: Directly prints Kitchen Order Ticket to the
+  /// connected Bluetooth, Network, or Windows thermal printer for the target table.
+  Future<bool> printKotDirectly(String tableNumber) async {
+    final outcome = await printKotWithResult(tableNumber);
+    return outcome.status == KotPrintStatus.printed;
   }
 
   /// Sends speech transcription payload to backend Chotu API
@@ -1344,9 +1564,20 @@ class ChotuService extends ChangeNotifier {
     }
 
     // A. Send KOT / Print KOT
-    if ((RegExp(r'\b(kot|kitchen|kitchin)\b', caseSensitive: false).hasMatch(lower) &&
-        RegExp(r'\b(bhej|print|laga|daal|generate|send|karo|do|nikal)\b', caseSensitive: false).hasMatch(lower)) ||
-        lower.contains('kot print') || lower.contains('print kot') || lower.contains('kitchen order') || lower.contains('kot nikalo')) {
+    if ((RegExp(r'\b(?:kot|kitchen|kitchin)\b', caseSensitive: false).hasMatch(lower) &&
+            (RegExp(
+                  r'\b(?:bhej|print|laga|daal|generate|send|kar|karo|do|nikal|reprint|dubara|dobara|slip|parchi|chahiye|de)\b',
+                  caseSensitive: false,
+                ).hasMatch(lower) ||
+                RegExp(
+                  r'^(?:table\s*\d+\s*(?:ka|ke|ki)?\s*)?\b(?:kot|kitchen|kitchin)\b(?:\s*(?:table\s*\d+)?)?$',
+                  caseSensitive: false,
+                ).hasMatch(lower))) ||
+        lower.contains('kot print') ||
+        lower.contains('print kot') ||
+        lower.contains('kitchen order') ||
+        lower.contains('kitchen slip') ||
+        lower.contains('kot nikal')) {
       return ChotuParsedCommand(
         intent: 'SEND_KOT',
         tableNumber: resolvedTable,
@@ -1357,11 +1588,40 @@ class ChotuService extends ChangeNotifier {
       );
     }
 
-    // B. Bill / Save & Print / Settle Order / Checkout / Payment
-    if (lower.contains('bill print') || lower.contains('print bill') || lower.contains('settle order') || lower.contains('settle') ||
-        lower.contains('save and print') || lower.contains('save & print') || lower.contains('checkout') ||
-        ((lower.contains('bill') || lower.contains('payment') || lower.contains('paisa') || lower.contains('hisab')) &&
-         (lower.contains('bana') || lower.contains('print') || lower.contains('generate') || lower.contains('karo') || lower.contains('do') || lower.contains('nikal') || lower.contains('le') || lower.contains('settle')))) {
+    // B1. Settle / Complete Order
+    if (RegExp(
+      r'\b(?:settle|checkout|complete\s+(?:the\s+)?order|finish\s+(?:the\s+)?order|hisab\s*(?:clear|band|chukta|final|done)|khata\s*band|bill\s*(?:chukta|clear|band|close|settled|bhar)|table\s*(?:band|close|clear\s*kar)|payment\s*(?:done|received|mil\s*gaya|ho\s*gaya|clear))\b',
+      caseSensitive: false,
+    ).hasMatch(lower)) {
+      String? method;
+      if (RegExp(r'\b(?:cash|nakad|naqad|rupaye|rupaiye)\b', caseSensitive: false).hasMatch(lower)) {
+        method = 'cash';
+      } else if (RegExp(r'\b(?:upi|gpay|google\s*pay|phonepe|paytm|qr|online|scan)\b', caseSensitive: false).hasMatch(lower)) {
+        method = 'upi';
+      } else if (RegExp(r'\b(?:card|debit|credit|swipe|pos\s*machine)\b', caseSensitive: false).hasMatch(lower)) {
+        method = 'card';
+      }
+      final confirmed = RegExp(
+        r'\b(?:received|mil\s*gaya|aa\s*gaya|le\s*liya|ho\s*gaya|paid|chukta|bhar\s*diya)\b',
+        caseSensitive: false,
+      ).hasMatch(lower);
+      return ChotuParsedCommand(
+        intent: 'COMPLETE_ORDER',
+        tableNumber: resolvedTable,
+        paymentMethod: method,
+        paymentConfirmed: confirmed,
+        confidence: 0.97,
+        chotuResponse: resolvedTable != null
+            ? 'Table $resolvedTable settle karne ke liye ready hai sir.'
+            : 'Order settle karne ke liye kaunsi table aur payment mode confirm karein?',
+      );
+    }
+
+    // B2. Bill / Save & Print
+    if (lower.contains('bill print') || lower.contains('print bill') ||
+        lower.contains('save and print') || lower.contains('save & print') ||
+        ((lower.contains('bill') || lower.contains('invoice') || lower.contains('paisa') || lower.contains('hisab')) &&
+         (lower.contains('bana') || lower.contains('print') || lower.contains('generate') || lower.contains('karo') || lower.contains('do') || lower.contains('nikal') || lower.contains('de') || lower.contains('dikha')))) {
       return ChotuParsedCommand(
         intent: 'GENERATE_BILL',
         tableNumber: resolvedTable,
@@ -1516,8 +1776,9 @@ class ChotuService extends ChangeNotifier {
     }
 
     // I. Remove Item (e.g. "butter naan hata do", "1 chai cancel karo")
-    if (lower.contains('hata do') || lower.contains('hatao') || lower.contains('remove') ||
-        lower.contains('delete') || lower.contains('kam kar do') || lower.contains('nikal do') || lower.contains('cancel karo')) {
+    if (!RegExp(r'\b(?:kot|kitchen|bill|invoice|parchi|settle)\b', caseSensitive: false).hasMatch(lower) &&
+        (lower.contains('hata do') || lower.contains('hatao') || lower.contains('remove') ||
+            lower.contains('delete') || lower.contains('kam kar do') || lower.contains('nikal do') || lower.contains('cancel karo'))) {
       int removeQty = 1;
       final qm = RegExp(r'\b(\d+)\s+([a-zA-Z\s]+?)\s+(?:hata|remove|kam|nikal|cancel)\b', caseSensitive: false).firstMatch(lower);
       if (qm != null) {
@@ -1632,9 +1893,25 @@ class ChotuService extends ChangeNotifier {
     );
   }
 
-  /// Fast local number normalization for offline fallback
-  String _localNormalize(String text) {
+  /// Fast local phonetic & number normalization for offline fallback and KOT detection.
+  static String normalizeSpeechText(String text) {
     String clean = text.trim();
+    if (clean.isEmpty) return '';
+
+    // 0. Devanagari POS keywords & acoustic abbreviations
+    clean = clean
+        .replaceAll(
+          RegExp(r'(?:के[\s.]*ओ[\s.]*टी\.?|केओटी|कैओटी|क्यूटी|कॉट|कोट)'),
+          'kot',
+        )
+        .replaceAll(RegExp(r'(?:सैटल|सेटल)'), 'settle')
+        .replaceAll(RegExp(r'(?:नक़द|नकद)'), 'cash')
+        .replaceAll(RegExp(r'(?:यूपीआई|यू\s*पी\s*आई)'), 'upi')
+        .replaceAll(RegExp(r'\bk[.\s-]*o[.\s-]*t\b', caseSensitive: false), 'kot')
+        .replaceAll(RegExp(r'\bu[.\s-]*p[.\s-]*i\b', caseSensitive: false), 'upi')
+        .replaceAll(RegExp(r'\b(?:phone\s*pe|google\s*pay|g\s*pay|paytm)\b', caseSensitive: false), 'upi')
+        .replaceAll(RegExp(r'\b(?:debit|credit)\s+card\b', caseSensitive: false), 'card')
+        .replaceAll(RegExp(r'\b(?:nakad|naqad)\b', caseSensitive: false), 'cash');
 
     // 1. Normalize Devanagari numerals (०-९)
     const devanagariDigits = {
@@ -1679,10 +1956,21 @@ class ChotuService extends ChangeNotifier {
     // 3. Transliterate Devanagari Hindi text to Roman
     clean = _transliterateDevanagari(clean);
 
+    // 3b. Phonetic STT mishearing cleanup for KOT & Settle
+    clean = clean
+        .replaceAll(RegExp(r'\b(?:k\s*[-.]?\s*o\s*[-.]?\s*t|key\s*o\s*t|kaioti|kyoti)\b', caseSensitive: false), 'kot')
+        .replaceAll(RegExp(r'^(?:coat|caught|qot|kaot|koat|kiot)$', caseSensitive: false), 'kot')
+        .replaceAll(RegExp(r'\b(?:coat|caught|qot|kaot|koat|kiot)\b(?=\s*(?:nikal|print|bhej|send|laga|bana|kitchen|table|parchi|slip|kar|karo|do|$))', caseSensitive: false), 'kot')
+        .replaceAllMapped(
+          RegExp(r'(\b(?:kot|kitchen|table(?:\s*\d+)?|print|nikal|bhej|send|parchi)\b[^\n]{0,24})\b(?:coat|caught|qot|kaot|koat|kiot)\b', caseSensitive: false),
+          (m) => '${m.group(1)}kot',
+        )
+        .replaceAll(RegExp(r'\b(?:setal|satel|sattel|settel|setle)\b', caseSensitive: false), 'settle');
+
     // 4. Protect Hindi imperative verbs ending in 'do'
     final verbDoMap = <String, String>{};
     clean = clean.replaceAllMapped(
-      RegExp(r'\b(laga|kar|bana|hata|de|bhej|daal|rakh|nikal|le)\s+do\b', caseSensitive: false),
+      RegExp(r'\b(laga|kar|bana|hata|de|bhej|daal|rakh|nikal|le|settle|print|band|clear|bhar)\s+do\b', caseSensitive: false),
       (match) {
         final placeholder = '__VERB_${verbDoMap.length}__';
         verbDoMap[placeholder] = match.group(0)!;
@@ -1738,6 +2026,9 @@ class ChotuService extends ChangeNotifier {
 
     return clean;
   }
+
+  /// Fast local number normalization for offline fallback
+  String _localNormalize(String text) => normalizeSpeechText(text);
 
   void clearHistory() {
     _history.clear();

@@ -177,4 +177,65 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'section chips and empty/order texts stay readable under dark app theme and Add New Item fires callback',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      CustomerOrderTrackingModel? appendedFromCallback;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true),
+          home: CustomerMyOrdersScreen(
+            order: receipt.copyWith(status: 'preparing', currentStepIndex: 1),
+            restaurant: restaurant,
+            tableCode: 'T01',
+            themeColor: const Color(0xFF064CF5),
+            onAddNewItem: (order) => appendedFromCallback = order,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Surrounding light porcelain theme overrides host dark theme
+      expect(
+        Theme.of(tester.element(find.text('Active'))).brightness,
+        Brightness.light,
+      );
+
+      final activeChip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Active'),
+      );
+      final completedChip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Completed'),
+      );
+      final cancelledChip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Cancelled'),
+      );
+      expect(activeChip.selectedColor, const Color(0xFF064CF5));
+      expect(completedChip.backgroundColor, Colors.white);
+      expect(cancelledChip.backgroundColor, Colors.white);
+      expect(completedChip.labelStyle?.color, const Color(0xFF0F172A));
+      expect(cancelledChip.labelStyle?.color, const Color(0xFF0F172A));
+
+      // Tapping Completed displays crisp dark slate empty state text on light surface
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Completed'));
+      await tester.pumpAndSettle();
+      final emptyText = tester.widget<Text>(
+        find.text('No completed orders in this tracking view.'),
+      );
+      expect(emptyText.style?.color, const Color(0xFF334155));
+
+      // Return to Active and tap Add New Item button
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Active'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add New Item'), findsOneWidget);
+      await tester.tap(find.text('Add New Item'));
+      await tester.pumpAndSettle();
+      expect(appendedFromCallback?.orderId, receipt.orderId);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

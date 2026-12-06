@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../database/database_service.dart';
-import '../models/order_model.dart';
 import 'chotu_service.dart';
 
 class ChotuGeminiClient {
@@ -13,9 +12,8 @@ class ChotuGeminiClient {
 
   /// Candidate Gemini models in priority order (Current fast flash models)
   static const List<String> _candidateModels = [
-    'gemini-3.5-flash-lite',
-    'gemini-3.5-flash',
-    'gemini-3.8-flash',
+    'gemini-2.0-flash',
+    'gemini-1.5-flash',
   ];
 
   /// Checks if Gemini API key is configured
@@ -98,15 +96,16 @@ SUPPORTED INTENTS:
 2. "REMOVE_ITEM": Removing or reducing items from the table cart.
 3. "UPDATE_QUANTITY": Changing item quantity (e.g. "Butter Naan 4 kar do").
 4. "SEND_KOT": Printing or sending Kitchen Order Ticket to kitchen (e.g. "KOT bhej do", "kitchen mein send karo").
-5. "GENERATE_BILL": Generating customer bill or bill settlement (e.g. "Table 4 ka bill banao", "hisab karo").
-6. "CLEAR_CART": Clearing table cart (e.g. "Table clear kar do").
-7. "APPLY_DISCOUNT": Applying percent or flat discount (e.g. "10% discount laga do").
-8. "SWITCH_TABLE": Switching to another table (e.g. "Table 3 pe jao").
-9. "SET_CUSTOMER_DETAILS": Attaching customer name or phone number.
-10. "SET_ORDER_TYPE": dineIn, takeaway, or delivery.
-11. "CHECK_ITEM_AVAILABILITY": Checking if an item is available.
-12. "VIEW_TABLE_ORDER": Checking current order on a table.
-13. "CHAT": When the user talks with Chotu, greets Chotu, asks menu suggestions, chef recommendations, general questions, jokes, or chit-chat.
+5. "GENERATE_BILL": Generating customer bill (e.g. "Table 4 ka bill banao", "bill print karo").
+6. "COMPLETE_ORDER": Settling / closing table order with payment mode ("cash" | "upi" | "card") when user says "settle", "setal", "hisab clear", "khata band", "payment done".
+7. "CLEAR_CART": Clearing table cart (e.g. "Table clear kar do").
+8. "APPLY_DISCOUNT": Applying percent or flat discount (e.g. "10% discount laga do").
+9. "SWITCH_TABLE": Switching to another table (e.g. "Table 3 pe jao").
+10. "SET_CUSTOMER_DETAILS": Attaching customer name or phone number.
+11. "SET_ORDER_TYPE": dineIn, takeaway, or delivery.
+12. "CHECK_ITEM_AVAILABILITY": Checking if an item is available.
+13. "VIEW_TABLE_ORDER": Checking current order on a table.
+14. "CHAT": When the user talks with Chotu, greets Chotu, asks menu suggestions, chef recommendations, general questions, jokes, or chit-chat.
     - Examples:
       * "Namaste Chotu kaise ho?" -> intent: "CHAT", chotu_response: "Namaste sir! Main badhiya hoon. Boliye aaj kya order lena hai?"
       * "Menu mein kya special hai?" -> intent: "CHAT", chotu_response: "Sir hamare yahan ke top items bohot popular hain! Kya aapke liye kuch special laga du?"
@@ -120,7 +119,7 @@ RULES FOR "chotu_response":
 
 REQUIRED STRICT JSON OUTPUT SCHEMA:
 {
-  "intent": "ADD_ITEM" or "REMOVE_ITEM" or "UPDATE_QUANTITY" or "SEND_KOT" or "GENERATE_BILL" or "CLEAR_CART" or "APPLY_DISCOUNT" or "SWITCH_TABLE" or "SET_CUSTOMER_DETAILS" or "SET_ORDER_TYPE" or "CHECK_ITEM_AVAILABILITY" or "VIEW_TABLE_ORDER" or "CHAT",
+  "intent": "ADD_ITEM" or "REMOVE_ITEM" or "UPDATE_QUANTITY" or "SEND_KOT" or "GENERATE_BILL" or "COMPLETE_ORDER" or "CLEAR_CART" or "APPLY_DISCOUNT" or "SWITCH_TABLE" or "SET_CUSTOMER_DETAILS" or "SET_ORDER_TYPE" or "CHECK_ITEM_AVAILABILITY" or "VIEW_TABLE_ORDER" or "CHAT",
   "table_number": "4",
   "table_context_missing": false,
   "items": [
@@ -187,7 +186,7 @@ Output pure JSON only. Do not add markdown codeblocks.
           url,
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(requestPayload),
-        ).timeout(const Duration(milliseconds: 15000));
+        ).timeout(const Duration(milliseconds: 4500));
 
         if (response.statusCode != 200) {
           debugPrint('[ChotuGeminiClient] Model $model returned status ${response.statusCode}: ${response.body}');

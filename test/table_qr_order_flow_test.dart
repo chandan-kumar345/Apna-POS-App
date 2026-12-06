@@ -3,6 +3,7 @@ import 'package:apna_pos/core/models/restaurant_model.dart';
 import 'package:apna_pos/core/network/api_client.dart';
 import 'package:apna_pos/features/storefront/models/storefront_model.dart';
 import 'package:apna_pos/features/storefront/models/table_qr_bill.dart';
+import 'package:apna_pos/features/storefront/screens/customer_my_orders_screen.dart';
 import 'package:apna_pos/features/storefront/screens/table_qr_order_screen.dart';
 import 'package:apna_pos/features/storefront/widgets/online_order_flow_widgets.dart';
 import 'package:apna_pos/features/storefront/widgets/storefront_product_detail_sheet.dart';
@@ -471,6 +472,93 @@ void main() {
       await tap(tester, find.text('Explore menu'));
       expect(find.text('Search pizzas, sides & drinks'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'customer can tap Add New Item on active table tracking screen and append items onto same table order',
+    (tester) async {
+      DatabaseService().orders.clear();
+      final dio = ApiClient().dio;
+      final original = dio.httpClientAdapter;
+      final interceptors = List.of(dio.interceptors);
+      final api = StorefrontOrderAdapter();
+      dio.interceptors.clear();
+      dio.httpClientAdapter = api;
+      addTearDown(() {
+        dio.httpClientAdapter = original;
+        dio.interceptors.addAll(interceptors);
+      });
+
+      await open(tester);
+      await tap(tester, find.text('Explore menu'));
+      await tap(tester, find.text('+ ADD').first); // Pizza ₹399 + 5% tax = ₹418.95
+      await tap(tester, find.text('View cart'));
+      await tap(tester, find.text('Place order • ₹418.95'));
+
+      // Guest checkout on first order
+      await tap(tester, find.text('Continue as guest'));
+      await tester.enterText(
+        find.byKey(const ValueKey('qr-guest-name')),
+        'Aman',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('qr-guest-phone')),
+        '9876543210',
+      );
+      await tap(tester, find.text('Continue'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(api.requests, hasLength(1));
+      final firstOrderNumber = api.requests.first['orderNumber'] as String;
+
+      // Print / verify tracking screen opened cleanly without order error
+      expect(
+        find.textContaining('could not', findRichText: true),
+        findsNothing,
+      );
+      expect(find.byType(CustomerMyOrdersScreen), findsOneWidget);
+      expect(find.text('My Orders'), findsOneWidget);
+      expect(find.text('Add New Item'), findsOneWidget);
+      expect(find.text(pizza.name), findsOneWidget);
+
+      // Tap Add New Item -> returns to menu with active table banner
+      await tap(tester, find.text('Add New Item'));
+      expect(
+        find.text('Adding items to Table T01 • $firstOrderNumber'),
+        findsOneWidget,
+      );
+
+      // Add Garlic Bread (₹149 + 5% tax = ₹156.45) and place order again
+      await tap(tester, find.text('+ ADD').last);
+      await tap(tester, find.text('View cart'));
+      expect(
+        find.text('Items will be added to Table T01 order $firstOrderNumber'),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('Place order • ₹156.45'));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+
+      // Second order submits directly (no re-login) with existingOrderId/Number
+      expect(api.requests, hasLength(2));
+      expect(
+        api.requests.last,
+        containsPair('existingOrderId', StorefrontOrderAdapter.orderId),
+      );
+      expect(
+        api.requests.last,
+        containsPair('existingOrderNumber', firstOrderNumber),
+      );
+
+      // Merged tracking screen displays both items together
+      expect(find.text('My Orders'), findsOneWidget);
+      expect(find.text(pizza.name), findsOneWidget);
+      expect(find.text(side.name), findsOneWidget);
+      expect(find.text(firstOrderNumber), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 }

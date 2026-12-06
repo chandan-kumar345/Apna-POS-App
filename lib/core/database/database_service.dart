@@ -1858,12 +1858,39 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           orElse: () => orders[idx].status,
         );
         final isPaid = statusStr == 'completed' || data['paymentStatus'] == 'paid' || data['isPaid'] == true;
-        orders[idx] = orders[idx].copyWith(
+        OrderModel? incomingOrder;
+        if (data['order'] is Map) {
+          try {
+            incomingOrder = OrderModel.fromJson(Map<String, dynamic>.from(data['order'] as Map));
+          } catch (_) {}
+        }
+        final existingOrder = orders[idx];
+        List<CartItemModel>? updatedItems;
+        if (incomingOrder != null && incomingOrder.items.isNotEmpty) {
+          final existingKotByKey = <String, int>{
+            for (final line in existingOrder.items)
+              '${line.item.name.trim().toLowerCase()}|${line.note?.trim() ?? ''}': line.kotQuantity,
+          };
+          updatedItems = incomingOrder.items.map((line) {
+            final key = '${line.item.name.trim().toLowerCase()}|${line.note?.trim() ?? ''}';
+            final prevKot = existingKotByKey[key] ?? 0;
+            return line.copyWith(kotQuantity: prevKot.clamp(0, line.quantity));
+          }).toList();
+        }
+        orders[idx] = existingOrder.copyWith(
           status: newStatus,
           isSynced: true,
-          paymentStatus: isPaid ? 'paid' : orders[idx].paymentStatus,
-          isPaid: isPaid ? true : orders[idx].isPaid,
+          paymentStatus: isPaid ? 'paid' : existingOrder.paymentStatus,
+          isPaid: isPaid ? true : existingOrder.isPaid,
+          items: updatedItems,
+          subtotal: incomingOrder?.subtotal,
+          taxAmount: incomingOrder?.taxAmount,
+          discountAmount: incomingOrder?.discountAmount,
+          totalAmount: incomingOrder != null && incomingOrder.totalAmount > 0 ? incomingOrder.totalAmount : null,
         );
+        if (updatedItems != null) {
+          _reconcileTablesWithRunningOrders();
+        }
         _saveOrdersToPrefs();
 
         if (newStatus == OrderStatus.completed || newStatus == OrderStatus.cancelled) {
@@ -3701,6 +3728,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     RestaurantModel current,
     Map<String, dynamic> psMap, {
     String? upiId,
+    bool? paytmConnected,
+    bool? storefrontUpiAvailable,
+    String? upiGatewayProvider,
   }) {
     final cleanUpi = (upiId ?? '').trim();
     final effectiveLegacyUpi = cleanUpi.isNotEmpty ? cleanUpi : current.upiId;
@@ -3717,6 +3747,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     return current.copyWith(
       upiId: resolvedPrimaryUpi,
       paymentSettings: parsed,
+      paytmConnected: paytmConnected ?? current.paytmConnected,
+      storefrontUpiAvailable: storefrontUpiAvailable ?? current.storefrontUpiAvailable,
+      upiGatewayProvider: upiGatewayProvider ?? current.upiGatewayProvider,
     );
   }
 
@@ -3730,6 +3763,10 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       current,
       psMap,
       upiId: data['upiId']?.toString(),
+      paytmConnected: data['paytmConnected'] is bool ? data['paytmConnected'] as bool : null,
+      storefrontUpiAvailable:
+          data['storefrontUpiAvailable'] is bool ? data['storefrontUpiAvailable'] as bool : null,
+      upiGatewayProvider: data['upiGatewayProvider']?.toString(),
     );
     await _saveRestaurantToPrefs();
     notifyListeners();
@@ -3744,10 +3781,18 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           : null;
       if (data != null && data['paymentSettings'] is Map && restaurant != null) {
         final psMap = Map<String, dynamic>.from(data['paymentSettings'] as Map);
+        final paytmStatus = data['paytmStatus'] is Map
+            ? Map<String, dynamic>.from(data['paytmStatus'] as Map)
+            : null;
         restaurant = _mergePaymentPayloadIntoRestaurant(
           restaurant!,
           psMap,
           upiId: data['upiId']?.toString(),
+          paytmConnected: data['paytmConnected'] == true || paytmStatus?['connected'] == true,
+          storefrontUpiAvailable: data['storefrontUpiAvailable'] is bool
+              ? data['storefrontUpiAvailable'] as bool
+              : null,
+          upiGatewayProvider: data['upiGatewayProvider']?.toString(),
         );
         await _saveRestaurantToPrefs();
         notifyListeners();
@@ -3756,6 +3801,86 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('[DatabaseService.fetchPaymentSettings] error: $e');
       return restaurant;
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchPaytmGatewayStatus() async {
+    if (!await _authService.isAuthenticated()) {
+      return {
+        'connected': restaurant?.paytmConnected == true,
+        'upiId': restaurant?.upiId ?? '',
+        'environment': 'production',
+        'midMasked': '',
+      };
+    }
+    final res = await ApiClient().get(ApiEndpoints.paymentSettingsPaytm);
+    final data = res is Map && res['data'] is Map
+        ? Map<String, dynamic>.from(res['data'] as Map)
+        : <String, dynamic>{};
+    if (restaurant != null) {
+      final isConn = data['connected'] == true;
+      restaurant = restaurant!.copyWith(
+        paytmConnected: isConn,
+        storefrontUpiAvailable: isConn ? true : restaurant!.storefrontUpiAvailable,
+        upiGatewayProvider: isConn ? 'paytm' : restaurant!.upiGatewayProvider,
+      );
+      await _saveRestaurantToPrefs();
+      notifyListeners();
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> connectPaytmGateway({
+    required String upiId,
+    required String mid,
+    required String merchantKey,
+    String environment = 'production',
+  }) async {
+    final res = await ApiClient().post(
+      ApiEndpoints.paymentSettingsPaytm,
+      data: {
+        'upiId': upiId.trim().toLowerCase(),
+        'mid': mid.trim(),
+        'merchantKey': merchantKey.trim(),
+        'environment': environment,
+      },
+    );
+    final data = res is Map && res['data'] is Map
+        ? Map<String, dynamic>.from(res['data'] as Map)
+        : <String, dynamic>{};
+    if (restaurant != null) {
+      final cleanUpi = upiId.trim().toLowerCase();
+      final nextPs = restaurant!.paymentSettings.copyWith(
+        configured: true,
+        profile: restaurant!.paymentSettings.profile.copyWith(
+          onlinePaymentEnabled: true,
+          gatewayType: 'upi',
+          upiId: cleanUpi,
+        ),
+      );
+      restaurant = restaurant!.copyWith(
+        upiId: cleanUpi,
+        paymentSettings: nextPs,
+        paytmConnected: data['connected'] != false,
+        storefrontUpiAvailable: true,
+        upiGatewayProvider: 'paytm',
+      );
+      await _saveRestaurantToPrefs();
+      await _firestoreService.saveRestaurant(restaurant!);
+      notifyListeners();
+    }
+    return data;
+  }
+
+  Future<void> disconnectPaytmGateway() async {
+    await ApiClient().delete(ApiEndpoints.paymentSettingsPaytm);
+    if (restaurant != null) {
+      restaurant = restaurant!.copyWith(
+        paytmConnected: false,
+        upiGatewayProvider: restaurant!.upiGatewayProvider == 'paytm' ? '' : restaurant!.upiGatewayProvider,
+      );
+      await _saveRestaurantToPrefs();
+      notifyListeners();
     }
   }
 
@@ -3793,10 +3918,20 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           : null;
       if (data != null && data['paymentSettings'] is Map) {
         final psMap = Map<String, dynamic>.from(data['paymentSettings'] as Map);
+        final paytmStatus = data['paytmStatus'] is Map
+            ? Map<String, dynamic>.from(data['paytmStatus'] as Map)
+            : null;
         localUpdated = _mergePaymentPayloadIntoRestaurant(
           localUpdated,
           psMap,
           upiId: data['upiId']?.toString(),
+          paytmConnected: data['paytmConnected'] is bool
+              ? data['paytmConnected'] as bool
+              : (paytmStatus?['connected'] is bool ? paytmStatus!['connected'] as bool : null),
+          storefrontUpiAvailable: data['storefrontUpiAvailable'] is bool
+              ? data['storefrontUpiAvailable'] as bool
+              : null,
+          upiGatewayProvider: data['upiGatewayProvider']?.toString(),
         );
       }
     }
@@ -6746,6 +6881,85 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     return completedOrder;
   }
 
+  /// Marks an already-verified PAID order (e.g. Storefront UPI) as Completed
+  /// without re-collecting payment or overwriting payment method/UTR metadata.
+  Future<OrderModel?> completePaidOrder(String orderId) async {
+    final index = orders.indexWhere((o) => o.id == orderId || o.orderNumber == orderId);
+    if (index < 0) return null;
+    final current = orders[index];
+    final completedOrder = current.copyWith(
+      status: OrderStatus.completed,
+      paymentStatus: 'paid',
+      isPaid: true,
+      isSynced: false,
+      paymentMethod: current.paymentMethod.trim().isNotEmpty ? current.paymentMethod : 'UPI',
+    );
+    orders[index] = completedOrder;
+
+    markOrderDismissed(completedOrder.id, completedOrder.orderNumber);
+    _prefs?.remove('pending_incoming_order_payload');
+
+    if (completedOrder.tableNumber != null && completedOrder.tableNumber!.trim().isNotEmpty) {
+      clearTableCartAndFree(completedOrder.tableNumber);
+    }
+
+    if (completedOrder.customerPhone != null && completedOrder.customerPhone!.trim().isNotEmpty) {
+      saveCustomer(
+        name: (completedOrder.customerName != null && completedOrder.customerName!.trim().isNotEmpty)
+            ? completedOrder.customerName!.trim()
+            : 'Customer',
+        phone: completedOrder.customerPhone!.trim(),
+        address: (completedOrder.deliveryAddress != null && completedOrder.deliveryAddress!.trim().isNotEmpty)
+            ? completedOrder.deliveryAddress!.trim()
+            : null,
+      );
+    }
+
+    try {
+      _firestoreService.updateStorefrontOrderStatus(
+        completedOrder.id,
+        OrderStatus.completed.name,
+        3,
+      );
+    } catch (_) {}
+
+    notifyListeners();
+    _saveOrdersToPrefs();
+
+    try {
+      if (await _authService.isAuthenticated()) {
+        final targetApiId = completedOrder.id.length == 24
+            ? completedOrder.id
+            : (completedOrder.orderNumber.isNotEmpty ? completedOrder.orderNumber : completedOrder.id);
+        final res = await _orderService.completePaidOrder(targetApiId);
+        if (res != null && res['order'] is Map) {
+          final serverOrder = OrderModel.fromJson(Map<String, dynamic>.from(res['order'] as Map));
+          final idx = orders.indexWhere((o) => o.id == completedOrder.id || o.orderNumber == completedOrder.orderNumber);
+          if (idx >= 0) {
+            orders[idx] = serverOrder.copyWith(
+              isSynced: true,
+              items: serverOrder.items.isNotEmpty ? serverOrder.items : completedOrder.items,
+            );
+            await _saveOrdersToPrefs();
+            notifyListeners();
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[DatabaseService.completePaidOrder] API fallback notice: $e');
+      try {
+        if (await _authService.isAuthenticated()) {
+          await _orderService.updateOrderStatus(completedOrder.id, OrderStatus.completed);
+        }
+      } catch (_) {}
+    }
+
+    return orders.firstWhere(
+      (o) => o.id == completedOrder.id || o.orderNumber == completedOrder.orderNumber,
+      orElse: () => completedOrder,
+    );
+  }
+
   Future<void> completeOrderPayment(
     String orderId,
     String paymentMethod, {
@@ -7087,6 +7301,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> saveOrdersToPrefs({bool immediate = false}) async {
     orders = _pruneOldTerminalOrders(deduplicateOrdersList(orders));
+    if (_prefs == null && !immediate) {
+      return;
+    }
     if (immediate) {
       _saveOrdersDebounceTimer?.cancel();
       _saveOrdersDebounceTimer = null;

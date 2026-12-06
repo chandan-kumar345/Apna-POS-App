@@ -302,6 +302,24 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
     }
   }
 
+  Future<void> _completePaidOrder() async {
+    if (_order == null) return;
+    final completedOrder = await _db.completePaidOrder(_order!.id);
+    if (!mounted) return;
+    if (completedOrder != null) {
+      setState(() {
+        _order = completedOrder;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Order #${completedOrder.orderNumber} completed (Paid)!'),
+          backgroundColor: const Color(0xFF16A34A),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Future<void> _cancelOrder() async {
     if (_order == null) return;
     final order = _order!;
@@ -1117,6 +1135,42 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
                         SizedBox(width: 6),
                         Text(
                           'Accept Order',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ] else if (order.isPaid && effectiveStatus != OrderStatus.completed && effectiveStatus != OrderStatus.cancelled) ...[
+              Expanded(
+                child: InkWell(
+                  onTap: _completePaidOrder,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF16A34A),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF16A34A).withValues(alpha: 0.3),
+                          offset: const Offset(0, 3),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.check_circle_rounded, size: 16, color: Colors.white),
+                        SizedBox(width: 6),
+                        Text(
+                          'Complete Paid',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,

@@ -426,10 +426,8 @@ class StorefrontService {
     final bool isDineIn =
         orderType == OrderType.dineIn ||
         (tableNumber != null && tableNumber.trim().isNotEmpty);
-    final bool resolvedIsPaid = isDineIn ? false : (paymentMethod == 'UPI');
-    final String resolvedPaymentStatus = isDineIn
-        ? 'pending'
-        : (resolvedIsPaid ? 'paid' : 'pending');
+    const bool resolvedIsPaid = false;
+    const String resolvedPaymentStatus = 'pending';
     final String resolvedPaymentMethod = isDineIn
         ? 'Pay at Counter / Table'
         : paymentMethod;

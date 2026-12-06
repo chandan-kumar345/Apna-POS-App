@@ -155,8 +155,11 @@ function normalizeSpokenText(text) {
   if (!text || typeof text !== 'string') return '';
   let clean = text.trim();
   clean = clean.replace(/^(?:हेलो|हैलो|हे)\s+छोट[ूु][,।\s]*/u, '');
-  // Resolve spaced/acoustic POS abbreviations before number normalization.
-  clean = clean.replace(/\bk[.\s-]*o[.\s-]*t\b/gi, 'kot')
+  // Resolve spaced/acoustic POS abbreviations & Devanagari KOT/Settle tokens before number normalization.
+  clean = clean
+    .replace(/(?<![\p{L}\p{N}])(?:के[\s.]*ओ[\s.]*टी\.?|केओटी|कैओटी|क्यूटी|कॉट|कोट)(?![\p{L}\p{N}])/gu, 'kot')
+    .replace(/(?<![\p{L}\p{N}])(?:सैटल|सेटल)(?![\p{L}\p{N}])/gu, 'settle')
+    .replace(/\bk[.\s-]*o[.\s-]*t\b/gi, 'kot')
     .replace(/\bu[.\s-]*p[.\s-]*i\b/gi, 'upi')
     .replace(/\b(?:phone\s*pe|google\s*pay|g\s*pay|paytm)\b/gi, 'upi')
     .replace(/\b(?:debit|credit)\s+card\b/gi, 'card')
@@ -215,6 +218,14 @@ function normalizeSpokenText(text) {
   }
   clean = transliterateDevanagari(clean);
 
+  // 3b. Phonetic / STT normalization for POS domain terms (KOT, Settle, Payment)
+  clean = clean
+    .replace(/\b(?:k\s*[-.]?\s*o\s*[-.]?\s*t|key\s*o\s*t|kaioti|kyoti)\b/gi, 'kot')
+    .replace(/^(?:coat|caught|qot|kaot|koat|kiot)$/gi, 'kot')
+    .replace(/\b(?:coat|caught|qot|kaot|koat|kiot)\b(?=\s*(?:nikal|print|bhej|send|laga|bana|kitchen|table|parchi|slip|kar|karo|do|$))/gi, 'kot')
+    .replace(/(\b(?:kot|kitchen|table(?:\s*\d+)?|print|nikal|bhej|send|parchi)\b[^\n]{0,24})\b(?:coat|caught|qot|kaot|koat|kiot)\b/gi, '$1kot')
+    .replace(/\b(?:setal|satel|sattel|settel|setle)\b/gi, 'settle');
+
   const tens = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
   const units = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
   clean = clean.replace(/\b(twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety)[ -]+(one|two|three|four|five|six|seven|eight|nine)\b/gi,
@@ -223,7 +234,7 @@ function normalizeSpokenText(text) {
 
   // 4. Protect Hindi imperative verbs ending in 'do' (e.g. laga do, kar do, bana do, bhej do, hata do)
   const verbDoMap = [];
-  clean = clean.replace(/\b(laga|kar|bana|hata|de|bhej|daal|rakh|nikal|le)\s+do\b/gi, (match, p1) => {
+  clean = clean.replace(/\b(laga|kar|bana|hata|de|bhej|daal|rakh|nikal|le|settle|print|band)\s+do\b/gi, (match, p1) => {
     const placeholder = `__VERB_${verbDoMap.length}__`;
     verbDoMap.push({ placeholder, original: `${p1} do` });
     return placeholder;

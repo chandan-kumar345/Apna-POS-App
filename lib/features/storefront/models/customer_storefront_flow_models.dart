@@ -196,14 +196,21 @@ class CustomerOrderItemSummary {
         'instructions': instructions,
       };
 
-  factory CustomerOrderItemSummary.fromJson(Map<String, dynamic> json) => CustomerOrderItemSummary(
-        name: json['name']?.toString() ?? '',
-        size: json['size']?.toString() ?? '',
-        quantity: (json['quantity'] as num?)?.toInt() ?? 1,
-        price: (json['price'] as num?)?.toDouble() ?? 0.0,
-        addons: (json['addons'] as List?)?.map((e) => e.toString()).toList() ?? const [],
-        instructions: json['instructions']?.toString(),
-      );
+  factory CustomerOrderItemSummary.fromJson(Map<String, dynamic> json) {
+    final nested = json['item'] is Map ? Map<String, dynamic>.from(json['item'] as Map) : null;
+    final rawPrice = json['price'] ?? nested?['salePrice'] ?? nested?['price'];
+    final rawNote = json['instructions'] ?? json['note'];
+    return CustomerOrderItemSummary(
+      name: (json['name'] ?? nested?['name'])?.toString() ?? '',
+      size: json['size']?.toString() ?? '',
+      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+      price: (rawPrice as num?)?.toDouble() ?? 0.0,
+      addons: (json['addons'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      instructions: rawNote != null && rawNote.toString().trim().isNotEmpty
+          ? rawNote.toString().trim()
+          : null,
+    );
+  }
 }
 
 class CustomerOrderTrackingModel {

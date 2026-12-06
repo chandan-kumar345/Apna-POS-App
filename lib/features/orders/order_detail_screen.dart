@@ -214,6 +214,24 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
+  Future<void> _completePaidOrder() async {
+    if (_order == null) return;
+    final completedOrder = await _db.completePaidOrder(_order!.id);
+    if (!mounted) return;
+    if (completedOrder != null) {
+      setState(() {
+        _order = completedOrder;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Order #${completedOrder.orderNumber} completed (Paid)!'),
+          backgroundColor: const Color(0xFF16A34A),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Future<void> _printKOT() async {
     if (_order == null) return;
     final printerService = BluetoothPrinterService();
@@ -1021,6 +1039,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       label: const Text('Accept Order'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF10B981),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        elevation: 0,
+                      ),
+                    ),
+                  ),
+                ] else if (order.isPaid && effectiveStatus != OrderStatus.completed && effectiveStatus != OrderStatus.cancelled) ...[
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton.icon(
+                      onPressed: _completePaidOrder,
+                      icon: const Icon(Icons.check_circle_rounded, size: 18),
+                      label: const Text('Complete Paid'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

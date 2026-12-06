@@ -10,17 +10,137 @@ const ApiResponse = require('../utils/ApiResponse');
 const ApiError = require('../utils/ApiError');
 const crypto = require('crypto');
 
-function orderReceipt(order) {
+const mongoose = require('mongoose');
+const tableService = require('../services/tableService');
+
+const { orderReceipt, notifyMerchant, notifyTableItemsAdded } = require('../services/storefrontOrderReceipt');
+
+function buildTableMatcher(tableNumber, matchedTable = null) {
+  const cleanTable = String(tableNumber || '').trim();
+  const upperTable = cleanTable.toUpperCase();
+  const parsedNum = parseInt(upperTable.replace(/[^0-9]/g, ''), 10);
+  const aliases = new Set([cleanTable, upperTable].filter(Boolean));
+  if (matchedTable?.name) aliases.add(String(matchedTable.name).trim());
+  if (!Number.isNaN(parsedNum) && parsedNum > 0) {
+    const padded = String(parsedNum).padStart(2, '0');
+    for (const candidate of [
+      String(parsedNum),
+      padded,
+      `T${parsedNum}`,
+      `T${padded}`,
+      `T-${parsedNum}`,
+      `T-${padded}`,
+      `Table ${parsedNum}`,
+      `Table ${padded}`,
+    ]) {
+      aliases.add(candidate);
+    }
+  }
+  const numRegex = !Number.isNaN(parsedNum) && parsedNum > 0
+    ? new RegExp(`^(?:(?:table\\s*|t[-\\s]*))?0*${parsedNum}$`, 'i')
+    : null;
+  const normalizedRaw = upperTable.replace(/\s+/g, '');
+  const mongoConditions = [
+    { tableNumber: { $in: Array.from(aliases) } },
+    ...(numRegex ? [{ tableNumber: { $regex: numRegex } }] : []),
+  ];
   return {
-    orderId: order._id,
-    orderNumber: order.orderNumber,
-    businessId: order.businessId,
-    status: order.status,
-    totalAmount: order.totalAmount,
-    paymentStatus: order.paymentStatus,
-    isPaid: order.isPaid,
-    createdAt: order.createdAt,
+    mongoConditions,
+    matches(candidate) {
+      const value = String(candidate || '').trim();
+      if (!value) return false;
+      if (numRegex && numRegex.test(value)) return true;
+      return value.toUpperCase().replace(/\s+/g, '') === normalizedRaw || aliases.has(value);
+    },
   };
+}
+
+function mergeOrderItems(existingItems = [], addedItems = []) {
+  const merged = existingItems.map((entry) => {
+    const plain = entry && typeof entry.toObject === 'function' ? entry.toObject() : { ...entry };
+    return {
+      ...(plain._id ? { _id: plain._id } : {}),
+      productId: plain.productId,
+      name: String(plain.name || '').trim(),
+      price: Number(plain.price) || 0,
+      quantity: Math.max(1, Number(plain.quantity) || 1),
+      foodType: plain.foodType || 'veg',
+      note: String(plain.note || '').trim(),
+    };
+  });
+  for (const incoming of addedItems) {
+    const normName = String(incoming.name || '').trim().toLowerCase();
+    const normNote = String(incoming.note || '').trim();
+    const normFood = incoming.foodType || 'veg';
+    const normPrice = Number(incoming.price) || 0;
+    const normProductId = incoming.productId != null ? String(incoming.productId) : '';
+    const normQty = Math.max(1, Number(incoming.quantity) || 1);
+
+    const existingIdx = merged.findIndex((row) =>
+      row.name.toLowerCase() === normName &&
+      Math.abs(row.price - normPrice) < 0.01 &&
+      row.foodType === normFood &&
+      row.note === normNote &&
+      (!normProductId || !row.productId || String(row.productId) === normProductId)
+    );
+    if (existingIdx >= 0) {
+      merged[existingIdx].quantity += normQty;
+    } else {
+      merged.push({
+        productId: incoming.productId,
+        name: String(incoming.name || '').trim(),
+        price: normPrice,
+        quantity: normQty,
+        foodType: normFood,
+        note: normNote,
+      });
+    }
+  }
+  return merged;
+}
+
+async function findActiveTableOrder({
+  businessId,
+  tableMatcher,
+  matchedTable = null,
+  existingOrderId = '',
+  existingOrderNumber = '',
+}) {
+  const activeFilter = {
+    businessId,
+    orderType: 'dineIn',
+    status: { $in: ['pending', 'preparing', 'ready'] },
+    isPaid: { $ne: true },
+    paymentStatus: { $ne: 'paid' },
+  };
+  const explicitConditions = [];
+  if (existingOrderId && mongoose.Types.ObjectId.isValid(existingOrderId)) {
+    explicitConditions.push({ _id: existingOrderId });
+  }
+  if (existingOrderNumber) {
+    const cleanNum = existingOrderNumber.replace(/^#/, '').trim();
+    explicitConditions.push({ orderNumber: existingOrderNumber });
+    if (cleanNum) {
+      explicitConditions.push({ orderNumber: cleanNum });
+      explicitConditions.push({ orderNumber: `#${cleanNum}` });
+    }
+  }
+  if (explicitConditions.length > 0) {
+    const explicit = await Order.findOne({ ...activeFilter, $or: explicitConditions });
+    if (explicit && tableMatcher.matches(explicit.tableNumber)) {
+      return explicit;
+    }
+  }
+  if (matchedTable?.currentOrderId && mongoose.Types.ObjectId.isValid(String(matchedTable.currentOrderId))) {
+    const current = await Order.findOne({ ...activeFilter, _id: matchedTable.currentOrderId });
+    if (current && tableMatcher.matches(current.tableNumber)) {
+      return current;
+    }
+  }
+  return Order.findOne({
+    ...activeFilter,
+    $or: tableMatcher.mongoConditions,
+  }).sort({ createdAt: -1 });
 }
 
 function slugify(text) {
@@ -203,6 +323,21 @@ class StorefrontController {
           paymentSettings.channels?.profile?.onlinePayment?.upiId ||
           settings.upiId ||
           '',
+        ...await (async () => {
+          const resolvedUpi =
+            paymentSettings.channels?.profile?.onlinePayment?.upiId ||
+            settings.upiId ||
+            '';
+          const paytmAccount = resolvedUpi
+            ? await require('../services/storefrontUpiCheckout').findAccount(business, resolvedUpi)
+            : null;
+          const razorpayOk = require('../services/razorpayService').isConfigured();
+          return {
+            paytmConnected: Boolean(paytmAccount),
+            storefrontUpiAvailable: Boolean(paytmAccount || (resolvedUpi && razorpayOk)),
+            upiGatewayProvider: paytmAccount ? 'paytm' : (resolvedUpi && razorpayOk ? 'razorpay' : ''),
+          };
+        })(),
         paymentSettings,
         tableCount: settings.tableCount ?? 0,
         deliveryBaseCharge: deliverySettings.baseCharge,
@@ -426,6 +561,7 @@ class StorefrontController {
       const orderType = isDineIn ? 'dineIn' : (cleanType.includes('take') ? 'takeaway' : 'delivery');
       const tableNumber = isDineIn ? (orderPayload.tableNumber || orderPayload.T || '').toString().trim() : '';
 
+      let matchedTable = null;
       if (isDineIn) {
         const cleanTable = (tableNumber || '').toString().trim().toUpperCase();
         const parsedNum = parseInt(cleanTable.replace(/[^0-9]/g, ''), 10);
@@ -438,7 +574,7 @@ class StorefrontController {
           : configuredCount;
         const totalTables = Math.max(configuredCount, tables.length, maxDbTableNum);
 
-        const matchedTable = tables.find((t) =>
+        matchedTable = tables.find((t) =>
           (parsedNum && t.tableNumber === parsedNum) ||
           (t.name && t.name.toUpperCase().replace(/\s+/g, '') === cleanTable.replace(/\s+/g, '')) ||
           (cleanTable === `T${String(t.tableNumber).padStart(2, '0')}`)
@@ -457,9 +593,24 @@ class StorefrontController {
       const receiptId = clientKey
         ? crypto.createHash('sha256').update(`${businessId}:storefront:${clientKey}`).digest('hex').slice(0, 24)
         : undefined;
-      if (receiptId) {
-        const existing = await Order.findOne({ _id: receiptId, businessId });
-        if (existing) return ApiResponse.created(res, orderReceipt(existing), 'Order already received');
+      if (clientKey) {
+        const existing = await Order.findOne({
+          businessId,
+          $or: [
+            ...(receiptId ? [{ _id: receiptId }] : []),
+            { idempotencyKey: clientKey },
+            { appliedIdempotencyKeys: clientKey },
+          ],
+        });
+        if (existing) {
+          const appended = Array.isArray(existing.appliedIdempotencyKeys) &&
+            existing.appliedIdempotencyKeys.includes(clientKey);
+          return ApiResponse.created(
+            res,
+            orderReceipt(existing, { appended }),
+            appended ? 'Items already added to order' : 'Order already received'
+          );
+        }
       }
       const items = (Array.isArray(orderPayload.items) ? orderPayload.items : []).map((line) => {
         const item = line.item || {};
@@ -528,6 +679,11 @@ class StorefrontController {
         );
       }
 
+      if (!isDineIn && /upi/i.test(paymentCheck.normalizedMethod) &&
+          !/^pay at /i.test(paymentCheck.normalizedMethod)) {
+        throw ApiError.conflict('Confirm your UPI payment through storefront checkout before placing this order.');
+      }
+
       const clientCodCharge = Number(orderPayload.codCharge || 0);
       const effectiveCodCharge = paymentCheck.enforced ? (paymentCheck.codCharge || 0) : 0;
       if (paymentCheck.enforced && effectiveCodCharge !== clientCodCharge) {
@@ -535,6 +691,117 @@ class StorefrontController {
           0,
           Number((effectiveTotalAmount - clientCodCharge + effectiveCodCharge).toFixed(2))
         );
+      }
+
+      if (isDineIn && tableNumber) {
+        const tableMatcher = buildTableMatcher(tableNumber, matchedTable);
+        const activeTableOrder = await findActiveTableOrder({
+          businessId,
+          tableMatcher,
+          matchedTable,
+          existingOrderId: String(
+            orderPayload.existingOrderId || orderPayload.targetOrderId || orderPayload.appendToOrderId || ''
+          ).trim(),
+          existingOrderNumber: String(orderPayload.existingOrderNumber || '').trim(),
+        });
+
+        if (activeTableOrder) {
+          const alreadyApplied = clientKey && (
+            activeTableOrder.idempotencyKey === clientKey ||
+            (Array.isArray(activeTableOrder.appliedIdempotencyKeys) &&
+              activeTableOrder.appliedIdempotencyKeys.includes(clientKey))
+          );
+          if (alreadyApplied) {
+            return ApiResponse.created(
+              res,
+              orderReceipt(activeTableOrder, { appended: true }),
+              'Items already added to order'
+            );
+          }
+
+          const addedSubtotal = orderPayload.subtotal !== undefined
+            ? Number(orderPayload.subtotal) || 0
+            : items.reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.quantity) || 1), 0);
+          const addedDiscount = Number(orderPayload.discountAmount || 0);
+          const addedTax = Number(orderPayload.taxAmount || 0);
+          const mergedSubtotal = Number((Number(activeTableOrder.subtotal || 0) + addedSubtotal).toFixed(2));
+          const mergedDiscount = Number((Number(activeTableOrder.discountAmount || 0) + addedDiscount).toFixed(2));
+          const mergedTax = Number((Number(activeTableOrder.taxAmount || 0) + addedTax).toFixed(2));
+          const mergedCod = Number((Number(activeTableOrder.codCharge || 0) + effectiveCodCharge).toFixed(2));
+          const mergedTotal = Number((Number(activeTableOrder.totalAmount || 0) + effectiveTotalAmount).toFixed(2));
+
+          activeTableOrder.items = mergeOrderItems(activeTableOrder.items, items);
+          activeTableOrder.subtotal = mergedSubtotal;
+          activeTableOrder.discountAmount = mergedDiscount;
+          activeTableOrder.taxAmount = mergedTax;
+          activeTableOrder.cgst = Number((mergedTax / 2).toFixed(2));
+          activeTableOrder.sgst = Number((mergedTax / 2).toFixed(2));
+          activeTableOrder.codCharge = mergedCod;
+          activeTableOrder.totalAmount = mergedTotal;
+          if (couponFields.couponCode) {
+            if (!activeTableOrder.couponCode) activeTableOrder.couponCode = couponFields.couponCode;
+            activeTableOrder.couponDiscount = Number(
+              (Number(activeTableOrder.couponDiscount || 0) + Number(couponFields.couponDiscount || 0)).toFixed(2)
+            );
+          }
+          if (activeTableOrder.status === 'ready') {
+            activeTableOrder.status = 'preparing';
+          }
+          const incomingNote = String(orderPayload.notes || '').trim();
+          if (incomingNote && !String(activeTableOrder.notes || '').includes(incomingNote)) {
+            activeTableOrder.notes = activeTableOrder.notes
+              ? `${activeTableOrder.notes} | ${incomingNote}`
+              : incomingNote;
+          }
+          if (verifiedCustomer && !activeTableOrder.customerId) {
+            activeTableOrder.customerId = verifiedCustomer._id;
+          }
+          if (!activeTableOrder.customerPhone && orderPayload.customerPhone) {
+            activeTableOrder.customerPhone = orderPayload.customerPhone;
+          }
+          if (
+            (!activeTableOrder.customerName || /^guest/i.test(activeTableOrder.customerName)) &&
+            orderPayload.customerName &&
+            !/^guest/i.test(orderPayload.customerName)
+          ) {
+            activeTableOrder.customerName = orderPayload.customerName;
+          }
+          if (clientKey) {
+            const existingKeys = Array.isArray(activeTableOrder.appliedIdempotencyKeys)
+              ? activeTableOrder.appliedIdempotencyKeys
+              : [];
+            activeTableOrder.appliedIdempotencyKeys = Array.from(new Set([...existingKeys, clientKey])).slice(-50);
+          }
+
+          await activeTableOrder.save();
+
+          if (matchedTable) {
+            try {
+              const linked = matchedTable.currentOrderId &&
+                String(matchedTable.currentOrderId) === String(activeTableOrder._id);
+              const isBusy = ['runningKot', 'running_kot', 'occupied'].includes(matchedTable.status);
+              if (linked || isBusy) {
+                await Table.findByIdAndUpdate(matchedTable._id, {
+                  $set: {
+                    currentOrderTotal: activeTableOrder.totalAmount,
+                    currentOrderNumber: activeTableOrder.orderNumber,
+                    activeItemCount: activeTableOrder.items.length,
+                  },
+                });
+                tableService.emitTableUpdateForTable?.(businessId, activeTableOrder.tableNumber || tableNumber);
+              }
+            } catch (tableSyncErr) {
+              console.warn('[storefrontController] Table metadata sync notice:', tableSyncErr.message);
+            }
+          }
+
+          notifyTableItemsAdded(activeTableOrder, items);
+          return ApiResponse.created(
+            res,
+            orderReceipt(activeTableOrder, { appended: true }),
+            'Items added to your table order!'
+          );
+        }
       }
 
       const orderNumber = String(orderPayload.orderNumber || '').trim() || `ONL-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -581,72 +848,7 @@ class StorefrontController {
         throw error;
       }
 
-      const bId = businessId.toString();
-
-      // 1. Emit real-time socket events across all connected POS terminals
-      try {
-        const socketService = require('../services/socketService');
-        if (socketService) {
-          const orderJson = order.toJSON ? order.toJSON() : order;
-          const tableLabel = tableNumber ? ` • Table ${tableNumber}` : '';
-          socketService.broadcastToBusiness(bId, 'new_order', {
-            order: orderJson,
-            alertTitle: isDineIn ? `🍽️ New Table Order (${tableNumber ? `Table ${tableNumber}` : 'Dine-In'})!` : '🔔 New Online Order Received!',
-            alertMessage: `Order #${orderNumber} for ₹${order.totalAmount}${tableLabel}`,
-          });
-          socketService.emitOrderCreated(bId, {
-            orderId: order._id.toString(),
-            orderNumber: order.orderNumber,
-            tableNumber: order.tableNumber || '',
-            totalAmount: order.totalAmount,
-            orderType: order.orderType,
-            orderSource: order.orderSource || 'storefront',
-            status: 'pending',
-            isPaid: false,
-            paymentStatus: 'pending',
-            order: orderJson,
-          });
-          socketService.emitWhatsAppOrderRequest(bId, {
-            order: orderJson,
-            customerName: order.customerName,
-            customerPhone: order.customerPhone,
-            totalAmount: order.totalAmount,
-            orderType: order.orderType,
-            tableNumber: order.tableNumber || '',
-            orderSource: order.orderSource || 'storefront',
-          });
-        }
-      } catch (sockErr) {
-        console.warn('[storefrontController] Socket emission notice:', sockErr.message);
-      }
-
-      // 2. Dispatch high-priority push notification so device rings even if app is closed / locked
-      try {
-        const pushNotificationService = require('../services/pushNotificationService');
-        const tableLabel = order.tableNumber ? ` • Table ${order.tableNumber}` : '';
-        pushNotificationService.sendPushNotificationToBusiness({
-          businessId: bId,
-          title: `🔔 #${order.orderNumber} • ₹${order.totalAmount}${tableLabel}`,
-          message: `${order.customerName || 'Customer'} • ${(order.orderType || 'takeaway').toUpperCase()}${tableLabel}`,
-          data: {
-            type: 'whatsapp_order_request',
-            orderId: order._id.toString(),
-            orderNumber: order.orderNumber,
-            customerPhone: order.customerPhone || '',
-            customerName: order.customerName || 'Customer',
-            totalAmount: String(order.totalAmount || 0),
-            orderType: order.orderType || 'dineIn',
-            tableNumber: order.tableNumber || '',
-            orderSource: order.orderSource,
-            deliveryAddress: order.deliveryAddress || '',
-            items: JSON.stringify(order.items || []),
-            createdAt: (order.createdAt || new Date()).toISOString(),
-          },
-        }).catch((err) => console.warn('[storefrontController] Push dispatch notice:', err.message));
-      } catch (pushErr) {
-        console.warn('[storefrontController] Push notification notice:', pushErr.message);
-      }
-
+      notifyMerchant(order);
       return ApiResponse.created(res, orderReceipt(order), 'Online order placed successfully!');
     } catch (error) {
       next(error);

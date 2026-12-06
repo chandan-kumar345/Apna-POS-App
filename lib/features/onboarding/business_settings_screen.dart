@@ -790,9 +790,9 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
     required Color iconColor,
     required Color tintTop,
     required Color tintBottom,
-    double size = 40,
-    double iconSize = 20,
-    double radius = 13,
+    double size = 36,
+    double iconSize = 18,
+    double radius = 11,
   }) {
     return Container(
       width: size,
@@ -829,7 +829,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
           tintTop: iconBg,
           tintBottom: iconBgEnd ?? iconBg,
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -838,10 +838,10 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 15.5,
+                  fontSize: 13.8,
                   fontWeight: FontWeight.w800,
                   color: _OrderTheme.ink,
-                  letterSpacing: -0.3,
+                  letterSpacing: -0.25,
                   height: 1.15,
                 ),
               ),
@@ -850,7 +850,7 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    fontSize: 11.2,
+                    fontSize: 10.0,
                     fontWeight: FontWeight.w500,
                     color: _OrderTheme.muted,
                     height: 1.25,
@@ -1094,13 +1094,14 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                  softWrap: true,
                   style: TextStyle(
-                    fontSize: compact ? 12.2 : 13,
+                    fontSize: compact ? 10.8 : 11.6,
                     fontWeight: FontWeight.w800,
                     color: selected ? Colors.white : _OrderTheme.ink,
                     letterSpacing: -0.2,
+                    height: 1.15,
                   ),
                 ),
               ),
@@ -1109,14 +1110,15 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                  softWrap: true,
                   style: TextStyle(
-                    fontSize: compact ? 9.8 : 10.4,
+                    fontSize: compact ? 8.8 : 9.4,
                     fontWeight: FontWeight.w500,
                     color: selected
                         ? Colors.white.withValues(alpha: 0.88)
                         : _OrderTheme.muted,
+                    height: 1.15,
                   ),
                 ),
               ),
@@ -1494,17 +1496,17 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: compact ? 9.8 : 10.6,
-                        fontWeight: FontWeight.w500,
-                        color: _OrderTheme.muted,
-                        height: 1.2,
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: compact ? 8.8 : 9.4,
+                          fontWeight: FontWeight.w500,
+                          color: _OrderTheme.muted,
+                          height: 1.18,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -1709,10 +1711,11 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
               const SizedBox(height: 7),
               Text(
                 title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                softWrap: true,
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: compact ? 11.8 : 12.6,
+                  fontSize: compact ? 10.8 : 11.6,
                   fontWeight: FontWeight.w800,
                   color: selected ? accent : _OrderTheme.ink,
                 ),
@@ -1720,12 +1723,14 @@ class _BusinessSettingsScreenState extends State<BusinessSettingsScreen> {
               const SizedBox(height: 1.5),
               Text(
                 subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                softWrap: true,
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: compact ? 9.5 : 10.2,
+                  fontSize: compact ? 8.8 : 9.4,
                   fontWeight: FontWeight.w500,
                   color: _OrderTheme.muted,
+                  height: 1.15,
                 ),
               ),
             ],
@@ -2505,30 +2510,25 @@ class _OrderHeaderBanner extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'Order Settings',
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: TextStyle(
-                                    color: _OrderTheme.ink,
-                                    fontSize: isNarrow ? 17.5 : 19.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.35,
-                                    height: 1.12,
-                                  ),
+                              Text(
+                                'Order Settings',
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: _OrderTheme.ink,
+                                  fontSize: isNarrow ? 16.2 : 18.0,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.35,
+                                  height: 1.12,
                                 ),
                               ),
                               const SizedBox(height: 3),
                               Text(
                                 subtitle,
                                 maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
                                 style: TextStyle(
                                   color: _OrderTheme.muted,
-                                  fontSize: isNarrow ? 10.2 : 11,
+                                  fontSize: isNarrow ? 9.2 : 9.8,
                                   fontWeight: FontWeight.w500,
                                   height: 1.2,
                                 ),

@@ -430,28 +430,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Default 8 km quote with Base ₹30 (5 km) + ₹10/km => ₹60
+      // Default 8 km quote on model before edit
       expect(
-        tester.widget<Text>(find.byKey(const ValueKey('delivery_live_quote_value'))).data,
-        '₹60',
+        DeliveryCalculator.calculateQuote(
+          DatabaseService().restaurant!,
+          subtotal: 300,
+          distanceKm: 8,
+        ).deliveryFee,
+        60.0,
       );
 
-      // Update base charge to ₹40 & per-km to ₹15 => live quote at 8 km becomes ₹85 (40 + 3*15)
+      // Update base charge to ₹40 & per-km to ₹15
       await tester.enterText(find.byKey(const ValueKey('delivery_base_charge_input')), '40');
       await tester.enterText(find.byKey(const ValueKey('delivery_per_km_input')), '15');
       await tester.pump();
-      expect(
-        tester.widget<Text>(find.byKey(const ValueKey('delivery_live_quote_value'))).data,
-        '₹85',
-      );
-
-      // Switch simulator distance to 3 km (within first 5 km) => ₹40
-      await tester.tap(find.byKey(const ValueKey('delivery_preview_3km')));
-      await tester.pump();
-      expect(
-        tester.widget<Text>(find.byKey(const ValueKey('delivery_live_quote_value'))).data,
-        '₹40',
-      );
 
       // Direct max distance input syncs slider and saves 18 km
       await tester.ensureVisible(find.byKey(const ValueKey('delivery_max_distance_input')));
@@ -478,10 +470,47 @@ void main() {
       await tester.pumpAndSettle();
 
       final saved = DatabaseService().restaurant!;
+      expect(saved.deliveryBaseCharge, 40.0);
+      expect(saved.deliveryChargePerKm, 15.0);
       expect(saved.maxDeliveryDistanceKm, 18.0);
       expect(saved.address, contains('110059'));
       expect(saved.outletLatitude, 28.6219);
       expect(saved.outletLongitude, 77.0585);
+      expect(
+        DeliveryCalculator.calculateQuote(saved, subtotal: 300, distanceKm: 8).deliveryFee,
+        85.0,
+      );
+      expect(
+        DeliveryCalculator.calculateQuote(saved, subtotal: 300, distanceKm: 3).deliveryFee,
+        40.0,
+      );
+      expect(find.byKey(const ValueKey('delivery_live_quote_preview')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shows full non-truncated labels on narrow 360px mobile width', (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        const MaterialApp(home: DeliverySettingsScreen()),
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in const [
+        'Chargeable delivery',
+        'No delivery charge',
+        'Base Delivery Fee',
+        'Per KM Charge',
+        'All Days (24/7)',
+        'Custom Days & Time',
+      ]) {
+        final finder = find.text(label);
+        expect(finder, findsOneWidget);
+        final widget = tester.widget<Text>(finder);
+        expect(widget.overflow, isNull, reason: '$label must not truncate with ellipsis');
+      }
       expect(tester.takeException(), isNull);
     });
   });

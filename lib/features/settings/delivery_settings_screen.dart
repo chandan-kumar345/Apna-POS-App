@@ -107,7 +107,6 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
   double? _outletLng;
   String _outletAddress = '';
 
-  double _previewDistanceKm = 8.0;
   bool _isLoadingRemote = false;
   bool _isSaving = false;
   bool _isDetectingGps = false;
@@ -238,50 +237,6 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     _outletLat = rest.outletLatitude;
     _outletLng = rest.outletLongitude;
     _outletAddress = rest.address.trim();
-  }
-
-  RestaurantModel _buildDraftRestaurant() {
-    final base = _db.restaurant ??
-        RestaurantModel(
-          id: 'draft',
-          name: 'Outlet',
-          tagline: '',
-          phone: '',
-          address: _outletAddress,
-          cuisineType: 'Indian',
-          services: const ['Dine In', 'Delivery'],
-        );
-    final parsedMaxDist = double.tryParse(_maxDistanceCtrl.text.trim());
-    final effectiveMaxDist = (parsedMaxDist != null && parsedMaxDist >= 1)
-        ? parsedMaxDist.clamp(1.0, 100.0)
-        : _maxDistanceKm;
-    return base.copyWith(
-      address: _outletAddress,
-      services: base.services.contains('Delivery')
-          ? base.services
-          : [...base.services, 'Delivery'],
-      deliveryEnabled: true,
-      deliverySettingsConfigured: true,
-      deliveryChargeMode: _chargeMode,
-      deliveryBaseCharge:
-          (double.tryParse(_baseChargeCtrl.text.trim()) ?? 0.0).clamp(0.0, 100000.0),
-      deliveryBaseDistanceKm:
-          (double.tryParse(_baseDistanceCtrl.text.trim()) ?? 0.0).clamp(0.0, 100.0),
-      deliveryChargePerKm:
-          (double.tryParse(_perKmChargeCtrl.text.trim()) ?? 0.0).clamp(0.0, 10000.0),
-      freeDeliveryEnabled: _freeDeliveryEnabled,
-      freeDeliveryMinOrder:
-          (double.tryParse(_freeMinOrderCtrl.text.trim()) ?? 0.0).clamp(0.0, 1000000.0),
-      maxDeliveryDistanceKm: effectiveMaxDist,
-      deliveryPrepTimeMinutes: _prepTimeMinutes,
-      deliveryEstimatedTime: _estimatedDeliveryTime,
-      deliveryAvailabilityMode: _availabilityMode,
-      deliveryAvailableDays: _availableDays,
-      deliveryStartTime: _startTime,
-      deliveryEndTime: _endTime,
-      outletLatitude: _outletLat,
-      outletLongitude: _outletLng,
-    );
   }
 
   Future<void> _syncLatestFromServer() async {
@@ -702,9 +657,9 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
     required Color iconColor,
     required Color tintTop,
     required Color tintBottom,
-    double size = 40,
-    double iconSize = 20,
-    double radius = 13,
+    double size = 36,
+    double iconSize = 18,
+    double radius = 11,
   }) {
     return Container(
       width: size,
@@ -741,7 +696,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
           tintTop: iconBg,
           tintBottom: iconBgEnd ?? iconBg,
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -750,10 +705,10 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 15.5,
+                  fontSize: 13.8,
                   fontWeight: FontWeight.w800,
                   color: _DeliveryTheme.ink,
-                  letterSpacing: -0.3,
+                  letterSpacing: -0.25,
                   height: 1.15,
                 ),
               ),
@@ -762,7 +717,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 Text(
                   subtitle,
                   style: const TextStyle(
-                    fontSize: 11.2,
+                    fontSize: 10.0,
                     fontWeight: FontWeight.w500,
                     color: _DeliveryTheme.muted,
                     height: 1.25,
@@ -935,8 +890,8 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(flex: 11, child: stdCard),
-                    const SizedBox(width: 9),
-                    Expanded(flex: 10, child: freeCard),
+                    const SizedBox(width: 7),
+                    Expanded(flex: 11, child: freeCard),
                   ],
                 ),
               );
@@ -960,15 +915,15 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 children: [
                   const Icon(
                     Icons.check_circle_rounded,
-                    size: 16,
+                    size: 15,
                     color: _DeliveryTheme.green,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 7),
                   Expanded(
                     child: Text(
                       'All delivery orders within coverage get ${_currencySymbol}0 delivery fee.',
                       style: const TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 10.6,
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF166534),
                       ),
@@ -997,12 +952,12 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
       child: InkWell(
         key: optionKey,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(14),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           padding: EdgeInsets.symmetric(
-            horizontal: compact ? 8 : 11,
-            vertical: 11,
+            horizontal: compact ? 7 : 9,
+            vertical: 9.5,
           ),
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -1015,7 +970,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                     ]
                   : const [_DeliveryTheme.cardTop, _DeliveryTheme.insetBg],
             ),
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: selected
                   ? _DeliveryTheme.selectedBorder
@@ -1043,13 +998,13 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               _buildPorcelainRadio(selected: selected),
-              SizedBox(width: compact ? 6 : 8),
+              SizedBox(width: compact ? 5 : 6),
               Icon(
                 icon,
-                size: compact ? 18 : 21,
+                size: compact ? 16 : 18,
                 color: _DeliveryTheme.brandBlue,
               ),
-              SizedBox(width: compact ? 6 : 8),
+              SizedBox(width: compact ? 5 : 6),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1059,24 +1014,24 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                       title,
                       maxLines: 2,
                       softWrap: true,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: compact ? 11.4 : 12.6,
+                        fontSize: compact ? 10.6 : 11.4,
                         fontWeight: FontWeight.w800,
                         color: _DeliveryTheme.ink,
                         letterSpacing: -0.2,
-                        height: 1.12,
+                        height: 1.14,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: 2,
+                      softWrap: true,
                       style: TextStyle(
-                        fontSize: compact ? 9.5 : 10.2,
+                        fontSize: compact ? 8.8 : 9.4,
                         fontWeight: FontWeight.w500,
                         color: _DeliveryTheme.muted,
+                        height: 1.15,
                       ),
                     ),
                   ],
@@ -1090,13 +1045,6 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
   }
 
   Widget _buildDeliveryChargesCard() {
-    final draft = _buildDraftRestaurant();
-    final sampleQuote = DeliveryCalculator.calculateQuote(
-      draft,
-      subtotal: 300,
-      distanceKm: _previewDistanceKm,
-    );
-
     return _buildSectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1109,11 +1057,11 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
             title: 'Delivery Charges',
             subtitle: 'Set your delivery fee and per km charge.',
           ),
-          const SizedBox(height: 13),
+          const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
-              final sideBySide = constraints.maxWidth >= 285;
-              final leftColWidth = (constraints.maxWidth - 19) * (15 / 24);
+              final sideBySide = constraints.maxWidth >= 275;
+              final leftColWidth = (constraints.maxWidth - 15) * (14 / 24);
               final baseColumn = _buildBaseFeeColumn(
                 availableWidth:
                     sideBySide ? leftColWidth : constraints.maxWidth,
@@ -1124,17 +1072,17 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 15, child: baseColumn),
+                    Expanded(flex: 14, child: baseColumn),
                     Container(
                       width: 1,
-                      height: 62,
+                      height: 58,
                       margin: const EdgeInsets.symmetric(
-                        horizontal: 9,
+                        horizontal: 7,
                         vertical: 2,
                       ),
                       color: _DeliveryTheme.divider,
                     ),
-                    Expanded(flex: 9, child: perKmColumn),
+                    Expanded(flex: 10, child: perKmColumn),
                   ],
                 );
               }
@@ -1154,104 +1102,6 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               );
             },
           ),
-          const SizedBox(height: 11),
-          // Live Quote Preview driven dynamically by DeliveryCalculator
-          Container(
-            key: const ValueKey('delivery_live_quote_preview'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF3F7FE),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: _DeliveryTheme.insetBorder),
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final chipOptions = [3.0, 8.0, 12.0];
-                return Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.calculate_outlined,
-                          size: 14,
-                          color: _DeliveryTheme.brandBlue,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          'Est. @ ${_formatCleanNumber(_previewDistanceKm)} km:',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: _DeliveryTheme.inkSecondary,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          sampleQuote.withinCoverage
-                              ? '$_currencySymbol${_formatCleanNumber(sampleQuote.deliveryFee)}'
-                              : 'Out of range',
-                          key: const ValueKey('delivery_live_quote_value'),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w900,
-                            color: sampleQuote.withinCoverage
-                                ? _DeliveryTheme.brandBlue
-                                : const Color(0xFFDC2626),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: chipOptions.map((km) {
-                        final selected = _previewDistanceKm == km;
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 4),
-                          child: InkWell(
-                            key: ValueKey('delivery_preview_${km.toInt()}km'),
-                            onTap: () => setState(() => _previewDistanceKm = km),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? _DeliveryTheme.brandBlue
-                                    : Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: selected
-                                      ? _DeliveryTheme.brandBlue
-                                      : _DeliveryTheme.inputBorder,
-                                ),
-                              ),
-                              child: Text(
-                                '${km.toInt()}km',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected
-                                      ? Colors.white
-                                      : _DeliveryTheme.inkSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
         ],
       ),
     );
@@ -1268,25 +1118,26 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         Flexible(
           child: Text(
             label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            maxLines: 2,
+            softWrap: true,
             style: const TextStyle(
-              fontSize: 12.2,
+              fontSize: 10.6,
               fontWeight: FontWeight.w700,
               color: Color(0xFF1E293B),
+              height: 1.15,
             ),
           ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 3),
         InkWell(
           key: infoKey,
           onTap: () => _showFieldInfoDialog(tooltipTitle, tooltipMessage),
           borderRadius: BorderRadius.circular(12),
           child: const Padding(
-            padding: EdgeInsets.all(2),
+            padding: EdgeInsets.all(1.5),
             child: Icon(
               Icons.info_outline_rounded,
-              size: 14,
+              size: 13,
               color: _DeliveryTheme.muted,
             ),
           ),
@@ -1297,8 +1148,8 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
 
   Widget _buildBaseFeeColumn({required double availableWidth}) {
     final compact = availableWidth < 210;
-    final chargeWidth = ((availableWidth - 54) * 0.52).clamp(56.0, 92.0);
-    final distWidth = ((availableWidth - 54) * 0.48).clamp(56.0, 88.0);
+    final chargeWidth = ((availableWidth - 46) * 0.50).clamp(50.0, 88.0);
+    final distWidth = ((availableWidth - 46) * 0.50).clamp(52.0, 88.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1312,7 +1163,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
         ),
         const SizedBox(height: 8),
         Wrap(
-          spacing: compact ? 5 : 6,
+          spacing: compact ? 4 : 6,
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
@@ -1323,13 +1174,15 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 controller: _baseChargeCtrl,
                 prefixText: _currencySymbol,
                 splitPrefix: false,
+                height: 36,
+                fontSize: 12.2,
                 onChanged: (_) => setState(() {}),
               ),
             ),
             Text(
               'for first',
               style: TextStyle(
-                fontSize: compact ? 10.6 : 11.4,
+                fontSize: compact ? 9.8 : 10.6,
                 fontWeight: FontWeight.w600,
                 color: _DeliveryTheme.inkSecondary,
               ),
@@ -1341,6 +1194,8 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 controller: _baseDistanceCtrl,
                 suffixText: 'km',
                 splitSuffix: true,
+                height: 36,
+                fontSize: 12.2,
                 onChanged: (_) => setState(() {}),
               ),
             ),
@@ -1369,6 +1224,8 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
           prefixText: _currencySymbol,
           suffixText: '/ km',
           splitPrefix: false,
+          height: 36,
+          fontSize: 12.2,
           onChanged: (_) => setState(() {}),
         ),
       ],
@@ -1532,9 +1389,9 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
               controller: _freeMinOrderCtrl,
               prefixText: _currencySymbol,
               splitPrefix: true,
-              height: 44,
-              borderRadius: 13,
-              fontSize: 15,
+              height: 41,
+              borderRadius: 12,
+              fontSize: 13.5,
               enabled: _freeDeliveryEnabled,
               onChanged: (_) => setState(() {}),
             ),
@@ -1604,7 +1461,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                       Text(
                         hasPin ? 'GPS Ready ✓' : 'Set GPS',
                         style: TextStyle(
-                          fontSize: 10.8,
+                          fontSize: 9.8,
                           fontWeight: FontWeight.w700,
                           color: hasPin
                               ? _DeliveryTheme.greenDark
@@ -1626,9 +1483,9 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 controller: _maxDistanceCtrl,
                 suffixText: 'km',
                 splitSuffix: false,
-                height: 44,
-                borderRadius: 13,
-                fontSize: 15,
+                height: 41,
+                borderRadius: 12,
+                fontSize: 13.5,
                 onChanged: (raw) {
                   final parsed = double.tryParse(raw.trim());
                   if (parsed != null && parsed >= 1 && parsed <= 100) {
@@ -1671,19 +1528,20 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                               const Text(
                                 'Outlet',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 9.8,
                                   fontWeight: FontWeight.w600,
                                   color: _DeliveryTheme.muted,
                                 ),
                               ),
                               Text(
                                 _outletAddressDisplay,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                maxLines: 2,
+                                softWrap: true,
                                 style: const TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 10.8,
                                   fontWeight: FontWeight.w700,
                                   color: _DeliveryTheme.ink,
+                                  height: 1.2,
                                 ),
                               ),
                             ],
@@ -1770,10 +1628,10 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                               ? 'Max range: ${_maxDistanceKm.round()} km • GPS: ${_outletLat!.toStringAsFixed(4)}, ${_outletLng!.toStringAsFixed(4)}'
                               : 'Max range: ${_maxDistanceKm.round()} km • Tap Outlet to set GPS',
                           textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          maxLines: 2,
+                          softWrap: true,
                           style: const TextStyle(
-                            fontSize: 10,
+                            fontSize: 9.2,
                             fontWeight: FontWeight.w500,
                             color: _DeliveryTheme.muted,
                           ),
@@ -1830,7 +1688,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 12.2,
+                            fontSize: 11.4,
                             fontWeight: FontWeight.w800,
                             color: _DeliveryTheme.ink,
                           ),
@@ -1858,7 +1716,7 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 12.2,
+                            fontSize: 11.4,
                             fontWeight: FontWeight.w800,
                             color: _DeliveryTheme.ink,
                           ),
@@ -1923,10 +1781,10 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
             Flexible(
               child: Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                softWrap: true,
                 style: const TextStyle(
-                  fontSize: 11.4,
+                  fontSize: 10.6,
                   fontWeight: FontWeight.w700,
                   color: Color(0xFF1E293B),
                 ),
@@ -2193,14 +2051,14 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
           child: Row(
             children: [
               _buildPorcelainRadio(selected: selected),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                  softWrap: true,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 10.8,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                     color: selected
                         ? _DeliveryTheme.ink
@@ -2341,13 +2199,13 @@ class _DeliverySettingsScreenState extends State<DeliverySettingsScreen> {
                 : const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.save_outlined, color: Colors.white, size: 20),
-                      SizedBox(width: 9),
+                      Icon(Icons.save_outlined, color: Colors.white, size: 18.5),
+                      SizedBox(width: 8),
                       Text(
                         'Save Settings',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 15.5,
+                          fontSize: 14.2,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.1,
                         ),
@@ -2406,11 +2264,11 @@ class _DeliveryHeaderBanner extends StatelessWidget {
           builder: (context, constraints) {
             final double w = constraints.maxWidth;
             final bool isNarrow = w < 360;
-            final double contentHeight = isNarrow ? 102 : 108;
+            final double contentHeight = isNarrow ? 98 : 104;
             final double totalHeight = topPad + contentHeight;
-            final double graphicWidth = isNarrow ? 138 : (w > 520 ? 176 : 156);
-            final double textRightReserve = isNarrow ? 118 : (w > 520 ? 168 : 134);
-            final double horizontalInset = w > 660 ? (w - 620) / 2 : 16.0;
+            final double graphicWidth = isNarrow ? 126 : (w > 520 ? 176 : 148);
+            final double textRightReserve = graphicWidth + 6;
+            final double horizontalInset = w > 660 ? (w - 620) / 2 : 14.0;
 
             return SizedBox(
               width: double.infinity,
@@ -2512,37 +2370,28 @@ class _DeliveryHeaderBanner extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'Delivery Settings',
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: TextStyle(
-                                    color: _DeliveryTheme.ink,
-                                    fontSize: isNarrow ? 18.5 : 20.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.4,
-                                    height: 1.12,
-                                  ),
+                              Text(
+                                'Delivery Settings',
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: _DeliveryTheme.ink,
+                                  fontSize: isNarrow ? 16.2 : 18.0,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.35,
+                                  height: 1.12,
                                 ),
                               ),
-                              const SizedBox(height: 3.5),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'Configure delivery type, charges and distance.',
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: TextStyle(
-                                    color: _DeliveryTheme.muted,
-                                    fontSize: isNarrow ? 9.8 : 10.6,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: -0.1,
-                                    height: 1.2,
-                                  ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Configure delivery type, charges and distance.',
+                                maxLines: 2,
+                                softWrap: true,
+                                style: TextStyle(
+                                  color: _DeliveryTheme.muted,
+                                  fontSize: isNarrow ? 9.2 : 9.8,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: -0.1,
+                                  height: 1.2,
                                 ),
                               ),
                             ],

@@ -11,8 +11,10 @@ import '../services/customer_storefront_api_service.dart';
 import '../screens/customer_my_orders_screen.dart';
 import '../../../core/models/coupon_model.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/utils/delivery_calculator.dart';
 import '../../../core/utils/payment_settings_resolver.dart';
+import 'storefront_upi_dialog.dart';
 
 class StorefrontCheckoutFlowSheet extends StatefulWidget {
   final RestaurantModel restaurant;
@@ -861,26 +863,56 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
         ? _resolvedPayments.defaultMethodValue
         : _selectedPaymentMethod;
 
-    final order = await _customerService.placeCustomerOrder(
-      restaurant: widget.restaurant,
-      customer: _currentCustomer!,
-      selectedAddress: _selectedAddress!,
-      cartItems: widget.cartItems,
-      paymentMethod: effectivePaymentMethod,
-      subtotal: _itemTotal,
-      deliveryFee: _deliveryCharge,
-      tax: _taxesAndCharges,
-      grandTotal: _grandTotal,
-      discount: _couponDiscount,
-      couponCode: _verifiedCoupon ? _appliedCouponCode : null,
-      deliveryInstructions: _deliveryInstructionsController.text.trim(),
-      tableNumber: widget.tableCode,
-      orderType: _isTableOrder ? OrderType.dineIn : widget.orderType,
-      codCharge: _resolvedPayments.codChargeFor(effectivePaymentMethod),
-    );
+    final lowerPay = effectivePaymentMethod.trim().toLowerCase();
+    final isUpiPayment = lowerPay == 'upi' ||
+        (lowerPay.contains('upi') && !lowerPay.contains('pay at'));
+
+    CustomerOrderTrackingModel? order;
+    String? errMsg;
+    try {
+      if (isUpiPayment) {
+        if (mounted) setState(() => _isSubmittingOrder = false);
+        order = await _customerService.payAndPlaceUpiOrder(
+          restaurant: widget.restaurant,
+          customer: _currentCustomer!,
+          selectedAddress: _selectedAddress!,
+          cartItems: widget.cartItems,
+          subtotal: _itemTotal,
+          deliveryFee: _deliveryCharge,
+          tax: _taxesAndCharges,
+          grandTotal: _grandTotal,
+          discount: _couponDiscount,
+          couponCode: _verifiedCoupon ? _appliedCouponCode : null,
+          deliveryInstructions: _deliveryInstructionsController.text.trim(),
+          tableNumber: widget.tableCode,
+          orderType: _isTableOrder ? OrderType.dineIn : widget.orderType,
+          presentUpi: StorefrontUpiDialog.presenter(context),
+        );
+      } else {
+        order = await _customerService.placeCustomerOrder(
+          restaurant: widget.restaurant,
+          customer: _currentCustomer!,
+          selectedAddress: _selectedAddress!,
+          cartItems: widget.cartItems,
+          paymentMethod: effectivePaymentMethod,
+          subtotal: _itemTotal,
+          deliveryFee: _deliveryCharge,
+          tax: _taxesAndCharges,
+          grandTotal: _grandTotal,
+          discount: _couponDiscount,
+          couponCode: _verifiedCoupon ? _appliedCouponCode : null,
+          deliveryInstructions: _deliveryInstructionsController.text.trim(),
+          tableNumber: widget.tableCode,
+          orderType: _isTableOrder ? OrderType.dineIn : widget.orderType,
+          codCharge: _resolvedPayments.codChargeFor(effectivePaymentMethod),
+        );
+      }
+    } on ApiException catch (e) {
+      errMsg = e.message;
+    } catch (_) {}
 
     final elapsed = stopwatch.elapsedMilliseconds;
-    if (elapsed < 800) {
+    if (elapsed < 800 && !isUpiPayment) {
       await Future.delayed(Duration(milliseconds: 800 - elapsed));
     }
 
@@ -898,8 +930,8 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
       } else {
         _navigateToStep(10); // Order Confirmation & Live Tracking
       }
-    } else {
-      _showSnackbar('Could not place order. Please try again.');
+    } else if (mounted) {
+      _showSnackbar(errMsg ?? 'Could not place order. Please try again.');
     }
   }
 

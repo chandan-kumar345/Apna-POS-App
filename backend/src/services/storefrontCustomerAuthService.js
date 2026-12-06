@@ -107,4 +107,4 @@ async function orders(slug, token) {
     deliveryAddress: o.tableNumber ? `Table ${o.tableNumber}` : o.deliveryAddress || '', customerName: o.customerName,
   }));
 }
-module.exports = { send, verify, me, orders, business, authenticate, phoneNumber };
+module.exports = { send, verify, me, orders, business, authenticate, phoneNumber, getCustomer };

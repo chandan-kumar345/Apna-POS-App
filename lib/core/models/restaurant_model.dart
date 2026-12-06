@@ -25,6 +25,9 @@ class RestaurantModel {
   final List<String> kitchenSections; // ['Main Kitchen', 'Beverages Bar']
   final String upiId; // Merchant UPI VPA ID e.g., 'merchant@upi' or '9876543210@paytm'
   final PaymentSettingsModel paymentSettings;
+  final bool storefrontUpiAvailable;
+  final String upiGatewayProvider; // 'paytm', 'razorpay', or ''
+  final bool paytmConnected;
   final String posViewMode; // 'with_image' or 'without_image'
   final String managerPin; // Security / Manager PIN to clear running KOT carts & void orders (default: '1234')
   final bool enableChotuVoice; // Whether Chotu AI Voice assistant icon is enabled in POS
@@ -134,6 +137,9 @@ class RestaurantModel {
     this.kitchenSections = const ['Main Kitchen', 'Beverages Bar'],
     this.upiId = 'apnapos@upi',
     this.paymentSettings = const PaymentSettingsModel(),
+    this.storefrontUpiAvailable = false,
+    this.upiGatewayProvider = '',
+    this.paytmConnected = false,
     this.posViewMode = 'with_image',
     this.managerPin = '1234',
     this.enableChotuVoice = true,
@@ -363,6 +369,10 @@ class RestaurantModel {
             (json['kitchenSections'] as List?)?.map((e) => e.toString()).toList() ?? const ['Main Kitchen', 'Beverages Bar'],
         upiId: resolvedUpiId,
         paymentSettings: resolvedPaymentSettings,
+        storefrontUpiAvailable: json['storefrontUpiAvailable'] == true,
+        upiGatewayProvider: (json['upiGatewayProvider'] ?? '').toString(),
+        paytmConnected: json['paytmConnected'] == true ||
+            (json['paytmStatus'] is Map && json['paytmStatus']['connected'] == true),
         posViewMode: json['posViewMode'] ?? (json['orderSettings'] is Map ? json['orderSettings']['posViewMode'] : null) ?? 'with_image',
         managerPin: json['managerPin']?.toString().trim().isNotEmpty == true
             ? json['managerPin'].toString().trim()
@@ -449,6 +459,9 @@ class RestaurantModel {
     List<String>? kitchenSections,
     String? upiId,
     PaymentSettingsModel? paymentSettings,
+    bool? storefrontUpiAvailable,
+    String? upiGatewayProvider,
+    bool? paytmConnected,
     String? posViewMode,
     String? managerPin,
     bool? enableChotuVoice,
@@ -500,6 +513,9 @@ class RestaurantModel {
       kitchenSections: kitchenSections ?? this.kitchenSections,
       upiId: upiId ?? this.upiId,
       paymentSettings: paymentSettings ?? this.paymentSettings,
+      storefrontUpiAvailable: storefrontUpiAvailable ?? this.storefrontUpiAvailable,
+      upiGatewayProvider: upiGatewayProvider ?? this.upiGatewayProvider,
+      paytmConnected: paytmConnected ?? this.paytmConnected,
       posViewMode: posViewMode ?? this.posViewMode,
       managerPin: managerPin ?? this.managerPin,
       enableChotuVoice: enableChotuVoice ?? this.enableChotuVoice,

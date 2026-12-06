@@ -7,6 +7,7 @@ import '../../../core/models/coupon_model.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/order_model.dart';
 import '../../../core/models/restaurant_model.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/services/youtube_service.dart';
 import '../../../core/utils/delivery_calculator.dart';
@@ -21,6 +22,7 @@ import '../screens/restaurant_info_screen.dart';
 import '../services/customer_storefront_api_service.dart';
 import '../services/table_qr_phone_auth.dart';
 import 'online_order_flow_widgets.dart';
+import 'storefront_upi_dialog.dart';
 
 const storefrontBackground = Color(0xFFEEF2F7);
 const _ink = Color(0xFF090D16);
@@ -38,6 +40,7 @@ typedef StorefrontPlaceOrderCallback =
       String? couponCode,
       CustomerProfileModel? customerOverride,
       CustomerAddressModel? selectedAddress,
+      PresentUpiPayment? presentUpi,
     });
 
 /// Customer frontstore for online delivery matching the 5-screen flow:
@@ -841,6 +844,8 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
       context,
       totalAmount: _grandTotal,
       currencySymbol: restaurant.currencySymbol,
+      restaurant: restaurant,
+      orderType: widget.orderType,
       onConfirmPay: (paymentMethod) async {
         try {
           if (widget.onPlaceOrderWithReceipt != null) {
@@ -852,6 +857,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
               couponCode: _appliedCouponCode,
               customerOverride: currentCustomer,
               selectedAddress: _selectedAddressModel,
+              presentUpi: StorefrontUpiDialog.presenter(context),
             );
             if (receipt == null) {
               return 'Order could not be confirmed by the restaurant. Please try again.';
@@ -867,6 +873,8 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
             return null;
           }
           return null;
+        } on ApiException catch (err) {
+          return err.message;
         } catch (_) {
           return 'Unable to place your order right now. Please try again.';
         }
@@ -3973,14 +3981,44 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(
-                                      '$totalQty ${totalQty == 1 ? "item" : "items"} • ${order.paymentMethod}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: _ink,
+                                    Flexible(
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              '$totalQty ${totalQty == 1 ? "item" : "items"} • ${order.paymentMethod}',
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: _ink,
+                                              ),
+                                            ),
+                                          ),
+                                          if (order.paymentStatus.trim().toLowerCase() == 'paid') ...[
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFDCFCE7),
+                                                borderRadius: BorderRadius.circular(6),
+                                                border: Border.all(color: const Color(0xFF86EFAC)),
+                                              ),
+                                              child: const Text(
+                                                'PAID',
+                                                style: TextStyle(
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFF16A34A),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
+                                    const SizedBox(width: 8),
                                     Text(
                                       money(order.grandTotal),
                                       style: TextStyle(

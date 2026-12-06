@@ -115,36 +115,44 @@ class ChotuService {
     // 2. Retrieve session memory for contextual conversation (Section 10)
     const existingSession = this.sessionMemory.get(cleanSessionId) || null;
 
-    // 3. Parse intent & entities (Gemini AI first if GEMINI_API_KEY is configured, fallback to rule engine)
-    let parsed = null;
+    // 3. Parse intent & entities (Regex first for instant deterministic execution; Gemini fallback only when uncertain)
+    let parsed = AICommandEngine.parseCommand({
+      text,
+      availableProducts: products,
+      currentTableContext,
+      sessionContext: existingSession,
+    });
     let engineUsed = 'regex_engine';
 
-    const effectiveApiKey = apiKey || (businessId ? (await require('../../models/Business').findById(businessId).lean())?.aiChatAgentSettings?.apiKey : null);
-    if (apiKey || effectiveApiKey || GeminiCommandEngine.isConfigured()) {
-      try {
-        parsed = await GeminiCommandEngine.parseCommandWithGemini({
-          text,
-          availableProducts: products,
-          availableTables: tables,
-          currentTableContext,
-          sessionContext: existingSession,
-          apiKey: apiKey || effectiveApiKey,
-        });
-        if (parsed) {
-          engineUsed = 'gemini_flash';
-        }
-      } catch (geminiErr) {
-        console.warn('[ChotuService] Gemini parsing notice:', geminiErr.message, 'Falling back to regex engine.');
-      }
-    }
+    const needsGeminiFallback =
+      !parsed ||
+      parsed.intent === 'UNKNOWN' ||
+      (parsed.confidence || 0) < 0.88 ||
+      (parsed.intent === 'ADD_ITEM' &&
+        (!Array.isArray(parsed.items) ||
+          parsed.items.length === 0 ||
+          parsed.items.some((item) => !item.matched)));
 
-    if (!parsed) {
-      parsed = AICommandEngine.parseCommand({
-        text,
-        availableProducts: products,
-        currentTableContext,
-        sessionContext: existingSession,
-      });
+    if (needsGeminiFallback && !parsed?.ambiguity) {
+      const effectiveApiKey = apiKey || (businessId ? (await require('../../models/Business').findById(businessId).lean())?.aiChatAgentSettings?.apiKey : null);
+      if (apiKey || effectiveApiKey || GeminiCommandEngine.isConfigured()) {
+        try {
+          const geminiParsed = await GeminiCommandEngine.parseCommandWithGemini({
+            text,
+            availableProducts: products,
+            availableTables: tables,
+            currentTableContext,
+            sessionContext: existingSession,
+            apiKey: apiKey || effectiveApiKey,
+          });
+          if (geminiParsed && geminiParsed.intent && geminiParsed.intent !== 'UNKNOWN') {
+            parsed = geminiParsed;
+            engineUsed = 'gemini_flash';
+          }
+        } catch (geminiErr) {
+          console.warn('[ChotuService] Gemini parsing notice:', geminiErr.message, 'Using regex engine result.');
+        }
+      }
     }
 
     // Update short-term session memory if table was found

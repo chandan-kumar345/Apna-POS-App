@@ -51,15 +51,41 @@ class PaymentSettingsController {
     };
   }
 
+  async _buildAsyncResponsePayload(business) {
+    const base = this._buildResponsePayload(business);
+    let paytmStatus = {
+      connected: false,
+      provider: 'paytm',
+      environment: 'production',
+      midMasked: '',
+      upiId: '',
+      gatewayVpa: '',
+    };
+    try {
+      paytmStatus = await require('../services/storefrontPaytm').statusInfo(business._id);
+    } catch (_) {}
+    const upiGatewayProvider = paytmStatus.connected
+      ? 'paytm'
+      : (base.razorpayConfigured ? 'razorpay' : '');
+    return {
+      ...base,
+      paytmStatus,
+      paytmConnected: Boolean(paytmStatus.connected),
+      storefrontUpiAvailable: Boolean(paytmStatus.connected || base.razorpayConfigured),
+      upiGatewayProvider,
+    };
+  }
+
   /**
    * GET /api/v1/payment-settings
    */
   async getPaymentSettings(req, res, next) {
     try {
       const business = await this._resolveBusiness(req);
+      const payload = await this._buildAsyncResponsePayload(business);
       return ApiResponse.success(
         res,
-        this._buildResponsePayload(business),
+        payload,
         'Payment settings retrieved successfully'
       );
     } catch (error) {
@@ -90,8 +116,9 @@ class PaymentSettingsController {
         { new: true }
       );
 
+      const enriched = await this._buildAsyncResponsePayload(updatedBusiness);
       const payload = {
-        ...this._buildResponsePayload(updatedBusiness),
+        ...enriched,
         business: updatedBusiness,
       };
 

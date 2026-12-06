@@ -246,6 +246,33 @@ class RazorpayService {
     }
 
     if (!order) {
+      // Check if this QR / payment belongs to a pending Storefront UPI Checkout
+      try {
+        const StorefrontUpiCheckout = require('../models/StorefrontUpiCheckout');
+        const checkoutQuery = qrId
+          ? { gatewayQrId: qrId }
+          : (notes?.storefrontCheckoutId ? { _id: notes.storefrontCheckoutId } : null);
+        if (checkoutQuery) {
+          const checkout = await StorefrontUpiCheckout.findOne(checkoutQuery);
+          if (checkout) {
+            const { verify } = require('./storefrontUpiCheckout');
+            const verified = await verify(checkout);
+            if (verified?.status === 'paid' && verified.receipt) {
+              return {
+                success: true,
+                orderId: verified.receipt.orderId,
+                orderNumber: verified.receipt.orderNumber,
+                isPaid: true,
+                paymentId,
+                utr,
+              };
+            }
+          }
+        }
+      } catch (sfErr) {
+        console.warn('[RazorpayService.handleWebhook] Storefront checkout verification error:', sfErr.message);
+      }
+
       console.warn(`[RazorpayService.handleWebhook] No matching order found for QR: ${qrId}, Payment: ${paymentId}`);
       return { success: true, matched: false, message: 'No matching order found' };
     }
@@ -379,6 +406,40 @@ class RazorpayService {
       orderNumber: order.orderNumber,
       totalAmount: order.totalAmount,
     };
+  }
+
+  /**
+   * Verify payment directly against a Razorpay Dynamic UPI QR for pre-order Storefront Checkout
+   */
+  async checkQrPaymentForCheckout(qrId, expectedAmountPaise) {
+    if (!qrId) return { status: 'unpaid' };
+    const razorpay = this.getRazorpayClient();
+    if (!razorpay) return { status: 'pending' };
+    try {
+      const paymentsList = await razorpay.qrCode.fetchAllPayments(qrId);
+      const items = Array.isArray(paymentsList?.items) ? paymentsList.items : [];
+      const capturedPayment = items.find(
+        (p) =>
+          (p.status === 'captured' || p.status === 'authorized') &&
+          (!expectedAmountPaise || Number(p.amount) >= Number(expectedAmountPaise))
+      );
+      if (!capturedPayment) {
+        return { status: 'unpaid' };
+      }
+      return {
+        status: 'paid',
+        paymentId: capturedPayment.id,
+        utr:
+          capturedPayment.acquirer_data?.rrn ||
+          capturedPayment.acquirer_data?.upi_transaction_id ||
+          capturedPayment.id ||
+          '',
+        vpa: capturedPayment.vpa || '',
+      };
+    } catch (err) {
+      console.error('[RazorpayService.checkQrPaymentForCheckout] Live QR verification error:', err.message);
+      return { status: 'pending' };
+    }
   }
 }
 

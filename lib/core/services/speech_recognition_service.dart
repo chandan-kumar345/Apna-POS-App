@@ -129,7 +129,7 @@ class SpeechRecognitionService extends ChangeNotifier {
               // Some recognizers send notListening before their final result.
               final activeGeneration = _generation;
               _nativeFinalTimer?.cancel();
-              _nativeFinalTimer = Timer(const Duration(milliseconds: 350), () {
+              _nativeFinalTimer = Timer(const Duration(milliseconds: 120), () {
                 if (activeGeneration != _generation || !isListening) return;
                 if (_liveTranscription.trim().isNotEmpty) {
                   _onSpeechCompleted();
@@ -207,7 +207,7 @@ class SpeechRecognitionService extends ChangeNotifier {
             listenMode: stt.ListenMode.dictation,
             cancelOnError: false,
             partialResults: true,
-            pauseFor: const Duration(milliseconds: 2800),
+            pauseFor: const Duration(milliseconds: 1150),
             listenFor: const Duration(seconds: 30),
           ),
         ).timeout(const Duration(seconds: 12));
@@ -417,10 +417,10 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
     }
   }
 
-  /// Restarts silence debounce timer: triggers execution 1100ms after user stops speaking
+  /// Restarts silence debounce timer: triggers execution 1150ms after user stops speaking
   void _restartSilenceTimer() {
     _silenceTimer?.cancel();
-    _silenceTimer = Timer(const Duration(milliseconds: 2800), () {
+    _silenceTimer = Timer(const Duration(milliseconds: 1150), () {
       if (_status == SpeechStatus.listening && _liveTranscription.isNotEmpty) {
         _onSpeechCompleted();
       }

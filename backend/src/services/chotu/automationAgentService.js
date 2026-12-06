@@ -99,13 +99,13 @@ async function parse(actor, input, session, apiKey) {
   const cashQuestion = /[?]|\b(?:can|could|would|kya)\b/i.test(language);
   const methods = ['cash', 'upi', 'card'].filter((method) => new RegExp(`\\b${method}\\b`).test(lower));
   const selectedMethod = methods.length === 1 ? methods[0] : null;
-  const received = /\b(?:received|collected|successful|paid|mil\s+gay[ae]|aa\s+gay[ae]|le\s+liya|ho\s+gay[ae])\b/i.test(lower);
+  const received = /\b(?:received|collected|successful|paid|mil\s+gay[ae]|aa\s+gay[ae]|le\s+liya|ho\s+gay[ae]|chukta|bhar\s+diya)\b/i.test(lower);
   const pendingPayment = pending && ['cash', 'payment'].includes(pending.kind) && sameTable;
-  const affirmative = /^(?:yes|haan|han|confirm|confirmed|haan\s+confirm)(?:\s+(?:cash|upi|card))?[.!\s]*$/i.test(lower);
+  const affirmative = /^(?:yes|haan|han|confirm|confirmed|haan\s+confirm|ok|theek\s*hai)(?:\s+(?:cash|upi|card))?[.!\s]*$/i.test(lower);
   const methodReply = pendingPayment && /^(?:cash|upi|card)(?:\s+(?:se|mein|me))?[.!\s]*$/i.test(lower);
   const paymentReceived = !negative && !hypothetical && !cashQuestion && received
     && !!(selectedMethod || (pendingPayment && /\bpayment\b/.test(lower)));
-  const complete = /\b(?:settle|checkout|complete\s+(?:the\s+)?order|order\s+(?:complete|finish)|finish\s+(?:the\s+)?order)\b/i.test(lower);
+  const complete = /\b(?:settle|checkout|complete\s+(?:the\s+)?order|order\s+(?:complete|finish)|finish\s+(?:the\s+)?order|hisab\s*(?:clear|band|chukta|final|done)|khata\s*band|bill\s*(?:chukta|clear|band|close|settled|bhar)|table\s*(?:band|close|clear\s*kar))\b/i.test(lower);
   const amount = lower.match(/(?:₹|\b(?:rs\.?|inr|rupees|rupaye))\s*(\d+(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)\s*(?:rs|inr|rupees|rupaye)\b|\breceived\s+(\d+(?:\.\d+)?)\b/);
   const base = { table_number: table, confidence: 1 };
   if (/\b(?:take\s*away|takeaway|parcel|delivery)\b/i.test(lower)) {
@@ -144,6 +144,34 @@ async function parse(actor, input, session, apiKey) {
   }
   if (pending?.kind === 'table' && explicitTable && /^(?:(?:table|t|tbl)\s*[-#]?\s*)?\d+[.!\s]*$/i.test(lower)) {
     return { ...pending.command, table_number: explicitTable, table_context_missing: false };
+  }
+  // Fast deterministic paths for KOT, Bill, Switch/View Table so no DB/Gemini roundtrip slows down critical floor commands.
+  if (
+    (/\b(?:kot|kitchen|kitchin)\b/i.test(lower) &&
+      (/\b(?:bhej|print|daal|generate|send|kar|karo|do|nikal|reprint|dubara|dobara|slip|parchi|chahiye|de)\b/i.test(lower) ||
+        /^(?:table\s*\d+\s*(?:ka|ke|ki)?\s*)?\b(?:kot|kitchen|kitchin)\b(?:\s*(?:table\s*\d+)?)?$/i.test(lower))) ||
+    /\b(?:kot\s*print|print\s*kot|kitchen\s*order|kitchen\s*slip|kot\s*nikal)\b/i.test(lower)
+  ) {
+    return {
+      ...base,
+      intent: 'SEND_KOT',
+      is_reprint_request: /\b(?:reprint|dubara|dobara|phir\s*se|nikal|print)\b/i.test(lower),
+    };
+  }
+  if (
+    (/\b(?:bill|invoice)\b/i.test(lower) &&
+      /\b(?:bana|print|generate|kar|karo|do|nikal|de|dikha)\b/i.test(lower) &&
+      !/\b(?:add|hata|remove|discount)\b/i.test(lower)) ||
+    /\b(?:save\s*(?:and|&)\s*print)\b/i.test(lower)
+  ) {
+    return { ...base, intent: 'GENERATE_BILL' };
+  }
+  if (
+    (/\b(?:order\s+dikhao|show\s+order|view\s+order|order\s+kya\s+hai|table\s+\d+\s*(?:ka|ke|ki)?\s*total|table\s+\d+\s*dikhao|show\s+table\s+\d+)\b/i.test(lower) ||
+      /^(?:table|tbl)\s*[-#]?\s*\d+\s*(?:pe\s+jao|par\s+jao|select(?:\s*karo)?|open(?:\s*karo)?|dikhao|total)$/i.test(lower)) &&
+    !/\b(?:add|laga|hata|remove|clear|cancel)\b/i.test(lower)
+  ) {
+    return { ...base, intent: 'VIEW_TABLE_ORDER' };
   }
   const parsed = await chotuService.parseVoiceCommand(actor.businessId, {
     text: input.text,

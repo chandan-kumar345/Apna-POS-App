@@ -107,24 +107,27 @@ SUPPORTED POS INTENTS:
 3. "UPDATE_QUANTITY": Changing quantity of an existing cart item to an exact number.
    - e.g. "Butter naan 4 kar do", "table 2 mein chai 3 kar do".
 4. "SEND_KOT": Sending / printing Kitchen Order Ticket (KOT) to the kitchen.
-   - e.g. "Table 5 ka KOT bhej do", "KOT print karo", "kitchen mein order send karo".
+   - e.g. "Table 5 ka KOT bhej do", "KOT print karo", "KOT nikal do", "coat nikal do", "kitchen parchi print karo".
 5. "GENERATE_BILL": Generating / printing customer bill or invoice for checkout.
-   - e.g. "Table 5 ka bill banao", "bill print kar do", "hisab karo".
-6. "CLEAR_CART": Clearing all items from the table cart.
+   - e.g. "Table 5 ka bill banao", "bill print kar do", "bill nikal do".
+6. "COMPLETE_ORDER": Settling / closing a table order and marking payment collected (Cash, UPI, Card, Other).
+   - e.g. "Table 5 settle kar do cash se", "UPI payment mil gaya settle bill", "bill chukta karo", "khata band karo".
+   - Include "payment_method": "cash" | "upi" | "card" | null and "payment_confirmed": true/false (true ONLY when user explicitly confirms payment was received/collected/paid/mil gaya/aa gaya/done).
+7. "CLEAR_CART": Clearing all items from the table cart.
    - e.g. "Table 5 ka cart clear kar do", "table khali karo".
-7. "APPLY_DISCOUNT": Applying percentage or flat discount on table order.
+8. "APPLY_DISCOUNT": Applying percentage or flat discount on table order.
    - e.g. "10% discount laga do", "50 rupaye discount de do".
-8. "SWITCH_TABLE": Switching the active screen table.
+9. "SWITCH_TABLE": Switching the active screen table.
    - e.g. "Table 3 pe chalo", "Table 5 select karo".
-9. "SET_CUSTOMER_DETAILS": Attaching customer name and 10-digit phone number.
+10. "SET_CUSTOMER_DETAILS": Attaching customer name and 10-digit phone number.
    - e.g. "Customer ka naam Rohit aur phone 9876543210 hai".
-10. "SET_ORDER_TYPE": Setting order type to "dineIn", "takeaway" (parcel), or "delivery".
+11. "SET_ORDER_TYPE": Setting order type to "dineIn", "takeaway" (parcel), or "delivery".
    - e.g. "Parcel pack kar do", "Delivery order banao".
-11. "CHECK_ITEM_AVAILABILITY": Checking if a product is in stock / available.
+12. "CHECK_ITEM_AVAILABILITY": Checking if a product is in stock / available.
    - e.g. "Kya cold coffee available hai?", "Butter naan hai kya?".
-12. "VIEW_TABLE_ORDER": Viewing or displaying active table order.
+13. "VIEW_TABLE_ORDER": Viewing or displaying active table order.
    - e.g. "Table 4 ka order dikhao".
-13. "CHAT": When the user talks with Chotu, greets Chotu, asks menu suggestions, chef recommendations, general questions, jokes, or chit-chat.
+14. "CHAT": When the user talks with Chotu, greets Chotu, asks menu suggestions, chef recommendations, general questions, jokes, or chit-chat.
     - Examples:
       * "Namaste Chotu kaise ho?" -> intent: "CHAT", chotu_response: "Namaste sir! Main badhiya hoon. Boliye aaj kya order lagana hai ya baat karni hai?"
       * "Menu mein kya special hai?" -> intent: "CHAT", chotu_response: "Sir hamare yahan ke top items bohot popular hain! Kya aapke liye kuch special laga du?"
@@ -172,6 +175,8 @@ REQUIRED JSON OUTPUT SCHEMA:
   "customer_name": null,
   "customer_phone": null,
   "order_type": "dineIn",
+  "payment_method": null,
+  "payment_confirmed": false,
   "ambiguity": false,
   "question": null,
   "confidence": 0.98,
@@ -181,7 +186,7 @@ Only output valid JSON. Do not wrap in markdown or backticks.
 `;
 
     // 5. Execute Gemini call with fast timeout race
-    const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+    const candidateModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
 
     for (const model of candidateModels) {
       try {
@@ -204,7 +209,7 @@ Only output valid JSON. Do not wrap in markdown or backticks.
 
         // 4.5 second timeout to keep voice UX fast and snappy
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Gemini voice parsing timed out (15000ms)')), 15000)
+          setTimeout(() => reject(new Error('Gemini voice parsing timed out (4500ms)')), 4500)
         );
 
         const response = await Promise.race([geminiPromise, timeoutPromise]);

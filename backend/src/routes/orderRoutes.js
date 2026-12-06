@@ -52,6 +52,9 @@ router.post('/:id/reject-whatsapp', (req, res, next) =>
 router.post('/:id/settle', (req, res, next) =>
   orderController.settleOrder(req, res, next)
 );
+router.post('/:id/complete-paid', (req, res, next) =>
+  orderController.completePaidOrder(req, res, next)
+);
 router.post('/:id/pay', validate(payOrderSchema), (req, res, next) =>
   orderController.settleOrder(req, res, next)
 );

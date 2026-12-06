@@ -133,6 +133,20 @@ class OrderController {
     }
   }
 
+  async completePaidOrder(req, res, next) {
+    try {
+      const result = await orderService.completePaidOrder(req.businessId, req.params.id, req.body || {});
+      return ApiResponse.success(
+        res,
+        result,
+        result.message || 'Paid order marked completed',
+        200
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getTableOrder(req, res, next) {
     try {
       const order = await orderService.getActiveTableOrder(req.businessId, req.params.tableNumber);

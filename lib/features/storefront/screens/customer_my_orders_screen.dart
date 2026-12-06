@@ -12,6 +12,7 @@ class CustomerMyOrdersScreen extends StatefulWidget {
   final RestaurantModel? restaurant;
   final String? tableCode;
   final Color themeColor;
+  final ValueChanged<CustomerOrderTrackingModel>? onAddNewItem;
 
   const CustomerMyOrdersScreen({
     super.key,
@@ -19,6 +20,7 @@ class CustomerMyOrdersScreen extends StatefulWidget {
     this.restaurant,
     this.tableCode,
     this.themeColor = const Color(0xFF065F46),
+    this.onAddNewItem,
   });
 
   @override
@@ -50,9 +52,26 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
     if (!mounted) return;
     setState(() {
       for (final order in history) {
-        _orders.putIfAbsent(order.orderId, () => order);
+        final existing = _orders[order.orderId];
+        if (existing == null ||
+            order.items.length > existing.items.length ||
+            (order.grandTotal - existing.grandTotal).abs() > 0.01) {
+          _orders[order.orderId] = order;
+          if (order.orderId == _currentOrder.orderId) {
+            _currentOrder = order;
+          }
+        }
       }
     });
+  }
+
+  bool get _canAddItems => _orderSection == 'Active';
+
+  void _handleAddNewItem() {
+    if (_canAddItems) {
+      widget.onAddNewItem?.call(_currentOrder);
+    }
+    Navigator.of(context).maybePop();
   }
 
   String _bucket(CustomerOrderTrackingModel order) {
@@ -78,11 +97,17 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
       if (updated != null && mounted) {
         setState(() {
           final previousSection = _orderSection;
-          // Status-only updates may omit the receipt lines and kitchen note.
+          // Status-only updates may omit the receipt lines and totals; only overwrite when present.
+          final hasUpdatedItems = updated.items.isNotEmpty;
           _currentOrder = _currentOrder.copyWith(
             status: updated.status,
             currentStepIndex: updated.currentStepIndex,
             paymentStatus: updated.paymentStatus,
+            items: hasUpdatedItems ? updated.items : null,
+            subtotal: hasUpdatedItems && updated.subtotal > 0 ? updated.subtotal : null,
+            tax: hasUpdatedItems ? updated.tax : null,
+            discount: hasUpdatedItems ? updated.discount : null,
+            grandTotal: hasUpdatedItems && updated.grandTotal > 0 ? updated.grandTotal : null,
           );
           _orders[_currentOrder.orderId] = _currentOrder;
           if (previousSection != _orderSection) _section = _orderSection;
@@ -138,12 +163,34 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final themeColor = widget.themeColor;
+    final Color selectedChipFg =
+        ThemeData.estimateBrightnessForColor(themeColor) == Brightness.dark
+            ? Colors.white
+            : const Color(0xFF0F172A);
+    final baseTheme = ThemeData.light(useMaterial3: true);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9), // Clean neumorphic background
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0.5,
+    return Theme(
+      data: baseTheme.copyWith(
+        scaffoldBackgroundColor: const Color(0xFFF1F5F9),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: themeColor,
+          brightness: Brightness.light,
+        ).copyWith(
+          primary: themeColor,
+          surface: Colors.white,
+          onSurface: const Color(0xFF0F172A),
+        ),
+        textTheme: baseTheme.textTheme.apply(
+          bodyColor: const Color(0xFF0F172A),
+          displayColor: const Color(0xFF0F172A),
+        ),
+      ),
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF1F5F9), // Clean neumorphic background
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0.5,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFF0F172A), size: 18),
           onPressed: () => Navigator.of(context).pop(),
@@ -212,33 +259,29 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(spacing: 8, children: [
-                for (final section in ['Active', 'Completed', 'Cancelled'])
-                  ChoiceChip(
-                    label: Text(section), selected: _section == section,
-                    onSelected: (_) => setState(() => _section = section),
-                  ),
-              ]),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final section in const ['Active', 'Completed', 'Cancelled'])
+                    _buildSectionChip(
+                      section: section,
+                      isSelected: _section == section,
+                      themeColor: themeColor,
+                      selectedFg: selectedChipFg,
+                    ),
+                ],
+              ),
               const SizedBox(height: 16),
               for (final order in _orders.values.where((order) =>
                   _bucket(order) == _section && order.orderId != _currentOrder.orderId))
-                Card(
-                  child: ListTile(
-                    title: Text(order.orderNumber),
-                    subtitle: Text(CustomerOrderStatus.resolve({'status': order.status}).label),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _selectOrder(order),
-                  ),
-                ),
+                _buildSectionOrderTile(order),
               if (_section != _orderSection &&
                   !_orders.values.any((order) => _bucket(order) == _section))
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 30),
-                  child: Text('No ${_section.toLowerCase()} orders in this tracking view.'),
-                ),
+                _buildEmptySectionCard(),
               if (_section == _orderSection) ...[
               // 1. Order Status Hero Card
-              _buildHeroStatusCard(themeColor),
+              _buildHeroStatusCard(themeColor, selectedChipFg),
 
               const SizedBox(height: 16),
 
@@ -258,7 +301,7 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
               const SizedBox(height: 20),
 
               // 5. Action Buttons (Order More Items / Call Waiter)
-              _buildActionButtons(themeColor),
+              _buildActionButtons(themeColor, selectedChipFg),
 
               const SizedBox(height: 24),
               ],
@@ -266,10 +309,155 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
           ),
         ),
       ),
+      ),
     );
   }
 
-  Widget _buildHeroStatusCard(Color themeColor) {
+  Widget _buildSectionChip({
+    required String section,
+    required bool isSelected,
+    required Color themeColor,
+    required Color selectedFg,
+  }) {
+    return ChoiceChip(
+      label: Text(section),
+      selected: isSelected,
+      selectedColor: themeColor,
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      checkmarkColor: selectedFg,
+      elevation: 0,
+      pressElevation: 0,
+      side: BorderSide(
+        color: isSelected ? themeColor : const Color(0xFFCBD5E1),
+        width: isSelected ? 1.4 : 1.1,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      labelStyle: TextStyle(
+        fontSize: 12.5,
+        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+        color: isSelected ? selectedFg : const Color(0xFF0F172A),
+      ),
+      onSelected: (_) => setState(() => _section = section),
+    );
+  }
+
+  Widget _buildSectionOrderTile(CustomerOrderTrackingModel order) {
+    final resolved = CustomerOrderStatus.resolve({'status': order.status});
+    final totalQty = order.items.fold<int>(0, (sum, line) => sum + line.quantity);
+    final Color badgeColor = resolved == CustomerOrderStatus.cancelled
+        ? const Color(0xFFB42318)
+        : resolved == CustomerOrderStatus.completed
+            ? const Color(0xFF059669)
+            : const Color(0xFFD97706);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF94A3B8).withValues(alpha: 0.12),
+            offset: const Offset(0, 2),
+            blurRadius: 6,
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _selectOrder(order),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        order.orderNumber,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${resolved.label} • $totalQty item${totalQty == 1 ? '' : 's'} • ₹${order.grandTotal.toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    resolved.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: badgeColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(Icons.chevron_right_rounded, color: Color(0xFF475569)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptySectionCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.receipt_long_outlined,
+            size: 30,
+            color: Color(0xFF64748B),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'No ${_section.toLowerCase()} orders in this tracking view.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF334155),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeroStatusCard(Color themeColor, Color selectedFg) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -321,6 +509,25 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (_currentOrder.paymentStatus.trim().toLowerCase() == 'paid') ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDCFCE7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF86EFAC)),
+                  ),
+                  child: const Text(
+                    'PAID',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF16A34A),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
@@ -349,6 +556,32 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
               _buildPillTag(Icons.restaurant_rounded, '${_currentOrder.items.length} Items', const Color(0xFF4338CA), const Color(0xFFEEF2FF)),
             ],
           ),
+          if (_canAddItems) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _handleAddNewItem,
+                icon: Icon(Icons.add_rounded, size: 18, color: selectedFg),
+                label: Text(
+                  'Add New Item',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: selectedFg,
+                  ),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: themeColor,
+                  foregroundColor: selectedFg,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  minimumSize: const Size(0, 42),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -566,6 +799,7 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
   }
 
   Widget _buildItemsBreakdownCard() {
+    final totalQty = _currentOrder.items.fold<int>(0, (sum, item) => sum + item.quantity);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
@@ -589,13 +823,27 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Order Items',
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w900,
-              color: Color(0xFF0F172A),
-            ),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Order Items',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+              Text(
+                '$totalQty item${totalQty == 1 ? '' : 's'}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF64748B),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           for (int i = 0; i < _currentOrder.items.length; i++) ...[
@@ -787,7 +1035,7 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
     );
   }
 
-  Widget _buildActionButtons(Color themeColor) {
+  Widget _buildActionButtons(Color themeColor, Color selectedFg) {
     return Column(
       children: [
         // Primary: Order More Items
@@ -795,16 +1043,15 @@ class _CustomerMyOrdersScreenState extends State<CustomerMyOrdersScreen> {
           width: double.infinity,
           height: 48,
           child: ElevatedButton.icon(
-            onPressed: () {
-              Navigator.of(context).pop();
-            },
-            icon: const Icon(Icons.add_shopping_cart_rounded, size: 18, color: Colors.white),
-            label: const Text(
+            onPressed: _handleAddNewItem,
+            icon: Icon(Icons.add_shopping_cart_rounded, size: 18, color: selectedFg),
+            label: Text(
               'Order More Items',
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: Colors.white),
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: selectedFg),
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: themeColor,
+              foregroundColor: selectedFg,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               elevation: 0,
             ),

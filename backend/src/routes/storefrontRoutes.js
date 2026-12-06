@@ -16,6 +16,35 @@ for (const action of ['me', 'orders']) router.get(`/:slug/customer/${action}`, a
   try { res.set('Cache-Control', 'no-store'); return ApiResponse.success(res, await customerAuth[action](req.params.slug, req.get('x-storefront-session'))); } catch (e) { next(e); }
 });
 
+const upiCheckout = require('../services/storefrontUpiCheckout');
+const paymentLimit = rateLimit({ windowMs: 60000, max: 90, standardHeaders: true, legacyHeaders: false });
+router.post('/paytm/callback', async (req, res, next) => {
+  try {
+    await upiCheckout.callback(req.body);
+    res.sendStatus(200);
+  } catch (err) { next(err); }
+});
+router.post('/:slug/upi-checkout', paymentLimit, async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const reqOrigin = req.get('host') ? `${req.protocol}://${req.get('host')}` : '';
+    return ApiResponse.success(
+      res,
+      await upiCheckout.start(req.params.slug, req.get('x-storefront-session'), req.body, { reqOrigin })
+    );
+  } catch (err) { next(err); }
+});
+router.post('/:slug/upi-checkout/:id/verify', paymentLimit, async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const checkoutToken = req.get('x-checkout-token') || req.body?.checkoutToken || '';
+    return ApiResponse.success(
+      res,
+      await upiCheckout.check(req.params.slug, req.get('x-storefront-session'), req.params.id, checkoutToken)
+    );
+  } catch (err) { next(err); }
+});
+
 // Public storefront routes (no auth required so customers can browse & order)
 const Coupon = require('../models/Coupon');
 const Campaign = require('../models/Campaign');

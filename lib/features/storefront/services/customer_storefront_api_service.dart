@@ -15,12 +15,15 @@ import '../models/storefront_model.dart';
 import 'storefront_order_service.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_endpoints.dart';
+import '../../../core/network/api_exception.dart';
 import 'package:dio/dio.dart';
 import '../models/customer_order_status.dart';
+import '../widgets/storefront_upi_dialog.dart';
 import 'table_qr_phone_auth.dart';
 
 class CustomerStorefrontApiService {
   static Future<void> _historyWrites = Future.value();
+  static Zone? _historyZone;
 
   Future<List<CustomerOrderTrackingModel>> orderHistory(
     String restaurantId,
@@ -51,7 +54,9 @@ class CustomerStorefrontApiService {
   }
 
   Future<void> _rememberOrder(CustomerOrderTrackingModel order) {
-    final save = _historyWrites.then((_) async {
+    final previous = _historyZone == Zone.current ? _historyWrites : Future<void>.value();
+    _historyZone = Zone.current;
+    final save = previous.then((_) async {
       final history = await orderHistory(order.restaurantId);
       history.removeWhere((entry) => entry.orderId == order.orderId);
       history.insert(0, order);
@@ -329,6 +334,7 @@ class CustomerStorefrontApiService {
     String? tableNumber,
     OrderType orderType = OrderType.delivery,
     double codCharge = 0.0,
+    CustomerOrderTrackingModel? existingOrder,
   }) async {
     final now = DateTime.now();
     final datePrefix =
@@ -375,12 +381,9 @@ class CustomerStorefrontApiService {
             lowerPay.contains('card') ||
             lowerPay.contains('net') ||
             lowerPay.contains('wallet'));
-    final bool resolvedIsPaid =
-        (isTableDineIn && !isExplicitOnlineForTable) ? false : !(isCash || isPayAtCounter);
-    final String resolvedPaymentStatus =
-        (isTableDineIn && !isExplicitOnlineForTable)
-            ? 'pending'
-            : (resolvedIsPaid ? 'paid' : 'pending');
+    // Payment is only confirmed paid after server verification; never mark paid solely from selection.
+    const bool resolvedIsPaid = false;
+    const String resolvedPaymentStatus = 'pending';
     final String resolvedPaymentMethod = isTableDineIn
         ? (isExplicitOnlineForTable
             ? (lowerPay.contains('card')
@@ -428,10 +431,7 @@ class CustomerStorefrontApiService {
       discount: discount,
       grandTotal: grandTotal,
       paymentMethod: resolvedPaymentMethod,
-      paymentStatus:
-          (isTableDineIn && !isExplicitOnlineForTable)
-              ? 'Pending'
-              : (isCash || isPayAtCounter ? 'Pending' : 'Paid'),
+      paymentStatus: 'Pending',
       deliveryAddress: resolvedAddress,
       deliveryInstructions: deliveryInstructions,
       createdAt: now,
@@ -473,18 +473,71 @@ class CustomerStorefrontApiService {
           selectedAddress.longitude,
         ),
         codCharge: codCharge,
+        existingOrderId: isDineIn ? existingOrder?.orderId : null,
+        existingOrderNumber: isDineIn ? existingOrder?.orderNumber : null,
       );
+      final serverMerged = _didServerMergeOrder(
+        savedOrder: savedOrder,
+        addedItems: cartItems,
+        addedSubtotal: subtotal,
+        addedGrandTotal: grandTotal,
+      );
+      var orderForDb = savedOrder;
+      if (serverMerged) {
+        trackingModel = trackingModel.copyWith(
+          orderId: savedOrder.id,
+          orderNumber: savedOrder.orderNumber,
+          status: savedOrder.status.name,
+          currentStepIndex: CustomerOrderStatus.resolve({'status': savedOrder.status.name}).step,
+          paymentStatus: savedOrder.isPaid ? 'Paid' : savedOrder.paymentStatus,
+          items: _summariesFromOrderModel(
+            savedOrder,
+            existingSummaries: existingOrder?.items ?? const [],
+            addedSummaries: itemSummaries,
+          ),
+          subtotal: savedOrder.subtotal,
+          deliveryFee: savedOrder.deliveryCharge,
+          tax: savedOrder.taxAmount,
+          discount: savedOrder.discountAmount,
+          grandTotal: savedOrder.totalAmount,
+          createdAt: existingOrder?.createdAt ?? DateTime.tryParse(savedOrder.createdAt),
+        );
+      } else if (isDineIn && existingOrder != null) {
+        trackingModel = _mergeTrackingOrders(existingOrder, trackingModel);
+        orderForDb = savedOrder.copyWith(
+          id: trackingModel.orderId,
+          orderNumber: trackingModel.orderNumber,
+          items: trackingModel.items
+              .map(
+                (s) => CartItemModel.fromJson({
+                  'name': s.name,
+                  'price': s.price,
+                  'quantity': s.quantity,
+                  'note': s.instructions ?? '',
+                }),
+              )
+              .toList(),
+          subtotal: trackingModel.subtotal,
+          taxAmount: trackingModel.tax,
+          discountAmount: trackingModel.discount,
+          totalAmount: trackingModel.grandTotal,
+        );
+      } else {
+        trackingModel = trackingModel.copyWith(
+          orderId: savedOrder.id,
+          orderNumber: savedOrder.orderNumber,
+          status: savedOrder.status.name,
+          currentStepIndex: CustomerOrderStatus.resolve({'status': savedOrder.status.name}).step,
+          paymentStatus: savedOrder.isPaid ? 'Paid' : savedOrder.paymentStatus,
+        );
+      }
       await _db.placeOnlineStorefrontOrder(
-        savedOrder,
+        orderForDb,
         skipFirestoreSync: true,
         showIncomingAlert: false,
       );
-      trackingModel = trackingModel.copyWith(
-        orderId: savedOrder.id,
-        orderNumber: savedOrder.orderNumber,
-        status: savedOrder.status.name,
-        paymentStatus: savedOrder.paymentStatus,
-      );
+    } on ApiException {
+      rethrow;
     } catch (error) {
       debugPrint(
         '[CustomerStorefrontApiService] Restaurant order submission failed: $error',
@@ -499,6 +552,363 @@ class CustomerStorefrontApiService {
         _prefActiveOrderKey,
         jsonEncode(trackingModel.toJson()),
       );
+    } catch (_) {}
+
+    await _rememberOrder(trackingModel);
+    return trackingModel;
+  }
+
+  bool _didServerMergeOrder({
+    required OrderModel savedOrder,
+    required List<StorefrontCartItem> addedItems,
+    required double addedSubtotal,
+    required double addedGrandTotal,
+  }) {
+    if (savedOrder.items.length != addedItems.length) return true;
+    final addedTotalQty = addedItems.fold<int>(0, (sum, item) => sum + item.quantity);
+    final savedTotalQty = savedOrder.items.fold<int>(0, (sum, item) => sum + item.quantity);
+    if (savedTotalQty > addedTotalQty) return true;
+    if ((savedOrder.totalAmount - addedGrandTotal).abs() > 0.01) return true;
+    if ((savedOrder.subtotal - addedSubtotal).abs() > 0.01) return true;
+    return false;
+  }
+
+  List<CustomerOrderItemSummary> _summariesFromOrderModel(
+    OrderModel savedOrder, {
+    List<CustomerOrderItemSummary> existingSummaries = const [],
+    List<CustomerOrderItemSummary> addedSummaries = const [],
+  }) {
+    final lookup = <String, CustomerOrderItemSummary>{
+      for (final s in existingSummaries) s.name.trim().toLowerCase(): s,
+      for (final s in addedSummaries) s.name.trim().toLowerCase(): s,
+    };
+    return savedOrder.items.map((line) {
+      final key = line.item.name.trim().toLowerCase();
+      final meta = lookup[key];
+      final rawNote = line.note?.trim() ?? '';
+      return CustomerOrderItemSummary(
+        name: line.item.name,
+        size: meta?.size ?? '',
+        quantity: line.quantity,
+        price: line.item.effectivePrice > 0 ? line.item.effectivePrice : line.item.price,
+        addons: meta?.addons ?? const [],
+        instructions: rawNote.isNotEmpty ? rawNote : meta?.instructions,
+      );
+    }).toList();
+  }
+
+  CustomerOrderTrackingModel _mergeTrackingOrders(
+    CustomerOrderTrackingModel existing,
+    CustomerOrderTrackingModel added,
+  ) {
+    final merged = List<CustomerOrderItemSummary>.from(existing.items);
+    for (final line in added.items) {
+      final idx = merged.indexWhere(
+        (row) =>
+            row.name.trim().toLowerCase() == line.name.trim().toLowerCase() &&
+            (row.price - line.price).abs() < 0.01 &&
+            row.size == line.size &&
+            (row.instructions ?? '').trim() == (line.instructions ?? '').trim(),
+      );
+      if (idx >= 0) {
+        final prev = merged[idx];
+        merged[idx] = CustomerOrderItemSummary(
+          name: prev.name,
+          size: prev.size,
+          quantity: prev.quantity + line.quantity,
+          price: prev.price,
+          addons: prev.addons,
+          instructions: prev.instructions,
+        );
+      } else {
+        merged.add(line);
+      }
+    }
+    final existingNote = existing.deliveryInstructions.trim();
+    final addedNote = added.deliveryInstructions.trim();
+    final combinedNote = addedNote.isEmpty
+        ? existingNote
+        : (existingNote.isEmpty || existingNote.contains(addedNote)
+              ? addedNote
+              : '$existingNote | $addedNote');
+    return existing.copyWith(
+      status: existing.status.toLowerCase() == 'ready' ? 'preparing' : existing.status,
+      items: merged,
+      subtotal: double.parse((existing.subtotal + added.subtotal).toStringAsFixed(2)),
+      tax: double.parse((existing.tax + added.tax).toStringAsFixed(2)),
+      discount: double.parse((existing.discount + added.discount).toStringAsFixed(2)),
+      grandTotal: double.parse((existing.grandTotal + added.grandTotal).toStringAsFixed(2)),
+      deliveryInstructions: combinedNote,
+    );
+  }
+
+  String _storefrontSlugFor(RestaurantModel restaurant) {
+    if (restaurant.storefrontSlug.trim().isNotEmpty) {
+      return restaurant.storefrontSlug.trim();
+    }
+    if (restaurant.slug.trim().isNotEmpty) {
+      return restaurant.slug.trim();
+    }
+    return restaurant.id.trim();
+  }
+
+  String _generateHex32Key() {
+    final rng = Random.secure();
+    return List.generate(32, (_) => rng.nextInt(16).toRadixString(16)).join();
+  }
+
+  /// Starts a verified UPI checkout session (Paytm Business / Razorpay Dynamic QR) on the server.
+  Future<Map<String, dynamic>> startUpiCheckout({
+    required RestaurantModel restaurant,
+    required CustomerProfileModel customer,
+    required CustomerAddressModel selectedAddress,
+    required List<StorefrontCartItem> cartItems,
+    required double grandTotal,
+    String? couponCode,
+    String deliveryInstructions = '',
+    String? tableNumber,
+    OrderType orderType = OrderType.delivery,
+    String? idempotencyKey,
+  }) async {
+    final slug = _storefrontSlugFor(restaurant);
+    final bool isDineIn =
+        orderType == OrderType.dineIn ||
+        (tableNumber != null && tableNumber.trim().isNotEmpty);
+    final hexObjectId = RegExp(r'^[a-fA-F0-9]{24}$');
+
+    final serializedItems = cartItems.map((c) {
+      final selectedAddons = c.selectedAddons.where((a) => a.isSelected).toList();
+      final addonIds = <String>[];
+      final addonNames = <String>[];
+      for (final a in selectedAddons) {
+        if (hexObjectId.hasMatch(a.id)) {
+          addonIds.add(a.id);
+        } else if (a.name.trim().isNotEmpty) {
+          addonNames.add(a.name.trim());
+        }
+      }
+      return {
+        'productId': c.item.productId.isNotEmpty ? c.item.productId : c.item.id,
+        if (c.selectedSize != null && c.selectedSize!.name.trim().isNotEmpty)
+          'variant': c.selectedSize!.name.trim(),
+        'quantity': c.quantity,
+        if (addonIds.isNotEmpty) 'addonIds': addonIds,
+        if (addonNames.isNotEmpty) 'addonNames': addonNames,
+        if (c.instructions.trim().isNotEmpty) 'instructions': c.instructions.trim(),
+      };
+    }).toList();
+
+    final authOptions = await TableQrPhoneAuth(restaurantId: restaurant.id).options();
+    final response = await ApiClient().post(
+      ApiEndpoints.storefrontUpiCheckout(slug),
+      data: {
+        'idempotencyKey': idempotencyKey ?? _generateHex32Key(),
+        'businessId': restaurant.id,
+        'orderType': isDineIn ? 'dineIn' : orderType.name,
+        if (isDineIn && tableNumber != null && tableNumber.trim().isNotEmpty)
+          'tableNumber': tableNumber.trim(),
+        'customerName': customer.name,
+        'customerPhone': customer.phone,
+        'deliveryAddress': isDineIn ? '' : selectedAddress.fullAddress,
+        if (!isDineIn && selectedAddress.latitude != null)
+          'latitude': selectedAddress.latitude,
+        if (!isDineIn && selectedAddress.longitude != null)
+          'longitude': selectedAddress.longitude,
+        if (couponCode != null && couponCode.trim().isNotEmpty)
+          'couponCode': couponCode.trim().toUpperCase(),
+        if (deliveryInstructions.trim().isNotEmpty) 'notes': deliveryInstructions.trim(),
+        'totalAmount': grandTotal,
+        'items': serializedItems,
+      },
+      options: authOptions,
+    );
+
+    final data = response is Map && response['data'] is Map
+        ? Map<String, dynamic>.from(response['data'] as Map)
+        : <String, dynamic>{};
+    if (data.isEmpty) {
+      throw ApiException(message: 'Unable to initiate UPI verification. Please try again.');
+    }
+    return data;
+  }
+
+  /// Verifies payment status with the server-side payment gateway (Paytm / Razorpay).
+  Future<Map<String, dynamic>> verifyUpiCheckout({
+    required RestaurantModel restaurant,
+    required String checkoutId,
+    String? checkoutToken,
+  }) async {
+    final slug = _storefrontSlugFor(restaurant);
+    final authOptions = await TableQrPhoneAuth(restaurantId: restaurant.id).options();
+    final mergedHeaders = <String, dynamic>{
+      ...?authOptions.headers,
+      if (checkoutToken != null && checkoutToken.trim().isNotEmpty)
+        'x-checkout-token': checkoutToken.trim(),
+    };
+    final response = await ApiClient().post(
+      ApiEndpoints.storefrontUpiCheckoutVerify(slug, checkoutId),
+      data: {
+        if (checkoutToken != null && checkoutToken.trim().isNotEmpty)
+          'checkoutToken': checkoutToken.trim(),
+      },
+      options: Options(headers: mergedHeaders),
+    );
+    return response is Map && response['data'] is Map
+        ? Map<String, dynamic>.from(response['data'] as Map)
+        : <String, dynamic>{};
+  }
+
+  /// Runs the full UPI payment + server verification flow and ONLY creates/records
+  /// a PAID order after the gateway confirms the transaction.
+  Future<CustomerOrderTrackingModel?> payAndPlaceUpiOrder({
+    required RestaurantModel restaurant,
+    required CustomerProfileModel customer,
+    required CustomerAddressModel selectedAddress,
+    required List<StorefrontCartItem> cartItems,
+    required double subtotal,
+    required double deliveryFee,
+    required double tax,
+    required double grandTotal,
+    required PresentUpiPayment presentUpi,
+    double discount = 0.0,
+    String? couponCode,
+    String deliveryInstructions = '',
+    String? tableNumber,
+    OrderType orderType = OrderType.delivery,
+  }) async {
+    final idempotencyKey = _generateHex32Key();
+    final startResult = await startUpiCheckout(
+      restaurant: restaurant,
+      customer: customer,
+      selectedAddress: selectedAddress,
+      cartItems: cartItems,
+      grandTotal: grandTotal,
+      couponCode: couponCode,
+      deliveryInstructions: deliveryInstructions,
+      tableNumber: tableNumber,
+      orderType: orderType,
+      idempotencyKey: idempotencyKey,
+    );
+
+    Map<String, dynamic>? finalResult = startResult;
+    if (startResult['status'] != 'paid') {
+      final checkoutId = (startResult['checkoutId'] ?? '').toString();
+      final checkoutToken = (startResult['checkoutToken'] ?? '').toString();
+      if (checkoutId.isEmpty) {
+        throw ApiException(message: 'Unable to open UPI checkout session.');
+      }
+      finalResult = await presentUpi(
+        startResult,
+        () => verifyUpiCheckout(
+          restaurant: restaurant,
+          checkoutId: checkoutId,
+          checkoutToken: checkoutToken,
+        ),
+      );
+    }
+
+    if (finalResult == null) {
+      throw ApiException(
+        message: 'UPI payment was cancelled. No order was placed.',
+        code: 'UPI_CANCELLED',
+      );
+    }
+
+    final status = finalResult['status']?.toString();
+    if (status != 'paid' || finalResult['receipt'] is! Map) {
+      final errMsg = switch (status) {
+        'failed' => 'UPI payment failed. Please retry or select another payment method.',
+        'expired' => 'UPI payment link expired before confirmation.',
+        _ => 'Payment could not be verified yet. Please check your UPI app.',
+      };
+      throw ApiException(message: errMsg, code: 'UPI_NOT_VERIFIED');
+    }
+
+    final receipt = Map<String, dynamic>.from(finalResult['receipt'] as Map);
+    final now = DateTime.now();
+    final bool isDineIn =
+        orderType == OrderType.dineIn ||
+        (tableNumber != null && tableNumber.trim().isNotEmpty);
+    final String resolvedAddress = isDineIn
+        ? 'Table ${tableNumber?.trim() ?? "Dine-In"}'
+        : '${selectedAddress.label}: ${selectedAddress.fullAddress}';
+    final resolvedId = (receipt['orderId'] ?? receipt['_id'] ?? '').toString();
+    final resolvedNumber = (receipt['orderNumber'] ?? '#ONL-${now.millisecondsSinceEpoch}').toString();
+
+    final itemSummaries = cartItems.map((c) {
+      return CustomerOrderItemSummary(
+        name: c.item.name,
+        size: c.selectedSize != null
+            ? '${c.selectedSize!.name} (${c.selectedSize!.description})'
+            : '',
+        quantity: c.quantity,
+        price: c.unitPrice,
+        addons: c.selectedAddons.where((a) => a.isSelected).map((a) => a.name).toList(),
+        instructions: c.instructions.isNotEmpty ? c.instructions : null,
+      );
+    }).toList();
+
+    final savedOrder = OrderModel(
+      id: resolvedId,
+      orderNumber: resolvedNumber,
+      items: cartItems.map((c) => c.toCartItemModel()).toList(),
+      orderType: isDineIn ? OrderType.dineIn : orderType,
+      tableNumber: tableNumber?.trim(),
+      status: OrderStatus.pending,
+      subtotal: (receipt['subtotal'] as num?)?.toDouble() ?? subtotal,
+      discountAmount: (receipt['discountAmount'] as num?)?.toDouble() ?? discount,
+      couponCode: receipt['couponCode']?.toString() ?? couponCode,
+      couponDiscount: (receipt['discountAmount'] as num?)?.toDouble() ?? discount,
+      taxAmount: (receipt['taxAmount'] as num?)?.toDouble() ?? tax,
+      deliveryCharge: (receipt['deliveryCharge'] as num?)?.toDouble() ?? (isDineIn ? 0.0 : deliveryFee),
+      totalAmount: (receipt['totalAmount'] as num?)?.toDouble() ?? grandTotal,
+      paymentMethod: 'UPI',
+      paymentStatus: 'paid',
+      isPaid: true,
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      deliveryAddress: resolvedAddress,
+      createdAt: receipt['createdAt']?.toString() ?? now.toIso8601String(),
+      orderSource: 'storefront',
+      isSynced: true,
+    );
+
+    unawaited(_firestore.submitStorefrontOrder(savedOrder, restaurantId: restaurant.id));
+    await _db.placeOnlineStorefrontOrder(
+      savedOrder,
+      skipFirestoreSync: true,
+      showIncomingAlert: false,
+    );
+
+    final trackingModel = CustomerOrderTrackingModel(
+      orderId: resolvedId,
+      orderNumber: resolvedNumber,
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      status: receipt['status']?.toString() ?? 'pending',
+      currentStepIndex: 0,
+      estimatedDeliveryMinutes: isDineIn
+          ? '15 - 20 mins'
+          : (restaurant.deliverySettingsConfigured &&
+                  restaurant.deliveryEstimatedTime.trim().isNotEmpty
+              ? restaurant.deliveryEstimatedTime.trim()
+              : '25 - 35 mins'),
+      items: itemSummaries,
+      subtotal: savedOrder.subtotal,
+      deliveryFee: savedOrder.deliveryCharge,
+      tax: savedOrder.taxAmount,
+      discount: savedOrder.discountAmount,
+      grandTotal: savedOrder.totalAmount,
+      paymentMethod: 'UPI',
+      paymentStatus: 'Paid',
+      deliveryAddress: resolvedAddress,
+      deliveryInstructions: deliveryInstructions,
+      createdAt: DateTime.tryParse(savedOrder.createdAt) ?? now,
+    );
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefActiveOrderKey, jsonEncode(trackingModel.toJson()));
     } catch (_) {}
 
     await _rememberOrder(trackingModel);
@@ -528,10 +938,52 @@ class CustomerStorefrontApiService {
           base.status != status.name) {
         return;
       }
+      List<CustomerOrderItemSummary>? updatedItems;
+      var applyUpdatedTotals = false;
+      if (data['items'] is List && (data['items'] as List).isNotEmpty) {
+        final existingLookup = {
+          for (final item in base.items) item.name.trim().toLowerCase(): item,
+        };
+        final parsedList = (data['items'] as List).whereType<Map>().map((raw) {
+          final parsed = CustomerOrderItemSummary.fromJson(Map<String, dynamic>.from(raw));
+          final prev = existingLookup[parsed.name.trim().toLowerCase()];
+          if (parsed.size.isEmpty && parsed.addons.isEmpty && prev != null) {
+            return CustomerOrderItemSummary(
+              name: parsed.name,
+              size: prev.size,
+              quantity: parsed.quantity,
+              price: parsed.price > 0 ? parsed.price : prev.price,
+              addons: prev.addons,
+              instructions: parsed.instructions ?? prev.instructions,
+            );
+          }
+          return parsed;
+        }).where((item) => item.name.trim().isNotEmpty).toList();
+        final incomingTotal =
+            (data['totalAmount'] as num?)?.toDouble() ??
+            (data['grandTotal'] as num?)?.toDouble();
+        final isNotRegressing = parsedList.length >= base.items.length &&
+            (incomingTotal == null || incomingTotal >= base.grandTotal - 0.01);
+        if (parsedList.isNotEmpty && (authoritative || isNotRegressing)) {
+          updatedItems = parsedList;
+          applyUpdatedTotals = true;
+        }
+      }
       latest = base.copyWith(
         status: status.name,
         currentStepIndex: status.step,
         paymentStatus: data['paymentStatus']?.toString() ?? base.paymentStatus,
+        items: updatedItems,
+        subtotal: applyUpdatedTotals ? (data['subtotal'] as num?)?.toDouble() : null,
+        tax: applyUpdatedTotals
+            ? ((data['taxAmount'] as num?)?.toDouble() ?? (data['tax'] as num?)?.toDouble())
+            : null,
+        discount: applyUpdatedTotals
+            ? ((data['discountAmount'] as num?)?.toDouble() ?? (data['discount'] as num?)?.toDouble())
+            : null,
+        grandTotal: applyUpdatedTotals
+            ? ((data['totalAmount'] as num?)?.toDouble() ?? (data['grandTotal'] as num?)?.toDouble())
+            : null,
       );
       controller.add(latest);
       unawaited(_rememberOrder(latest!));

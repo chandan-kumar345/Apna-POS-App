@@ -122,6 +122,29 @@ def main():
     if sys.argv[1:] == ["--health"]:
         print(json.dumps({"available": True, "pythonVersion": sys.version.split()[0]}))
         return
+    if sys.argv[1:] == ["--worker"]:
+        while True:
+            raw = sys.stdin.readline()
+            if not raw:
+                break
+            line = raw.strip()
+            if not line:
+                continue
+            req_id = None
+            try:
+                if len(line) > 262144:
+                    raise ValueError("Planner input exceeds limit")
+                request = json.loads(line)
+                req_id = request.get("id")
+                if request.get("health"):
+                    payload = {"available": True, "pythonVersion": sys.version.split()[0]}
+                else:
+                    payload = plan(request.get("command"), request.get("context", {}))
+                sys.stdout.write(json.dumps({"id": req_id, "ok": True, "data": payload}, ensure_ascii=False, allow_nan=False) + "\n")
+            except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as error:
+                sys.stdout.write(json.dumps({"id": req_id, "ok": False, "error": str(error)}, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+        return
     raw = sys.stdin.read(262145)
     if len(raw) > 262144:
         raise ValueError("Planner input exceeds limit")

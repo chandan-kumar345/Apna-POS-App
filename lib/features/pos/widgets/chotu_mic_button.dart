@@ -55,8 +55,8 @@ class _ChotuMicButtonState extends State<ChotuMicButton> with SingleTickerProvid
         opaque: false,
         barrierDismissible: true,
         barrierColor: Colors.transparent,
-        transitionDuration: const Duration(milliseconds: 350),
-        reverseTransitionDuration: const Duration(milliseconds: 250),
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 150),
         pageBuilder: (ctx, anim1, anim2) => ChotuVoiceSheet(
           tableNumber: widget.tableNumber,
           onTranscriptionUpdated: widget.onTranscriptionUpdated,
@@ -81,23 +81,51 @@ class _ChotuMicButtonState extends State<ChotuMicButton> with SingleTickerProvid
       scale: _scaleAnimation,
       child: Tooltip(
         message: 'Chotu AI Voice Assistant',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: _openChotuSheet,
-            borderRadius: BorderRadius.circular(size / 2),
-            splashColor: const Color(0xFF6366F1).withValues(alpha: 0.2),
-            highlightColor: const Color(0xFF6366F1).withValues(alpha: 0.1),
-            child: SizedBox(
-              width: size,
-              height: size,
-              child: Hero(
-                tag: 'chotu_robot_hero',
-                child: Image.asset(
-                  'assets/images/chotu_robot.png',
-                  width: size,
-                  height: size,
-                  fit: BoxFit.contain,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFFFFFFF),
+                Color(0xFFEAF1FB),
+              ],
+            ),
+            border: Border.all(
+              color: const Color(0xFF0B6BFF).withValues(alpha: 0.22),
+              width: 1.1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFB4C6DF).withValues(alpha: 0.55),
+                blurRadius: 7,
+                offset: const Offset(2, 3),
+              ),
+              BoxShadow(
+                color: Colors.white.withValues(alpha: 0.96),
+                blurRadius: 5,
+                offset: const Offset(-2, -2),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: _openChotuSheet,
+              borderRadius: BorderRadius.circular(size / 2),
+              splashColor: const Color(0xFF0B6BFF).withValues(alpha: 0.18),
+              highlightColor: const Color(0xFF0B6BFF).withValues(alpha: 0.08),
+              child: Padding(
+                padding: EdgeInsets.all(widget.isCompact ? 4.0 : 5.0),
+                child: Hero(
+                  tag: 'chotu_robot_hero',
+                  child: Image.asset(
+                    'assets/images/chotu_robot.png',
+                    fit: BoxFit.contain,
+                  ),
                 ),
               ),
             ),

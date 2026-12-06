@@ -91,27 +91,29 @@ class AICommandEngine {
     // 2. Identify Intent
     let intent = 'ADD_ITEM';
 
-    // A. Check for Send KOT / Print KOT
+    // A. Check for Send KOT / Print KOT (explicit or standalone table KOT request)
     if (
-      (/\b(kot|kitchen|kitchin)\b/i.test(lower) &&
-        /\b(bhej|print|laga|daal|generate|send|karo|do|nikal)\b/i.test(lower)) ||
-      lower.includes('kot print') ||
-      lower.includes('print kot') ||
-      lower.includes('kitchen order')
+      (/\b(?:kot|kitchen|kitchin)\b/i.test(lower) &&
+        (/\b(?:bhej|print|laga|daal|generate|send|kar|karo|do|nikal|reprint|dubara|dobara|slip|parchi|chahiye|de)\b/i.test(lower) ||
+          /^(?:table\s*\d+\s*(?:ka|ke|ki)?\s*)?\b(?:kot|kitchen|kitchin)\b(?:\s*(?:table\s*\d+)?)?$/i.test(lower))) ||
+      /\b(?:kot\s*print|print\s*kot|kitchen\s*order|kitchen\s*slip|kot\s*nikal)\b/i.test(lower)
     ) {
       intent = 'SEND_KOT';
     }
-    // B. Check for Bill Generation / Checkout / Save & Print / Settle Order
+    // B1. Check for Settle / Complete Order
+    else if (
+      /\b(?:settle|checkout|complete\s+(?:the\s+)?order|finish\s+(?:the\s+)?order|hisab\s*(?:clear|band|chukta|final|done)|khata\s*band|bill\s*(?:chukta|clear|band|close|settled|bhar)|table\s*(?:band|close|clear\s*kar)|payment\s*(?:done|received|mil\s*gaya|ho\s*gaya|clear))\b/i.test(lower)
+    ) {
+      intent = 'COMPLETE_ORDER';
+    }
+    // B2. Check for Bill Generation / Save & Print
     else if (
       lower.includes('bill print') ||
       lower.includes('print bill') ||
-      lower.includes('settle order') ||
-      lower.includes('settle') ||
       lower.includes('save and print') ||
       lower.includes('save & print') ||
-      lower.includes('checkout') ||
-      ((lower.includes('bill') || lower.includes('payment') || lower.includes('paisa') || lower.includes('hisab')) &&
-        (lower.includes('bana') || lower.includes('print') || lower.includes('generate') || lower.includes('karo') || lower.includes('do') || lower.includes('nikal') || lower.includes('le') || lower.includes('settle')))
+      ((lower.includes('bill') || lower.includes('invoice') || lower.includes('paisa') || lower.includes('hisab')) &&
+        (lower.includes('bana') || lower.includes('print') || lower.includes('generate') || lower.includes('karo') || lower.includes('do') || lower.includes('nikal') || lower.includes('de') || lower.includes('dikha')))
     ) {
       intent = 'GENERATE_BILL';
     }
@@ -177,14 +179,15 @@ class AICommandEngine {
     ) {
       intent = 'UPDATE_QUANTITY';
     }
-    // K. Check for Remove Item
+    // K. Check for Remove Item (never steal KOT / Bill / Settle print commands that use "nikal do")
     else if (
-      lower.includes('hata do') ||
-      lower.includes('hatao') ||
-      lower.includes('remove') ||
-      lower.includes('delete') ||
-      lower.includes('kam kar do') ||
-      lower.includes('nikal do')
+      !/\b(?:kot|kitchen|bill|invoice|receipt|parchi|settle)\b/i.test(lower) &&
+      (lower.includes('hata do') ||
+        lower.includes('hatao') ||
+        lower.includes('remove') ||
+        lower.includes('delete') ||
+        lower.includes('kam kar do') ||
+        lower.includes('nikal do'))
     ) {
       intent = 'REMOVE_ITEM';
     }
@@ -195,14 +198,32 @@ class AICommandEngine {
     ) {
       intent = 'ADD_MODIFIER';
     }
+    // M. Check for casual greetings / Chotu chat without food items
+    else if (
+      /^(?:namaste|namaskar|hello|hi|hey|kaise ho|kya haal|shukriya|dhanyawad|thank you|thanks|good morning|good evening|good afternoon|bye|ok|theek hai)[!.\s]*$/i.test(lower)
+    ) {
+      intent = 'CHAT';
+    }
 
     // 3. Process Intent-Specific Logic
     switch (intent) {
+      case 'CHAT': {
+        return {
+          intent: 'CHAT',
+          table_number: resolvedTable,
+          confidence: 0.96,
+          chotu_response: /\b(?:thank|thanks|shukriya|dhanyawad)\b/i.test(lower)
+            ? 'You are welcome sir! Aur kisi help ki zaroorat ho to boliye.'
+            : 'Namaste sir! Main Chotu hoon. Table order, KOT print ya bill settle karne ke liye boliye.',
+        };
+      }
+
       case 'SEND_KOT': {
         return {
           intent: 'SEND_KOT',
           table_number: resolvedTable,
-          confidence: 0.98,
+          confidence: resolvedTable ? 0.99 : 0.92,
+          is_reprint_request: /\b(?:reprint|dubara|dobara|phir\s*se|nikal|print)\b/i.test(lower),
           chotu_response: resolvedTable
             ? `Table ${resolvedTable} ka KOT kitchen mein bhej diya sir.`
             : 'KOT kitchen mein bhej diya sir.',
@@ -217,6 +238,25 @@ class AICommandEngine {
           chotu_response: resolvedTable
             ? `Table ${resolvedTable} ka bill generate kar diya sir.`
             : 'Bill generate kar diya sir.',
+        };
+      }
+
+      case 'COMPLETE_ORDER': {
+        let paymentMethod = null;
+        if (/\b(?:cash|nakad|naqad|rupaye|rupaiye)\b/i.test(lower)) paymentMethod = 'cash';
+        else if (/\b(?:upi|gpay|google\s*pay|phonepe|paytm|qr|online|scan)\b/i.test(lower)) paymentMethod = 'upi';
+        else if (/\b(?:card|debit|credit|swipe|pos\s*machine)\b/i.test(lower)) paymentMethod = 'card';
+
+        const paymentConfirmed = /\b(?:received|mil\s*gaya|aa\s*gaya|le\s*liya|ho\s*gaya|paid|chukta|bhar\s*diya)\b/i.test(lower);
+        return {
+          intent: 'COMPLETE_ORDER',
+          table_number: resolvedTable,
+          payment_method: paymentMethod,
+          payment_confirmed: paymentConfirmed,
+          confidence: 0.97,
+          chotu_response: resolvedTable
+            ? `Table ${resolvedTable} settle karne ke liye ready hai sir.`
+            : 'Order settle karne ke liye kaunsi table aur payment mode confirm karein?',
         };
       }
 

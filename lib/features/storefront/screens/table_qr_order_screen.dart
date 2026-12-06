@@ -18,6 +18,7 @@ import '../services/customer_storefront_api_service.dart';
 import '../services/table_qr_phone_auth.dart';
 import '../widgets/online_order_flow_widgets.dart';
 import '../widgets/storefront_product_detail_sheet.dart';
+import '../widgets/storefront_upi_dialog.dart';
 import 'customer_my_orders_screen.dart';
 import '../../pos/widgets/pos_product_media_box.dart';
 
@@ -74,6 +75,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   String? _orderError;
   CustomerProfileModel? _customer;
   CustomerOrderTrackingModel? _receipt;
+  CustomerOrderTrackingModel? _appendToOrder;
   List<CustomerOrderTrackingModel> _orders = const [];
   ConfirmTablePhone? _verify;
   String? _selectedTablePayment;
@@ -85,6 +87,43 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   bool get _canOrder => _valid && _data.isOnline && !_submitting;
   bool get _busy => _submitting || _authBusy;
   int get _count => _cart.fold(0, (sum, line) => sum + line.quantity);
+  CustomerOrderTrackingModel? get _activeTableOrder {
+    final latestById = <String, CustomerOrderTrackingModel>{};
+    for (final candidate in <CustomerOrderTrackingModel>[
+      ..._orders.reversed,
+      ?_receipt,
+      ?_appendToOrder,
+    ]) {
+      final existing = latestById[candidate.orderId];
+      if (existing == null) {
+        latestById[candidate.orderId] = candidate;
+        continue;
+      }
+      final existingTerminal = CustomerOrderStatus.resolve({'status': existing.status});
+      final candidateTerminal = CustomerOrderStatus.resolve({'status': candidate.status});
+      final isCandidateDone = candidateTerminal == CustomerOrderStatus.completed ||
+          candidateTerminal == CustomerOrderStatus.cancelled ||
+          candidate.paymentStatus.trim().toLowerCase() == 'paid';
+      final isExistingDone = existingTerminal == CustomerOrderStatus.completed ||
+          existingTerminal == CustomerOrderStatus.cancelled ||
+          existing.paymentStatus.trim().toLowerCase() == 'paid';
+      if (isExistingDone && !isCandidateDone) continue;
+      if (isCandidateDone || candidate.items.length >= existing.items.length) {
+        latestById[candidate.orderId] = candidate;
+      }
+    }
+    for (final order in latestById.values.toList().reversed) {
+      final status = CustomerOrderStatus.resolve({'status': order.status});
+      final isActive = status != CustomerOrderStatus.completed &&
+          status != CustomerOrderStatus.cancelled;
+      final isUnpaid = order.paymentStatus.trim().toLowerCase() != 'paid';
+      if (isActive && isUnpaid) {
+        return order;
+      }
+    }
+    return null;
+  }
+
   TableQrBill get _bill => TableQrBill.calculate(_cart, _data.restaurant);
   ResolvedCheckoutPayments get _tablePayments =>
       PaymentSettingsResolver.resolveCheckoutOptions(
@@ -537,28 +576,54 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
       _orderError = null;
     });
     CustomerOrderTrackingModel? order;
+    String? apiError;
+    final lowerPay = _effectiveTablePayment.trim().toLowerCase();
+    final isUpiPayment = lowerPay == 'upi' ||
+        (lowerPay.contains('upi') && !lowerPay.contains('pay at'));
+    final resolvedCustomer = customer ??
+        const CustomerProfileModel(id: 'guest', phone: '', name: 'Guest');
+    final tableAddress = CustomerAddressModel(
+      id: widget.tableCode,
+      label: 'Dining table',
+      fullAddress: 'Table ${widget.tableCode}',
+    );
+    final appendTarget = isUpiPayment ? null : _activeTableOrder;
     try {
-      order = await CustomerStorefrontApiService().placeCustomerOrder(
-        restaurant: _data.restaurant,
-        customer:
-            customer ??
-            const CustomerProfileModel(id: 'guest', phone: '', name: 'Guest'),
-        selectedAddress: CustomerAddressModel(
-          id: widget.tableCode,
-          label: 'Dining table',
-          fullAddress: 'Table ${widget.tableCode}',
-        ),
-        cartItems: List.unmodifiable(_cart),
-        paymentMethod: _effectiveTablePayment,
-        subtotal: bill.subtotal,
-        deliveryFee: 0,
-        tax: bill.tax,
-        grandTotal: _tableGrandTotal,
-        deliveryInstructions: _note.text.trim(),
-        tableNumber: widget.tableCode,
-        orderType: OrderType.dineIn,
-        codCharge: _tableCodCharge,
-      );
+      if (isUpiPayment) {
+        order = await CustomerStorefrontApiService().payAndPlaceUpiOrder(
+          restaurant: _data.restaurant,
+          customer: resolvedCustomer,
+          selectedAddress: tableAddress,
+          cartItems: List.unmodifiable(_cart),
+          subtotal: bill.subtotal,
+          deliveryFee: 0,
+          tax: bill.tax,
+          grandTotal: _tableGrandTotal,
+          deliveryInstructions: _note.text.trim(),
+          tableNumber: widget.tableCode,
+          orderType: OrderType.dineIn,
+          presentUpi: StorefrontUpiDialog.presenter(context),
+        );
+      } else {
+        order = await CustomerStorefrontApiService().placeCustomerOrder(
+          restaurant: _data.restaurant,
+          customer: resolvedCustomer,
+          selectedAddress: tableAddress,
+          cartItems: List.unmodifiable(_cart),
+          paymentMethod: _effectiveTablePayment,
+          subtotal: bill.subtotal,
+          deliveryFee: 0,
+          tax: bill.tax,
+          grandTotal: _tableGrandTotal,
+          deliveryInstructions: _note.text.trim(),
+          tableNumber: widget.tableCode,
+          orderType: OrderType.dineIn,
+          codCharge: _tableCodCharge,
+          existingOrder: appendTarget,
+        );
+      }
+    } on ApiException catch (err) {
+      apiError = err.message;
     } catch (_) {
       // Preserve the cart and let the same order request be retried.
     }
@@ -566,10 +631,11 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
     setState(() {
       _submitting = false;
       if (order == null) {
-        _orderError =
+        _orderError = apiError ??
             'The restaurant hasn’t confirmed this order. Your cart is saved here. Please try again.';
       } else {
         _receipt = order;
+        _appendToOrder = order.paymentStatus.trim().toLowerCase() == 'paid' ? null : order;
         _orders = [
           order,
           ..._orders.where((existing) => existing.orderId != order!.orderId),
@@ -590,9 +656,19 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
           restaurant: _data.restaurant,
           tableCode: widget.tableCode,
           themeColor: _blue,
+          onAddNewItem: (activeOrder) {
+            if (!mounted) return;
+            setState(() {
+              _appendToOrder = activeOrder;
+              _receipt = activeOrder;
+              _page = _Page.menu;
+            });
+          },
         ),
       ),
-    );
+    ).then((_) {
+      if (mounted) unawaited(_loadOrders());
+    });
   }
 
   Future<void> _sendCode() async {
@@ -1261,6 +1337,14 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
             ],
           ),
         ),
+        if (_activeTableOrder != null && _valid && _data.isOnline)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+            child: _notice(
+              'Adding items to Table ${widget.tableCode} • ${_activeTableOrder!.orderNumber}',
+              icon: Icons.add_shopping_cart_rounded,
+            ),
+          ),
         if (!_valid || !_data.isOnline)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1398,6 +1482,13 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
               'Table ${widget.tableCode} • Dine-in',
               icon: Icons.table_restaurant_outlined,
             ),
+            if (_activeTableOrder != null) ...[
+              const SizedBox(height: 8),
+              _notice(
+                'Items will be added to Table ${widget.tableCode} order ${_activeTableOrder!.orderNumber}',
+                icon: Icons.add_circle_outline_rounded,
+              ),
+            ],
             const SizedBox(height: 10),
             if (_orderError != null)
               _notice(_orderError!, icon: Icons.error_outline),
@@ -1712,6 +1803,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                                   setState(() {
                                     _customer = null;
                                     _receipt = null;
+                                    _appendToOrder = null;
                                     _orders = const [];
                                     _verify = null;
                                   });
@@ -1851,6 +1943,18 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
         if (history.isNotEmpty) {
           _orders = history;
           _receipt = history.first;
+          if (_appendToOrder != null) {
+            final updatedAppend = history
+                .where((o) => o.orderId == _appendToOrder!.orderId)
+                .firstOrNull;
+            if (updatedAppend != null) {
+              final s = CustomerOrderStatus.resolve({'status': updatedAppend.status});
+              final done = s == CustomerOrderStatus.completed ||
+                  s == CustomerOrderStatus.cancelled ||
+                  updatedAppend.paymentStatus.trim().toLowerCase() == 'paid';
+              _appendToOrder = done ? null : updatedAppend;
+            }
+          }
         } else if (_receipt != null && _orders.isEmpty) {
           _orders = [_receipt!];
         }

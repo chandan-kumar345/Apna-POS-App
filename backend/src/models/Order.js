@@ -194,6 +194,7 @@ const orderSchema = new mongoose.Schema(
       default: 'pending',
       index: true,
     },
+    storefrontPaymentId: { type: String, immutable: true },
     kotStatus: {
       type: String,
       enum: ['not_sent', 'sent', 'printed'],
@@ -223,6 +224,10 @@ const orderSchema = new mongoose.Schema(
       trim: true,
       index: true,
       sparse: true,
+    },
+    appliedIdempotencyKeys: {
+      type: [String],
+      default: [],
     },
     cartId: {
       type: String,
@@ -474,6 +479,7 @@ const orderSchema = new mongoose.Schema(
   }
 );
 
+orderSchema.index({ storefrontPaymentId: 1 }, { unique: true, partialFilterExpression: { storefrontPaymentId: { $type: 'string' } } });
 orderSchema.index({ businessId: 1, createdAt: -1 });
 orderSchema.index({ businessId: 1, orderNumber: 1 });
 orderSchema.index({ businessId: 1, status: 1, createdAt: -1 });

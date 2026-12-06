@@ -383,6 +383,7 @@ class ApiEndpoints {
   static const String orders = '/orders';
   static const String orderSaveAndPrint = '/orders/save-and-print';
   static const String orderTable = '/orders/table';
+  static String orderCompletePaid(String orderId) => '/orders/$orderId/complete-paid';
   static const String paymentMethods = '/payment-methods';
   static const String payments = '/payments';
   static const String createPaymentQr = '/payments/create-qr';
@@ -488,6 +489,7 @@ class ApiEndpoints {
   static const String paymentSettings = '/payment-settings';
   static const String paymentSettingsQuote = '/payment-settings/quote';
   static const String paymentSettingsValidateUpi = '/payment-settings/validate-upi';
+  static const String paymentSettingsPaytm = '/payment-settings/paytm';
 
   // Printer Settings & Queue endpoints
   static const String printerSettings = '/printer-settings';
@@ -503,6 +505,9 @@ class ApiEndpoints {
   static String storefrontDeliveryQuote(String slug) => '/storefront/$slug/delivery-quote';
   static String storefrontPaymentQuote(String slug) => '/storefront/$slug/payment-quote';
   static String storefrontOrder(String slug) => '/storefront/$slug/order';
+  static String storefrontUpiCheckout(String slug) => '/storefront/$slug/upi-checkout';
+  static String storefrontUpiCheckoutVerify(String slug, String checkoutId) =>
+      '/storefront/$slug/upi-checkout/$checkoutId/verify';
 
   // Cart endpoints
   static const String cart = '/cart';

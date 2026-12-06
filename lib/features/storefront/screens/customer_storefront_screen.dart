@@ -17,6 +17,7 @@ import '../widgets/storefront_product_detail_sheet.dart';
 import '../widgets/storefront_menu_view.dart';
 import '../widgets/customer_storefront_controls_card.dart';
 import '../widgets/online_order_flow_widgets.dart';
+import '../widgets/storefront_upi_dialog.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/utils/delivery_calculator.dart';
 import '../widgets/storefront_checkout_flow_sheet.dart';
@@ -947,6 +948,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
           String? couponCode,
           CustomerProfileModel? customerOverride,
           CustomerAddressModel? selectedAddress,
+          PresentUpiPayment? presentUpi,
         }) async {
           final restaurant = _data!.restaurant;
           final subtotal = _totalCartAmount;
@@ -972,6 +974,27 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
 
           final customer = customerOverride ?? _currentCustomer;
           if (customer == null) return null;
+
+          final isUpiPayment = paymentMethod.trim().toLowerCase() == 'upi' ||
+              (paymentMethod.trim().toLowerCase().contains('upi') &&
+                  !paymentMethod.trim().toLowerCase().contains('pay at'));
+          if (isUpiPayment && !widget.isPreviewMode && presentUpi != null) {
+            return _customerService.payAndPlaceUpiOrder(
+              restaurant: restaurant,
+              customer: customer,
+              selectedAddress: addr,
+              cartItems: List.of(_cartItems),
+              subtotal: subtotal,
+              deliveryFee: deliveryFee,
+              tax: tax,
+              grandTotal: grandTotal,
+              discount: discount,
+              couponCode: couponCode,
+              deliveryInstructions: instructions,
+              orderType: _orderType,
+              presentUpi: presentUpi,
+            );
+          }
 
           return _customerService.placeCustomerOrder(
             restaurant: restaurant,

@@ -116,7 +116,7 @@ class ChotuController {
         posMutationsEnabled: true,
         geminiConfigured: chotuService.isGeminiConfigured(),
         automationAgent: await pythonAgent.health(),
-        geminiModel: 'gemini-3.5-flash-lite',
+        geminiModel: 'gemini-2.0-flash',
       }, 'Chotu AI Voice Assistant is online');
     } catch (error) {
       next(error);

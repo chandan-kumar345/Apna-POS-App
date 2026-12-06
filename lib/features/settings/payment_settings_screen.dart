@@ -66,6 +66,9 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
   bool _isSaving = false;
   bool _isLoadingRemote = false;
   String? _errorMessage;
+  bool _paytmConnected = false;
+  String _paytmMidMasked = '';
+  String _paytmEnv = 'production';
 
   late final TextEditingController _upiCtrl;
   late final TextEditingController _minOnlineCtrl;
@@ -118,6 +121,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
 
     _settings = hydrated;
     _activeScope = hydrated.activeScope == 'table_qr' ? 'table_qr' : 'profile';
+    _paytmConnected = restaurant?.paytmConnected ?? false;
     _syncControllersFromCurrentChannel();
   }
 
@@ -154,6 +158,19 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
         setState(() {
           _hydrateFromRestaurant(latest);
         });
+      }
+      if (widget.onFetchSettings == null) {
+        try {
+          final paytmInfo = await _db.fetchPaytmGatewayStatus();
+          if (mounted) {
+            setState(() {
+              _paytmConnected = paytmInfo['connected'] == true;
+              _paytmMidMasked = (paytmInfo['midMasked'] ?? '').toString();
+              final envStr = (paytmInfo['environment'] ?? '').toString();
+              if (envStr.isNotEmpty) _paytmEnv = envStr;
+            });
+          }
+        } catch (_) {}
       }
     } finally {
       if (mounted) {
@@ -389,6 +406,18 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                           },
                         ),
                       _buildGatewayOptionTile(
+                        icon: Icons.verified_user_outlined,
+                        title: 'Paytm Business (0% UPI Verification)',
+                        subtitle: _paytmConnected
+                            ? 'Connected${_paytmMidMasked.isNotEmpty ? ' • $_paytmMidMasked' : ''} ($_paytmEnv)'
+                            : 'Connect MID & Merchant Key to auto-verify storefront UPI',
+                        isSelected: _paytmConnected && cfg.gatewayType != 'razorpay',
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          _openPaytmConnectDialog();
+                        },
+                      ),
+                      _buildGatewayOptionTile(
                         icon: Icons.account_balance_rounded,
                         title: 'Razorpay Payment Gateway',
                         subtitle: 'Automated UPI, Cards, Net Banking & Wallets',
@@ -411,6 +440,50 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _openPaytmConnectDialog() async {
+    _commitCurrentControllers();
+    final cfg = _currentChannel;
+    final initialUpi =
+        cfg.upiId.trim().isNotEmpty ? cfg.upiId.trim() : _upiCtrl.text.trim();
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogCtx) => _PaytmConnectDialog(
+        db: _db,
+        initialUpi: initialUpi,
+        initiallyConnected: _paytmConnected,
+        initialMidMasked: _paytmMidMasked,
+        initialEnvironment: _paytmEnv,
+        onConnected: (vpa, midMasked, selectedEnv) {
+          if (!mounted) return;
+          setState(() {
+            _paytmConnected = true;
+            _paytmMidMasked = midMasked;
+            _paytmEnv = selectedEnv;
+            _upiCtrl.text = vpa;
+            _updateCurrentChannel(
+              _currentChannel.copyWith(
+                onlinePaymentEnabled: true,
+                gatewayType: 'upi',
+                upiId: vpa,
+              ),
+            );
+          });
+          _showFeedback('Paytm Business connected & verified!');
+        },
+        onDisconnected: () {
+          if (!mounted) return;
+          setState(() {
+            _paytmConnected = false;
+            _paytmMidMasked = '';
+          });
+          _showFeedback('Paytm verification disconnected.');
+        },
+      ),
     );
   }
 
@@ -1332,6 +1405,51 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
                                     const EdgeInsets.symmetric(horizontal: 6),
                                 color: const Color(0xFFD0DCF3),
                               ),
+                              if (cfg.gatewayType != 'razorpay') ...[
+                                InkWell(
+                                  key: const ValueKey('payment_paytm_connect_pill'),
+                                  onTap: cfg.onlinePaymentEnabled ? _openPaytmConnectDialog : null,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 2,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          _paytmConnected
+                                              ? Icons.verified_rounded
+                                              : Icons.verified_user_outlined,
+                                          size: 13.5,
+                                          color: _paytmConnected
+                                              ? const Color(0xFF16A34A)
+                                              : _PaymentTheme.blue,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          _paytmConnected ? 'Paytm OK' : 'Verify 0%',
+                                          style: TextStyle(
+                                            fontSize: 10.6,
+                                            fontWeight: FontWeight.w700,
+                                            color: _paytmConnected
+                                                ? const Color(0xFF16A34A)
+                                                : _PaymentTheme.blue,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 13,
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 5),
+                                  color: const Color(0xFFD0DCF3),
+                                ),
+                              ],
                               Tooltip(
                                 message: 'Gateway & Accepted Methods',
                                 child: InkWell(
@@ -2488,4 +2606,267 @@ class _PaymentSettingsHeaderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PaytmConnectDialog extends StatefulWidget {
+  final DatabaseService db;
+  final String initialUpi;
+  final bool initiallyConnected;
+  final String initialMidMasked;
+  final String initialEnvironment;
+  final void Function(String vpa, String midMasked, String selectedEnv) onConnected;
+  final VoidCallback onDisconnected;
+
+  const _PaytmConnectDialog({
+    required this.db,
+    required this.initialUpi,
+    required this.initiallyConnected,
+    required this.initialMidMasked,
+    required this.initialEnvironment,
+    required this.onConnected,
+    required this.onDisconnected,
+  });
+
+  @override
+  State<_PaytmConnectDialog> createState() => _PaytmConnectDialogState();
+}
+
+class _PaytmConnectDialogState extends State<_PaytmConnectDialog> {
+  late final TextEditingController _upiCtrl;
+  final TextEditingController _midCtrl = TextEditingController();
+  final TextEditingController _keyCtrl = TextEditingController();
+  late String _selectedEnv;
+  bool _obscureKey = true;
+  bool _submitting = false;
+  String? _dialogError;
+
+  @override
+  void initState() {
+    super.initState();
+    _upiCtrl = TextEditingController(text: widget.initialUpi);
+    _selectedEnv = widget.initialEnvironment == 'staging' ? 'staging' : 'production';
+  }
+
+  @override
+  void dispose() {
+    _upiCtrl.dispose();
+    _midCtrl.dispose();
+    _keyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final vpa = _upiCtrl.text.trim().toLowerCase();
+    final vpaCheck = PaymentSettingsResolver.validateUpiVpa(vpa);
+    if (!vpaCheck.isValid) {
+      setState(() => _dialogError = vpaCheck.message);
+      return;
+    }
+    final mid = _midCtrl.text.trim();
+    final mKey = _keyCtrl.text.trim();
+    if (mid.length < 4 || mKey.length != 16) {
+      setState(
+        () => _dialogError = 'Enter a valid Paytm MID and 16-character Merchant Key.',
+      );
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _dialogError = null;
+    });
+    try {
+      final res = await widget.db.connectPaytmGateway(
+        upiId: vpa,
+        mid: mid,
+        merchantKey: mKey,
+        environment: _selectedEnv,
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onConnected(
+        vpa,
+        (res['midMasked'] ?? '').toString(),
+        _selectedEnv,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _dialogError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _disconnect() async {
+    setState(() {
+      _submitting = true;
+      _dialogError = null;
+    });
+    try {
+      await widget.db.disconnectPaytmGateway();
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onDisconnected();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _dialogError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final connected = widget.initiallyConnected;
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Row(
+        children: [
+          Icon(
+            connected ? Icons.verified_rounded : Icons.qr_code_2_rounded,
+            color: connected ? const Color(0xFF16A34A) : _PaymentTheme.blue,
+            size: 22,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              connected ? 'Paytm Business Connected' : 'Connect Paytm UPI (0% MDR)',
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: _PaymentTheme.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              connected
+                  ? 'Storefront UPI payments go to your UPI ID and are cryptographically verified via Paytm (${widget.initialMidMasked.isNotEmpty ? widget.initialMidMasked : 'Active MID'}) before the order is placed.'
+                  : 'Enter your Paytm Business MID and 16-character Merchant Key. Keys are encrypted on the server and used only to verify customer UPI payments before creating orders.',
+              style: const TextStyle(
+                fontSize: 12,
+                color: _PaymentTheme.inkMuted,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('paytm_connect_upi_input'),
+              controller: _upiCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Vendor UPI ID *',
+                hintText: 'merchant@paytm',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('paytm_connect_mid_input'),
+              controller: _midCtrl,
+              decoration: InputDecoration(
+                labelText: connected ? 'New Paytm MID (to update)' : 'Paytm MID *',
+                hintText: 'e.g. DIY12386875555473161',
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('paytm_connect_key_input'),
+              controller: _keyCtrl,
+              obscureText: _obscureKey,
+              decoration: InputDecoration(
+                labelText: connected
+                    ? 'New 16-char Merchant Key'
+                    : '16-char Merchant Key *',
+                border: const OutlineInputBorder(),
+                isDense: true,
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Text(
+                  'Mode:',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: const Text('Production'),
+                  selected: _selectedEnv == 'production',
+                  onSelected: _submitting
+                      ? null
+                      : (_) => setState(() => _selectedEnv = 'production'),
+                ),
+                const SizedBox(width: 6),
+                ChoiceChip(
+                  label: const Text('Staging'),
+                  selected: _selectedEnv == 'staging',
+                  onSelected: _submitting
+                      ? null
+                      : (_) => setState(() => _selectedEnv = 'staging'),
+                ),
+              ],
+            ),
+            if (_dialogError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _dialogError!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFFDC2626),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (connected)
+          TextButton(
+            onPressed: _submitting ? null : _disconnect,
+            child: const Text(
+              'Disconnect',
+              style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700),
+            ),
+          ),
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const ValueKey('paytm_connect_submit_btn'),
+          onPressed: _submitting ? null : _submit,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: _PaymentTheme.blue,
+            foregroundColor: Colors.white,
+          ),
+          child: _submitting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : Text(connected ? 'Update Credentials' : 'Verify & Connect'),
+        ),
+      ],
+    );
+  }
 }

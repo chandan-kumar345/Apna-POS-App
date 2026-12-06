@@ -19,16 +19,22 @@ class StorefrontOrderService {
     double? customerLongitude,
     double? distanceKm,
     double codCharge = 0.0,
+    String? existingOrderId,
+    String? existingOrderNumber,
   }) async {
     final slug = restaurant.storefrontSlug.isNotEmpty
         ? restaurant.storefrontSlug
         : restaurant.slug.isNotEmpty
         ? restaurant.slug
         : restaurant.id;
+    final cleanExistingOrderId = existingOrderId?.trim() ?? '';
+    final cleanExistingOrderNumber = existingOrderNumber?.trim() ?? '';
     final payload = <String, dynamic>{
       'orderId': order.id,
       'orderNumber': order.orderNumber,
       'idempotencyKey': order.id,
+      if (cleanExistingOrderId.isNotEmpty) 'existingOrderId': cleanExistingOrderId,
+      if (cleanExistingOrderNumber.isNotEmpty) 'existingOrderNumber': cleanExistingOrderNumber,
       'businessId': restaurant.id,
       'restaurantId': restaurant.id,
       'orderSource': 'storefront',

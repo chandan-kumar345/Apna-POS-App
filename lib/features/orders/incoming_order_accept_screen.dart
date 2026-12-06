@@ -32,6 +32,9 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
   final List<Map<String, dynamic>> items;
   final DateTime createdAt;
   final String source;
+  final bool isPaid;
+  final String paymentStatus;
+  final String paymentMethod;
   final bool autoAccept;
   final bool autoReject;
 
@@ -48,6 +51,9 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
     this.items = const [],
     required this.createdAt,
     this.source = 'whatsapp',
+    this.isPaid = false,
+    this.paymentStatus = 'pending',
+    this.paymentMethod = '',
     this.autoAccept = false,
     this.autoReject = false,
   });
@@ -100,6 +106,9 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
     dynamic itemsPayload,
     DateTime? createdAt,
     String? source,
+    bool isPaid = false,
+    String paymentStatus = 'pending',
+    String paymentMethod = '',
     bool autoAccept = false,
     bool autoReject = false,
   }) async {
@@ -224,6 +233,9 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
               items: parsedItems,
               createdAt: effectiveCreatedAt,
               source: source ?? 'whatsapp',
+              isPaid: isPaid,
+              paymentStatus: paymentStatus,
+              paymentMethod: paymentMethod,
               autoAccept: autoAccept,
               autoReject: autoReject,
             );
@@ -332,6 +344,14 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
       }
     }
 
+    final paymentStatus = (metadata['paymentStatus'] ?? data['paymentStatus'] ?? 'pending').toString();
+    final paymentMethod = (metadata['paymentMethod'] ?? data['paymentMethod'] ?? '').toString();
+    final isPaid = metadata['isPaid'] == true ||
+        metadata['isPaid']?.toString().toLowerCase() == 'true' ||
+        data['isPaid'] == true ||
+        data['isPaid']?.toString().toLowerCase() == 'true' ||
+        paymentStatus.toLowerCase() == 'paid';
+
     await open(
       context,
       orderId: orderId,
@@ -345,6 +365,9 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
       itemsPayload: itemsPayload,
       createdAt: createdAt,
       source: source,
+      isPaid: isPaid,
+      paymentStatus: isPaid ? 'paid' : paymentStatus,
+      paymentMethod: paymentMethod,
       autoAccept: autoAccept,
       autoReject: autoReject,
     );
@@ -809,11 +832,15 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
           ? widget.source
           : (_isTableOrder ? 'storefront' : 'whatsapp'),
       createdAt: widget.createdAt.toIso8601String(),
-      isPaid: false,
-      paymentStatus: 'pending',
-      paymentMethod: resolvedType == OrderType.dineIn
-          ? 'Pay at Counter / Table'
-          : 'Pending',
+      isPaid: widget.isPaid,
+      paymentStatus: widget.isPaid
+          ? 'paid'
+          : (widget.paymentStatus.trim().isNotEmpty ? widget.paymentStatus : 'pending'),
+      paymentMethod: widget.paymentMethod.trim().isNotEmpty
+          ? widget.paymentMethod
+          : (resolvedType == OrderType.dineIn
+              ? 'Pay at Counter / Table'
+              : (widget.isPaid ? 'UPI' : 'Pending')),
       isSynced: true,
     );
 
@@ -1260,6 +1287,8 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
         address: widget.deliveryAddress,
         orderType: widget.orderType,
         source: widget.source,
+        isPaid: widget.isPaid,
+        paymentMethod: widget.paymentMethod,
         currency: _db.restaurant?.currencySymbol ?? '₹',
         tableNumber: _resolvedTableNumber,
         tableOrder: _isTableOrder,

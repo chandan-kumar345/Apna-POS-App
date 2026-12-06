@@ -36,7 +36,8 @@ class IncomingOrderAcceptView extends StatelessWidget {
       source,
       currency;
   final String? tableNumber;
-  final bool tableOrder, muted, processing;
+  final bool tableOrder, muted, processing, isPaid;
+  final String paymentMethod;
   final DateTime createdAt;
   final double totalAmount;
   final List<IncomingOrderLine> items;
@@ -59,6 +60,8 @@ class IncomingOrderAcceptView extends StatelessWidget {
     required this.tableOrder,
     required this.muted,
     required this.processing,
+    this.isPaid = false,
+    this.paymentMethod = '',
     required this.createdAt,
     required this.totalAmount,
     required this.items,
@@ -291,21 +294,47 @@ class IncomingOrderAcceptView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD1FAE5),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              badgeLabel,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                letterSpacing: 1.0,
-                                color: Color(0xFF047857),
-                                fontWeight: FontWeight.w800,
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFD1FAE5),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  badgeLabel,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    letterSpacing: 1.0,
+                                    color: Color(0xFF047857),
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (isPaid)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFDCFCE7),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFF86EFAC)),
+                                  ),
+                                  child: Text(
+                                    paymentMethod.trim().isNotEmpty
+                                        ? 'PAID • ${paymentMethod.trim().toUpperCase()}'
+                                        : 'PAID',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      letterSpacing: 0.6,
+                                      color: Color(0xFF16A34A),
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                           const SizedBox(height: 5),
                           Text(

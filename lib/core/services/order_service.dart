@@ -171,6 +171,23 @@ class OrderService {
     }
   }
 
+  /// Mark an already-paid online order as completed without re-collecting payment
+  Future<Map<String, dynamic>?> completePaidOrder(String orderId) async {
+    try {
+      final response = await _apiClient.post(
+        ApiEndpoints.orderCompletePaid(orderId),
+        data: const {},
+      );
+      if (response != null && response['data'] != null) {
+        return response['data'] as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[OrderService.completePaidOrder] error: $e');
+      rethrow;
+    }
+  }
+
   /// Generate POS Order with custom payload & idempotency
   Future<Map<String, dynamic>?> generatePosOrder(Map<String, dynamic> payload) async {
     try {

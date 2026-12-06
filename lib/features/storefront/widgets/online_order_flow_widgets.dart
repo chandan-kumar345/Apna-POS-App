@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../core/models/order_model.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/network/api_endpoints.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/utils/payment_settings_resolver.dart';
 import '../models/customer_storefront_flow_models.dart';
 import '../services/customer_storefront_api_service.dart';
 
@@ -1450,6 +1452,8 @@ class _OnlineLoginModalSheetState extends State<OnlineLoginModalSheet> {
 class OnlinePaymentModalSheet extends StatefulWidget {
   final double totalAmount;
   final String currencySymbol;
+  final RestaurantModel? restaurant;
+  final OrderType orderType;
   final ValueChanged<String> onPay;
   final Future<String?> Function(String paymentMethod)? onConfirmPay;
 
@@ -1457,6 +1461,8 @@ class OnlinePaymentModalSheet extends StatefulWidget {
     super.key,
     required this.totalAmount,
     this.currencySymbol = '₹',
+    this.restaurant,
+    this.orderType = OrderType.delivery,
     required this.onPay,
     this.onConfirmPay,
   });
@@ -1465,6 +1471,8 @@ class OnlinePaymentModalSheet extends StatefulWidget {
     BuildContext context, {
     required double totalAmount,
     String currencySymbol = '₹',
+    RestaurantModel? restaurant,
+    OrderType orderType = OrderType.delivery,
     Future<String?> Function(String paymentMethod)? onConfirmPay,
   }) {
     return showBlurredStorefrontSheet<String>(
@@ -1472,6 +1480,8 @@ class OnlinePaymentModalSheet extends StatefulWidget {
       builder: (ctx) => OnlinePaymentModalSheet(
         totalAmount: totalAmount,
         currencySymbol: currencySymbol,
+        restaurant: restaurant,
+        orderType: orderType,
         onConfirmPay: onConfirmPay,
         onPay: (method) => Navigator.pop(ctx, method),
       ),
@@ -1487,6 +1497,23 @@ class _OnlinePaymentModalSheetState extends State<OnlinePaymentModalSheet> {
   String _selectedMethod = 'UPI';
   bool _submitting = false;
   String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    final rest = widget.restaurant;
+    if (rest != null && rest.paymentSettings.configured) {
+      final resolved = PaymentSettingsResolver.resolveCheckoutOptions(
+        rest,
+        channel: widget.orderType == OrderType.dineIn ? 'table_qr' : 'profile',
+        orderType: widget.orderType.name,
+        subtotal: widget.totalAmount,
+      );
+      if (resolved.defaultMethodValue.isNotEmpty) {
+        _selectedMethod = resolved.defaultMethodValue;
+      }
+    }
+  }
 
   Widget _buildUpiMark() {
     return Container(
@@ -1658,45 +1685,7 @@ class _OnlinePaymentModalSheetState extends State<OnlinePaymentModalSheet> {
 
             const SizedBox(height: 12),
 
-            _buildPaymentOption(
-              id: 'UPI',
-              leading: _buildUpiMark(),
-              title: 'Pay via UPI',
-              subtitle: 'Google Pay, PhonePe, Paytm, etc.',
-            ),
-            const Divider(height: 1, color: Color(0xFFCBD5E1)),
-            _buildPaymentOption(
-              id: 'Credit / Debit Card',
-              leading: const Icon(
-                Icons.credit_card_rounded,
-                size: 22,
-                color: Color(0xFF1D4ED8),
-              ),
-              title: 'Credit / Debit Card',
-              subtitle: 'Visa, Mastercard, RuPay',
-            ),
-            const Divider(height: 1, color: Color(0xFFCBD5E1)),
-            _buildPaymentOption(
-              id: 'Net Banking',
-              leading: const Icon(
-                Icons.account_balance_rounded,
-                size: 22,
-                color: Color(0xFF1D4ED8),
-              ),
-              title: 'Net Banking',
-              subtitle: 'Pay using your bank account',
-            ),
-            const Divider(height: 1, color: Color(0xFFCBD5E1)),
-            _buildPaymentOption(
-              id: 'Cash on Delivery',
-              leading: const Icon(
-                Icons.payments_outlined,
-                size: 22,
-                color: Color(0xFF15803D),
-              ),
-              title: 'Cash on Delivery',
-              subtitle: 'Pay when you receive your order',
-            ),
+            ..._buildDynamicOrDefaultPaymentOptions(),
 
             const SizedBox(height: 16),
 
@@ -1737,59 +1726,153 @@ class _OnlinePaymentModalSheetState extends State<OnlinePaymentModalSheet> {
     );
   }
 
+  List<Widget> _buildDynamicOrDefaultPaymentOptions() {
+    final rest = widget.restaurant;
+    if (rest != null && rest.paymentSettings.configured) {
+      final resolved = PaymentSettingsResolver.resolveCheckoutOptions(
+        rest,
+        channel: widget.orderType == OrderType.dineIn ? 'table_qr' : 'profile',
+        orderType: widget.orderType.name,
+        subtotal: widget.totalAmount,
+      );
+      if (resolved.options.isNotEmpty) {
+        final widgets = <Widget>[];
+        for (var i = 0; i < resolved.options.length; i++) {
+          final opt = resolved.options[i];
+          if (i > 0) {
+            widgets.add(const Divider(height: 1, color: Color(0xFFCBD5E1)));
+          }
+          final Widget leading = switch (opt.id) {
+            'upi' => _buildUpiMark(),
+            'cards' => const Icon(Icons.credit_card_rounded, size: 22, color: Color(0xFF1D4ED8)),
+            'net_banking' => const Icon(Icons.account_balance_rounded, size: 22, color: Color(0xFF1D4ED8)),
+            'wallets' => const Icon(Icons.account_balance_wallet_rounded, size: 22, color: Color(0xFF1D4ED8)),
+            _ => const Icon(Icons.payments_outlined, size: 22, color: Color(0xFF15803D)),
+          };
+          final cleanVpa = opt.upiId.trim();
+          final subtitleText = opt.ineligibleReason ??
+              (opt.id == 'upi' && cleanVpa.isNotEmpty && cleanVpa != 'apnapos@upi'
+                  ? 'Pay via $cleanVpa (Instant Verification)'
+                  : opt.subtitle);
+          widgets.add(
+            _buildPaymentOption(
+              id: opt.value,
+              leading: leading,
+              title: opt.title,
+              subtitle: subtitleText,
+              enabled: opt.eligible,
+            ),
+          );
+        }
+        return widgets;
+      }
+    }
+
+    final cleanUpi = (rest?.upiId ?? '').trim();
+    final upiSubtitle = cleanUpi.isNotEmpty && cleanUpi != 'apnapos@upi'
+        ? 'Pay to $cleanUpi via GPay, PhonePe, Paytm'
+        : 'Google Pay, PhonePe, Paytm, etc.';
+
+    return [
+      _buildPaymentOption(
+        id: 'UPI',
+        leading: _buildUpiMark(),
+        title: 'Pay via UPI',
+        subtitle: upiSubtitle,
+      ),
+      const Divider(height: 1, color: Color(0xFFCBD5E1)),
+      _buildPaymentOption(
+        id: 'Credit / Debit Card',
+        leading: const Icon(
+          Icons.credit_card_rounded,
+          size: 22,
+          color: Color(0xFF1D4ED8),
+        ),
+        title: 'Credit / Debit Card',
+        subtitle: 'Visa, Mastercard, RuPay',
+      ),
+      const Divider(height: 1, color: Color(0xFFCBD5E1)),
+      _buildPaymentOption(
+        id: 'Net Banking',
+        leading: const Icon(
+          Icons.account_balance_rounded,
+          size: 22,
+          color: Color(0xFF1D4ED8),
+        ),
+        title: 'Net Banking',
+        subtitle: 'Pay using your bank account',
+      ),
+      const Divider(height: 1, color: Color(0xFFCBD5E1)),
+      _buildPaymentOption(
+        id: 'Cash on Delivery',
+        leading: const Icon(
+          Icons.payments_outlined,
+          size: 22,
+          color: Color(0xFF15803D),
+        ),
+        title: 'Cash on Delivery',
+        subtitle: 'Pay when you receive your order',
+      ),
+    ];
+  }
+
   Widget _buildPaymentOption({
     required String id,
     required Widget leading,
     required String title,
     required String subtitle,
+    bool enabled = true,
   }) {
-    final isSelected = _selectedMethod == id;
-    return InkWell(
-      onTap: _submitting ? null : () => setState(() => _selectedMethod = id),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        child: Row(
-          children: [
-            SizedBox(width: 38, child: Center(child: leading)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF090D16),
+    final isSelected = _selectedMethod == id && enabled;
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.48,
+      child: InkWell(
+        onTap: (_submitting || !enabled) ? null : () => setState(() => _selectedMethod = id),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          child: Row(
+            children: [
+              SizedBox(width: 38, child: Center(child: leading)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF090D16),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: Color(0xFF334155),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF334155),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              width: 19,
-              height: 19,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isSelected
-                      ? const Color(0xFF1D4ED8)
-                      : const Color(0xFF94A3B8),
-                  width: isSelected ? 5.5 : 1.5,
+                  ],
                 ),
               ),
-            ),
-          ],
+              Container(
+                width: 19,
+                height: 19,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: isSelected
+                        ? const Color(0xFF1D4ED8)
+                        : const Color(0xFF94A3B8),
+                    width: isSelected ? 5.5 : 1.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

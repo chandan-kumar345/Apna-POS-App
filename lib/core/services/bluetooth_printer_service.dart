@@ -42,6 +42,27 @@ class BluetoothPrinterService {
   Future<bool> Function(OrderModel order, RestaurantModel? restaurant, String? kotNumber)?
       testAutoPrintKot;
 
+  /// Returns `null` when no test connection override is installed.
+  Future<bool?> checkConnectedTestOverride() async {
+    if (testAutoPrintIsConnected == null) return null;
+    return testAutoPrintIsConnected!();
+  }
+
+  /// Dispatches via installed test KOT overrides if active; returns `null` otherwise.
+  Future<bool?> dispatchTestKotOverride({
+    required OrderModel order,
+    RestaurantModel? restaurant,
+    String? kotNumber,
+  }) async {
+    if (testAutoPrintIsConnected == null) return null;
+    final connected = await testAutoPrintIsConnected!();
+    if (!connected) return false;
+    if (testAutoPrintKot != null) {
+      return testAutoPrintKot!(order, restaurant, kotNumber);
+    }
+    return true;
+  }
+
   static const List<String> _virtualWindowsPrinterKeywords = [
     'microsoft print to pdf',
     'microsoft xps document writer',

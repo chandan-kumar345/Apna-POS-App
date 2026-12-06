@@ -525,6 +525,9 @@ class SocketService {
             'orderSource': oSource.isNotEmpty ? oSource : (isTable ? 'storefront' : 'whatsapp'),
             'deliveryAddress': orderModel.deliveryAddress,
             'tableNumber': tblNum,
+            'isPaid': orderModel.isPaid,
+            'paymentStatus': orderModel.paymentStatus,
+            'paymentMethod': orderModel.paymentMethod,
             'items': orderModel.items.map((i) => i.toJson()).toList(),
           };
 
@@ -544,6 +547,9 @@ class SocketService {
               'customerPhone': orderModel.customerPhone,
               'totalAmount': orderModel.totalAmount.toString(),
               'tableNumber': tblNum,
+              'isPaid': orderModel.isPaid,
+              'paymentStatus': orderModel.paymentStatus,
+              'paymentMethod': orderModel.paymentMethod,
             },
           );
         }
@@ -927,6 +933,14 @@ class SocketService {
         return;
       }
 
+      final paymentStatusStr = (orderData['paymentStatus'] ?? rawMap['paymentStatus'] ?? 'pending').toString();
+      final paymentMethodStr = (orderData['paymentMethod'] ?? rawMap['paymentMethod'] ?? '').toString();
+      final isPaidFlag = orderData['isPaid'] == true ||
+          orderData['isPaid']?.toString().toLowerCase() == 'true' ||
+          rawMap['isPaid'] == true ||
+          rawMap['isPaid']?.toString().toLowerCase() == 'true' ||
+          paymentStatusStr.toLowerCase() == 'paid';
+
       final orderPayload = {
         'type': 'whatsapp_order_request',
         'orderId': orderId,
@@ -938,6 +952,9 @@ class SocketService {
         'orderSource': oSource,
         'deliveryAddress': deliveryAddress,
         'tableNumber': tblNum,
+        'isPaid': isPaidFlag,
+        'paymentStatus': isPaidFlag ? 'paid' : paymentStatusStr,
+        'paymentMethod': paymentMethodStr,
         'items': items,
       };
 
@@ -945,7 +962,7 @@ class SocketService {
         orderId: orderId,
         orderNumber: orderNumber,
         title: '🔔 #$orderNumber • ₹${totalAmount.toStringAsFixed(0)}',
-        body: '$customerName (${orderType.toUpperCase()})',
+        body: '$customerName (${orderType.toUpperCase()})${isPaidFlag ? ' • PAID' : ''}',
         orderPayload: orderPayload,
         metadata: {
           'orderId': orderId,
@@ -957,6 +974,9 @@ class SocketService {
           'customerName': customerName,
           'customerPhone': customerPhone,
           'totalAmount': totalAmount.toString(),
+          'isPaid': isPaidFlag,
+          'paymentStatus': isPaidFlag ? 'paid' : paymentStatusStr,
+          'paymentMethod': paymentMethodStr,
         },
       );
     } catch (e) {

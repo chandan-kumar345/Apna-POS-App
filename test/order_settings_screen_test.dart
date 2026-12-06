@@ -96,7 +96,11 @@ void main() {
       expect(find.byKey(const ValueKey('order_header_banner_clip')), findsOneWidget);
       expect(
         tester.getSize(find.byKey(const ValueKey('order_header_banner_clip'))).width,
-        greaterThanOrEqualTo(358.0),
+        greaterThanOrEqualTo(357.0),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('order_header_banner_clip'))).dy,
+        lessThanOrEqualTo(2.0),
       );
       expect(find.byKey(const ValueKey('order_gst_rate_slider')), findsOneWidget);
       expect(

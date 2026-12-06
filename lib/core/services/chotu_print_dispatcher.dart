@@ -22,6 +22,12 @@ class ChotuPrintDispatcher {
     final order = OrderModel.fromJson(job['order'] as Map);
     if (job['type'] == 'kot') {
       final items = order.items;
+      final testOverride = await printer.dispatchTestKotOverride(
+        order: order,
+        restaurant: db.restaurant,
+        kotNumber: job['kotNumber']?.toString(),
+      );
+      if (testOverride != null) return testOverride;
       return printer.printKOT(
         order: order,
         restaurant: db.restaurant,
@@ -78,7 +84,7 @@ class ChotuPrintDispatcher {
       if (raw is! Map ||
           raw['order'] is! Map ||
           !['kot', 'bill'].contains(raw['type']) ||
-          rawId.trim().isEmpty) {
+          !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(rawId.trim())) {
         uncertain = true;
         continue;
       }

@@ -906,8 +906,26 @@ class OrderService {
 
     order.status = status;
     if (status === 'completed') {
-      order.completedAt = new Date();
+      order.completedAt = order.completedAt || new Date();
       order.paymentStatus = 'paid';
+      order.isPaid = true;
+      order.invoiceGenerated = true;
+      if (!order.paymentMethod || !order.paymentMethod.trim()) {
+        order.paymentMethod = 'Cash';
+      }
+      if (!order.paymentMode || !order.paymentMode.trim()) {
+        order.paymentMode = order.paymentMethod;
+      }
+      if (!Array.isArray(order.paymentDetails) || order.paymentDetails.length === 0) {
+        order.paymentDetails = [
+          {
+            paymentType: order.paymentMethod,
+            paymentName: order.paymentMethod,
+            amount: order.totalAmount,
+            paymentMethod: order.paymentMethod,
+          },
+        ];
+      }
       // Free linked table and delete cart
       if (order.tableNumber) {
         const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
@@ -964,11 +982,45 @@ class OrderService {
         );
       }
 
-      // Deduct raw material restaurant inventory according to configured recipes
+      // Deduct raw material restaurant inventory according to configured recipes, then direct stock fallback
+      const recipeDeductedItems = new Set();
       try {
-        await inventoryService.deductRecipeInventoryForOrder(businessId, order);
+        const invRes = await inventoryService.deductRecipeInventoryForOrder(businessId, order);
+        if (invRes && Array.isArray(invRes.summary)) {
+          invRes.summary.forEach((s) => {
+            if (s.productId) recipeDeductedItems.add(s.productId.toString());
+            if (s.productName) recipeDeductedItems.add(s.productName.toString().toLowerCase().trim());
+          });
+        }
       } catch (invErr) {
         console.warn('[updateOrderStatus] Recipe inventory deduction warning:', invErr.message);
+      }
+      for (const item of order.items || []) {
+        const pId = item.productId ? item.productId.toString() : '';
+        const pName = (item.name || '').toString().toLowerCase().trim();
+        if (pId && !recipeDeductedItems.has(pId) && !recipeDeductedItems.has(pName)) {
+          await Product.findOneAndUpdate(
+            { _id: item.productId, businessId, trackInventory: true, stock: { $gt: 0 } },
+            { $inc: { stock: -item.quantity } }
+          ).catch(() => {});
+        }
+      }
+
+      if (order.couponCode) {
+        try {
+          await couponService.recordRedemption(businessId, {
+            couponCode: order.couponCode,
+            orderId: order._id,
+            orderNumber: order.orderNumber,
+            customerPhone: order.customerPhone,
+            customerName: order.customerName,
+            orderSubtotal: order.subtotal,
+            discountAmount: order.couponDiscount || order.discountAmount || 0,
+            finalOrderAmount: order.totalAmount,
+          });
+        } catch (cpErr) {
+          console.warn('[updateOrderStatus] Coupon redemption logging warning:', cpErr.message);
+        }
       }
     } else if (status === 'cancelled') {
       order.cancelledAt = new Date();
@@ -1010,6 +1062,8 @@ class OrderService {
           totalAmount: order.totalAmount,
           status: 'completed',
           paymentStatus: 'paid',
+          isPaid: true,
+          paymentMethod: order.paymentMethod || '',
           order: order.toJSON ? order.toJSON() : order,
           sale: linkedSale && linkedSale.toJSON ? linkedSale.toJSON() : linkedSale,
         });
@@ -1020,6 +1074,8 @@ class OrderService {
         tableNumber: order.tableNumber || '',
         status: order.status,
         paymentStatus: order.paymentStatus,
+        isPaid: Boolean(order.isPaid),
+        paymentMethod: order.paymentMethod || '',
         order: order.toJSON ? order.toJSON() : order,
       });
     } catch (sockErr) {
@@ -1738,6 +1794,191 @@ class OrderService {
       if (source.loyaltyStageId) order.loyaltyStageId = String(source.loyaltyStageId).trim();
       order.loyaltyRedeemed = lDisc > 0 || lPts > 0;
     }
+  }
+
+  async completePaidOrder(businessId, orderId, options = {}) {
+    const bId = mongoose.Types.ObjectId.isValid(businessId) ? new mongoose.Types.ObjectId(businessId) : businessId;
+    let order = null;
+    if (mongoose.Types.ObjectId.isValid(orderId)) {
+      order = await Order.findOne({ _id: orderId, businessId: bId });
+    }
+    if (!order) {
+      order = await Order.findOne({
+        businessId: bId,
+        $or: [
+          { clientSyncId: orderId },
+          { localOrderId: orderId },
+          { orderNumber: orderId },
+          { orderNumber: String(orderId || '').replace('ord_', '').replace('ORD-', '') },
+        ],
+      });
+    }
+    if (!order) {
+      throw ApiError.notFound('Order not found');
+    }
+    if (!order.isPaid && order.paymentStatus !== 'paid') {
+      throw ApiError.conflict('Payment for this order has not been verified yet.');
+    }
+    if (order.status === 'completed') {
+      const existingSale = await Sale.findOne({ businessId: bId, orderId: order._id });
+      return {
+        order,
+        sale: existingSale,
+        isExisting: true,
+        message: 'Paid order already completed',
+      };
+    }
+
+    const preservedMethod = (order.paymentMethod || order.paymentMode || 'UPI').toString().trim();
+    order.paymentMethod = preservedMethod;
+    order.paymentMode = preservedMethod;
+    if (!Array.isArray(order.paymentDetails) || order.paymentDetails.length === 0) {
+      order.paymentDetails = [
+        {
+          paymentType: preservedMethod,
+          paymentName: preservedMethod,
+          amount: order.totalAmount,
+          paymentMethod: preservedMethod,
+        },
+      ];
+    }
+    order.paymentStatus = 'paid';
+    order.isPaid = true;
+    order.status = 'completed';
+    order.completedAt = order.completedAt || new Date();
+    order.invoiceGenerated = true;
+    await order.save();
+
+    const sale = await Sale.findOneAndUpdate(
+      { businessId: bId, orderId: order._id },
+      {
+        $set: {
+          orderNumber: order.orderNumber,
+          orderType: order.orderType,
+          tableNumber: order.tableNumber || '',
+          customerName: order.customerName || '',
+          customerPhone: order.customerPhone || '',
+          items: (order.items || []).map((i) => ({
+            name: i.name,
+            price: i.price,
+            quantity: i.quantity,
+            foodType: i.foodType || 'veg',
+          })),
+          subtotal: order.subtotal,
+          discountAmount: order.discountAmount || 0,
+          taxAmount: order.taxAmount || 0,
+          tipAmount: order.tipAmount || 0,
+          roundOff: order.roundOff || 0,
+          totalAmount: order.totalAmount,
+          paymentMethod: preservedMethod.toLowerCase(),
+          saleDate: order.completedAt || new Date(),
+        },
+        $setOnInsert: { businessId: bId, orderId: order._id },
+      },
+      { upsert: true, new: true }
+    );
+
+    const recipeDeductedItems = new Set();
+    try {
+      const invRes = await inventoryService.deductRecipeInventoryForOrder(bId, order);
+      if (invRes && Array.isArray(invRes.summary)) {
+        invRes.summary.forEach((s) => {
+          if (s.productId) recipeDeductedItems.add(s.productId.toString());
+          if (s.productName) recipeDeductedItems.add(s.productName.toString().toLowerCase().trim());
+        });
+      }
+    } catch (invErr) {
+      console.warn('[completePaidOrder] Recipe inventory deduction warning:', invErr.message);
+    }
+    for (const item of order.items || []) {
+      const pId = item.productId ? item.productId.toString() : '';
+      const pName = (item.name || '').toString().toLowerCase().trim();
+      if (pId && !recipeDeductedItems.has(pId) && !recipeDeductedItems.has(pName)) {
+        await Product.findOneAndUpdate(
+          { _id: item.productId, businessId: bId, trackInventory: true, stock: { $gt: 0 } },
+          { $inc: { stock: -item.quantity } }
+        ).catch(() => {});
+      }
+    }
+
+    if (order.couponCode) {
+      try {
+        await couponService.recordRedemption(bId, {
+          couponCode: order.couponCode,
+          orderId: order._id,
+          orderNumber: order.orderNumber,
+          customerPhone: order.customerPhone,
+          customerName: order.customerName,
+          orderSubtotal: order.subtotal,
+          discountAmount: order.couponDiscount || order.discountAmount || 0,
+          finalOrderAmount: order.totalAmount,
+        });
+      } catch (cpErr) {
+        console.warn('[completePaidOrder] Coupon redemption warning:', cpErr.message);
+      }
+    }
+
+    if (order.tableNumber) {
+      const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
+      await Cart.deleteMany({
+        businessId: bId,
+        orderType: 'dineIn',
+        tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
+      }).catch(() => {});
+      await Table.findOneAndUpdate(
+        this._getTableQuery(bId, order.tableNumber),
+        { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
+      ).catch(() => {});
+      tableService.emitTableUpdateForTable(bId, order.tableNumber);
+    }
+
+    if (order.customerPhone && order.customerPhone.trim()) {
+      await Customer.findOneAndUpdate(
+        { businessId: bId, phone: order.customerPhone.trim() },
+        {
+          $inc: { totalSpent: order.totalAmount, totalOrders: 1 },
+          $set: { lastVisit: new Date(), name: order.customerName || 'Walk-in Guest' },
+        },
+        { upsert: true }
+      ).catch(() => {});
+      loyaltyService.awardPointsForCompletedOrder(bId, order).catch(() => {});
+    }
+
+    try {
+      socketService.emitOrderSettled(bId.toString(), {
+        orderId: order._id.toString(),
+        orderNumber: order.orderNumber,
+        tableNumber: order.tableNumber || '',
+        totalAmount: order.totalAmount,
+        status: 'completed',
+        paymentStatus: 'paid',
+        isPaid: true,
+        paymentMethod: order.paymentMethod,
+        order: order.toJSON ? order.toJSON() : order,
+        sale: sale && sale.toJSON ? sale.toJSON() : sale,
+      });
+      socketService.emitOrderUpdated(bId.toString(), {
+        orderId: order._id.toString(),
+        orderNumber: order.orderNumber,
+        tableNumber: order.tableNumber || '',
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        isPaid: true,
+        paymentMethod: order.paymentMethod,
+        order: order.toJSON ? order.toJSON() : order,
+      });
+    } catch (_) {}
+
+    return {
+      order,
+      sale,
+      invoice: {
+        invoiceNumber: order.invoiceNumber || `INV-${order.orderNumber}`,
+        invoiceDate: order.completedAt || order.createdAt,
+        totalAmount: order.totalAmount,
+      },
+      message: 'Paid order marked completed',
+    };
   }
 
   async settleOrder(businessId, orderId, paymentData = {}) {
