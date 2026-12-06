@@ -4,6 +4,7 @@ const _adminRoots = {'admin', 'super', 'superadmin', 'super-admin'};
 const _protectedRoots = {
   ..._adminRoots,
   'login',
+  'log-in',
   'splash',
   'get-started',
   'index.html',

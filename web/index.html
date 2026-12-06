@@ -80,6 +80,33 @@
   </style>
 </head>
 <body>
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    async function openLanding() {
+      const response = await fetch('/landing/home.html');
+      if (!response.ok) throw new Error('Landing page unavailable');
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      if (!page.querySelector('main .hero')) throw new Error('Landing page unavailable');
+      document.documentElement.lang = page.documentElement.lang;
+      document.head.replaceChildren(...page.head.children);
+      document.body.replaceWith(page.body);
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    }
+
+    const anchors = ['', '#top', '#features', '#solutions', '#how-it-works', '#contact', '#chotu'];
+    const storeKeys = ['store','slug','R','r','restaurant','restaurantCode','T','t','table','TABLE','tableNumber','tableCode','tableno'];
+    const query = new URLSearchParams(location.search);
+    if (location.pathname === '/' && anchors.includes(location.hash) && !storeKeys.some(key => query.has(key))) {
+      openLanding().catch(() => {
+        const link = document.createElement('a');
+        link.href = '/landing/home.html';
+        link.textContent = 'Open Apna POS landing page';
+        document.body.replaceChildren(link);
+      });
+    } else {
+      const bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js';
+      document.body.appendChild(bootstrap);
+    }
+  </script>
 </body>
 </html>

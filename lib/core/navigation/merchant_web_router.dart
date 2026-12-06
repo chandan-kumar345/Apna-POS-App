@@ -36,7 +36,12 @@ class MerchantWebRouterDelegate extends RouterDelegate<Uri>
     required this.onGenerateRoute,
     this.observers = const [],
   }) : _configuration = MerchantRouteParser.relativeUri(initialUri),
-       _requestedSection = MerchantSection.fromUri(initialUri);
+       _requestedSection = _entrySection(initialUri);
+
+  static MerchantSection? _entrySection(Uri uri) =>
+      uri.path == '/log-in' || uri.path == '/login'
+          ? MerchantSection.pos
+          : MerchantSection.fromUri(uri);
 
   @override
   final GlobalKey<NavigatorState> navigatorKey;
@@ -84,7 +89,7 @@ class MerchantWebRouterDelegate extends RouterDelegate<Uri>
     final uri = MerchantRouteParser.relativeUri(configuration);
     if (_configuration == uri) return SynchronousFuture(null);
     _configuration = uri;
-    final section = MerchantSection.fromUri(uri);
+    final section = _entrySection(uri);
     final listener = _shellListener;
     if (listener == null) {
       // A link opened before login stays pending until the shell mounts.

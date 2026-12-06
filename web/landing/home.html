@@ -5,21 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Apna POS | Restaurant billing and table management</title>
 <meta name="description" content="Manage restaurant billing, tables, online orders and customer loyalty with Apna POS.">
-<link rel="icon" href="/landing/brand.webp">
+<link rel="icon" href="/landing/apna-pos-logo.webp">
 <link rel="stylesheet" href="/landing/style.css">
 <script>
   // Existing QR links and hash-based app routes still open the Flutter app.
   const anchors = ['#top', '#features', '#solutions', '#how-it-works', '#contact', '#chotu'];
   const params = new URLSearchParams(location.search);
-  if ((location.hash && !anchors.includes(location.hash)) || ['store','slug','R','r','restaurant','T','t','table','TABLE','tableNumber','tableCode','tableno'].some(key => params.has(key))) {
+  if ((location.hash && !anchors.includes(location.hash)) || ['store','slug','R','r','restaurant','restaurantCode','T','t','table','TABLE','tableNumber','tableCode','tableno'].some(key => params.has(key))) {
     location.replace('/index.html' + location.search + location.hash);
+  } else if (location.pathname === '/landing/home.html') {
+    history.replaceState(null, '', '/' + location.search + location.hash);
   }
 </script>
 </head>
 <body id="top">
-<header><div class="bar"><a class="brand" href="#top"><img src="/landing/brand.webp" alt="">Apna POS</a>
+<header><div class="bar"><a class="brand" href="#top"><img src="/landing/apna-pos-logo.webp" alt="Apna POS"></a>
 <nav aria-label="Main navigation"><a class="" href="#features">Features</a><a class="" href="#solutions">Solutions</a><a class="" href="#how-it-works">How It Works</a><a class="" href="#contact">Contact</a></nav>
-<div class="actions"><a class="btn light" href="/login">Login</a><a class="btn" href="mailto:sooftcode@gmail.com?subject=Apna%20POS%20demo%20request">Book a Demo</a></div></div></header>
+<div class="actions"><a class="btn light" href="/log-in">Login</a><a class="btn" href="mailto:sooftcode@gmail.com?subject=Apna%20POS%20demo%20request">Book a Demo</a></div></div></header>
 <main>
 <section class="hero"><div class="hero-copy"><strong class="eyebrow">Built for restaurants</strong>
 <h1>Smart billing.<br>Smooth service.<br>Happier customers.</h1>
@@ -48,5 +50,5 @@
 <ol><li>Book a demo</li><li>Set up your menu</li><li>Start taking orders</li></ol>
 <div id="contact"><div><h2>Ready to simplify your restaurant?</h2><p>See Apna POS in action with a personalised demo.</p><a class="btn light" href="mailto:sooftcode@gmail.com?subject=Apna%20POS%20demo%20request">Book a Demo &nbsp; →</a></div><img src="/landing/phones.webp" alt="Apna POS mobile menu and order summary"></div></section>
 </main>
-<footer><a class="brand" href="#top"><img src="/landing/brand.webp" alt="">Apna POS</a><a class="" href="#features">Features</a><a class="" href="mailto:sooftcode@gmail.com">Contact</a><a class="" href="/privacy-policy">Privacy</a><a class="" href="/terms-of-service">Terms</a></footer>
+<footer><a class="brand" href="#top"><img src="/landing/apna-pos-logo.webp" alt="Apna POS"></a><a class="" href="#features">Features</a><a class="" href="mailto:sooftcode@gmail.com">Contact</a><a class="" href="/privacy-policy">Privacy</a><a class="" href="/terms-of-service">Terms</a></footer>
 </body></html>

@@ -1,5 +1,6 @@
 import 'package:apna_pos/core/navigation/merchant_section.dart';
 import 'package:apna_pos/core/navigation/merchant_web_router.dart';
+import 'package:apna_pos/core/navigation/storefront_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -99,6 +100,23 @@ class _FakeShellState extends State<_FakeShell> {
 }
 
 void main() {
+  test('public login keeps its URL until the merchant shell opens POS', () {
+    final uri = Uri.parse('/log-in');
+    expect(parseStorefrontRoute(uri, isWeb: true), isNull);
+    final router = MerchantWebRouterDelegate(
+      navigatorKey: GlobalKey<NavigatorState>(),
+      initialUri: uri,
+      initialHome: const SizedBox(),
+      onGenerateRoute: (_) => null,
+    );
+    expect(router.currentConfiguration.path, '/log-in');
+    final section = router.consumeRequestedSection();
+    expect(section, MerchantSection.pos);
+    router.reportSection(section!);
+    expect(router.currentConfiguration.path, '/pos');
+    router.dispose();
+  });
+
   test(
     'route parser retains legacy address until shell canonicalizes it',
     () async {

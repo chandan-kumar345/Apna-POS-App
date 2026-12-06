@@ -178,7 +178,7 @@ void main() async {
         openLoginWhenSignedOut:
             kIsWeb &&
             (MerchantSection.fromUri(entryUri) != null ||
-                entryUri.path == '/login'),
+                entryUri.path == '/login' || entryUri.path == '/log-in'),
       );
     }
 
@@ -258,7 +258,7 @@ class _ApnaPosAppState extends State<ApnaPosApp> {
     final page = switch (name) {
       '/chotu-assist' => const ChotuAssistantOverlayScreen(),
       '/splash' => const SplashScreen(),
-      '/login' => const LoginScreen(),
+      '/login' || '/log-in' => const LoginScreen(),
       '/get-started' => const GetStartedScreen(),
       // Route names can also arrive from browser history. Never use them to
       // construct an authenticated shell without running the startup guard.
