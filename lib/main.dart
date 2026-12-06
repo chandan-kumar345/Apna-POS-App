@@ -112,6 +112,12 @@ class ChotuAssistantApp extends StatelessWidget {
 }
 
 void main() async {
+  final entryUri = Uri.base;
+  final webStoreParams = parseStorefrontRoute(entryUri, isWeb: kIsWeb);
+  // The first platform route read initializes web history for the document.
+  if (kIsWeb && webStoreParams == null && !_isAdminEntry(entryUri)) {
+    usePathUrlStrategy();
+  }
   WidgetsFlutterBinding.ensureInitialized();
   // Cap decoded image cache to prevent memory creep over long multi-hour POS shifts.
   PaintingBinding.instance.imageCache.maximumSize = 180;
@@ -153,10 +159,8 @@ void main() async {
 
   // Resolve public, admin, and merchant entry points before starting Flutter's
   // navigation. A protected merchant URL must never skip session restoration.
-  final entryUri = Uri.base;
   Uri? merchantWebLocation;
   Widget initialHome;
-    final webStoreParams = parseStorefrontRoute(entryUri, isWeb: kIsWeb);
     if (kIsWeb && webStoreParams != null && webStoreParams.slug.isNotEmpty) {
       await _initializeAppServices(waitForEndpoint: true);
       initialHome = CustomerStorefrontScreen(
@@ -170,7 +174,6 @@ void main() async {
     } else {
       // Paint the branded first frame before any asynchronous service setup.
       if (kIsWeb) {
-        usePathUrlStrategy();
         merchantWebLocation = entryUri;
       }
       initialHome = SplashScreen(
