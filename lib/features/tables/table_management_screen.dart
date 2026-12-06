@@ -2188,8 +2188,10 @@ class _TableManagementScreenState extends State<TableManagementScreen> with Auto
              (table.currentOrderId != null && (o.id == table.currentOrderId || o.orderNumber == table.currentOrderId))) &&
             (o.status != OrderStatus.completed && o.status != OrderStatus.cancelled)).firstOrNull;
     final confirmedAmount = activeOrder?.totalAmount ?? 0.0;
-    final liveAmount = db.getLiveCartTotal(table.name);
-    final activeAmount = confirmedAmount > 0 ? confirmedAmount : (liveAmount > 0 ? liveAmount : table.activeOrderTotal);
+    final liveAmount = validStatus == TableStatus.free ? 0.0 : db.getLiveCartTotal(table.name);
+    final activeAmount = validStatus == TableStatus.free
+        ? 0.0
+        : (confirmedAmount > 0 ? confirmedAmount : (liveAmount > 0 ? liveAmount : table.activeOrderTotal));
     final hasCartValue = activeAmount > 0;
     final custInfo = db.getLiveCustomerInfo(table.name) ??
         (activeOrder != null && activeOrder.customerName != null && activeOrder.customerName!.isNotEmpty && !activeOrder.customerName!.toLowerCase().startsWith('guest')

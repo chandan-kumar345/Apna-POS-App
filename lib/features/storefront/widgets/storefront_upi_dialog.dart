@@ -185,11 +185,23 @@ class _StorefrontUpiDialogState extends State<StorefrontUpiDialog>
     final qrImageUrl = (widget.checkout['qrImageUrl'] ?? '').toString();
     final remaining = _remainingLabel;
 
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: ConstrainedBox(
+    return Theme(
+      data: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.light,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF0F4BF5),
+          brightness: Brightness.light,
+          surface: Colors.white,
+          onSurface: const Color(0xFF090D16),
+        ),
+      ),
+      child: Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
@@ -354,7 +366,13 @@ class _StorefrontUpiDialogState extends State<StorefrontUpiDialog>
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancel'),
+                      child: const Text(
+                        'Cancel',
+                        style: TextStyle(
+                          color: Color(0xFF475569),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     FilledButton.tonal(
@@ -367,6 +385,7 @@ class _StorefrontUpiDialogState extends State<StorefrontUpiDialog>
             ),
           ),
         ),
+      ),
       ),
     );
   }

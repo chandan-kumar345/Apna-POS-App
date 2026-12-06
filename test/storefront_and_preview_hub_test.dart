@@ -196,12 +196,14 @@ void main() {
         FlutterError.onError = oldHandler;
       }
 
-      // Verify Home quick actions and Popular Picks render cleanly
+      // Verify Home quick actions and Categories render cleanly without Popular Picks
       expect(find.text('Offers'), findsOneWidget);
       expect(find.text('Favorites'), findsOneWidget);
       expect(find.text('Support'), findsOneWidget);
-      expect(find.text('Popular Picks'), findsOneWidget);
-      expect(find.text('View All'), findsOneWidget);
+      expect(find.text('Popular Picks'), findsNothing);
+      expect(find.text('Explore Menu'), findsOneWidget);
+      expect(find.text('Categories'), findsOneWidget);
+      expect(find.text('Pizzas'), findsOneWidget);
 
       // Navigate to Menu and verify search field exists without overflow
       await tester.tap(find.text('Menu'));

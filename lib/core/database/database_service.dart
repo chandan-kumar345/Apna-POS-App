@@ -569,6 +569,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     if (activeOrder != null && activeOrder.totalAmount > 0) {
       return activeOrder.totalAmount;
     }
+    if (tbl != null && tbl.status == TableStatus.free) {
+      return 0.0;
+    }
 
     if (_liveCartTotals.containsKey(tableName)) {
       return _liveCartTotals[tableName] ?? 0.0;
@@ -625,6 +628,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       final agentDraft = _chotuDraftForOrder(tbl?.name ?? tableName, activeOrder);
       if (agentDraft != null) return agentDraft.map((item) => item.clone()).toList();
       return List.from(activeOrder.items);
+    }
+    if (tbl != null && tbl.status == TableStatus.free) {
+      return [];
     }
 
     // 2. Direct key match or normalized table match in persistent live table carts
@@ -1025,41 +1031,69 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  bool _matchesTableCacheKey(String key, {String? tableRef, TableModel? table}) {
+    if (tableRef != null && tableRef.trim().isNotEmpty && isSameTable(key, tableRef)) {
+      return true;
+    }
+    if (table != null &&
+        (isSameTable(key, table.name) ||
+            isSameTable(key, table.tableNumber.toString()) ||
+            isSameTable(key, 'T-${table.tableNumber}'))) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _hasLiveDraftForTable(TableModel table) {
+    return _liveTableCarts.entries.any(
+      (entry) =>
+          entry.value.isNotEmpty &&
+          _matchesTableCacheKey(entry.key, table: table),
+    );
+  }
+
+  bool _clearLiveEntriesForTable({
+    String? tableRef,
+    TableModel? table,
+    bool includeDiscountsAndCustomers = true,
+  }) {
+    var changed = false;
+    bool match(String key) =>
+        _matchesTableCacheKey(key, tableRef: tableRef, table: table);
+
+    void removeMatching<V>(Map<String, V> map) {
+      final keys = map.keys.where(match).toList();
+      for (final k in keys) {
+        if (map.remove(k) != null) changed = true;
+      }
+    }
+
+    removeMatching(_liveCartTotals);
+    removeMatching(_liveTableCarts);
+    removeMatching(_chotuDraftOrderBaselines);
+    if (includeDiscountsAndCustomers) {
+      removeMatching(_liveTableDiscounts);
+      removeMatching(_liveDraftCustomerInfo);
+      removeMatching(_liveDraftDeliveryInfo);
+    }
+    return changed;
+  }
+
   void clearTableCartAndFree(String? tableRef, {bool syncToBackend = true, bool persist = true, bool notify = true}) {
     if (tableRef == null || tableRef.trim().isEmpty) return;
     final tRef = tableRef.trim();
 
-    _liveCartTotals.remove(tRef);
-    _liveTableCarts.remove(tRef);
-    _liveTableDiscounts.remove(tRef);
-    _liveDraftCustomerInfo.remove(tRef);
-    _liveDraftDeliveryInfo.remove(tRef);
-    _liveCartTotals.remove('T-$tRef');
-    _liveTableCarts.remove('T-$tRef');
-    _liveTableDiscounts.remove('T-$tRef');
-    _liveDraftCustomerInfo.remove('T-$tRef');
-    _liveDraftDeliveryInfo.remove('T-$tRef');
+    _clearLiveEntriesForTable(tableRef: tRef);
 
     for (int i = 0; i < tables.length; i++) {
       final t = tables[i];
       if (isSameTable(t.name, tRef) || isSameTable(t.tableNumber.toString(), tRef) || isSameTable('T-${t.tableNumber}', tRef)) {
-        _liveCartTotals.remove(t.name);
-        _liveTableCarts.remove(t.name);
-        _liveTableDiscounts.remove(t.name);
-        _liveDraftCustomerInfo.remove(t.name);
-        _liveDraftDeliveryInfo.remove(t.name);
-        _liveCartTotals.remove('T-${t.tableNumber}');
-        _liveTableCarts.remove('T-${t.tableNumber}');
-        _liveTableDiscounts.remove('T-${t.tableNumber}');
-        _liveDraftCustomerInfo.remove('T-${t.tableNumber}');
-        _liveDraftDeliveryInfo.remove('T-${t.tableNumber}');
+        _clearLiveEntriesForTable(tableRef: tRef, table: t);
         tables[i] = t.copyWith(
           status: TableStatus.free,
-          currentOrderId: null,
-          activeOrderNumber: null,
+          clearOrderId: true,
           activeOrderTotal: 0.0,
           activeItemCount: 0,
-          occupiedSince: null,
         );
         if (syncToBackend) updateTableStatus(t.id, TableStatus.free);
       }
@@ -1175,9 +1209,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         }
       } else {
         _chotuDraftOrderBaselines.remove(tbl.name);
-        // No active pending/preparing/ready order exists for this table
-        final hasDraftCart = (_liveTableCarts.containsKey(tbl.name) && _liveTableCarts[tbl.name]!.isNotEmpty) ||
-            (_liveTableCarts.containsKey('T-${tbl.tableNumber}') && _liveTableCarts['T-${tbl.tableNumber}']!.isNotEmpty);
+        // No active pending/preparing/ready order exists for this table.
+        // Only treat cached draft items as active if the table is NOT already Free.
+        final hasDraftCart = tbl.status != TableStatus.free && _hasLiveDraftForTable(tbl);
         if (hasDraftCart) {
           // Has local draft cart products before KOT is printed -> status is Occupied
           final cartItems = getLiveTableCart(tbl.name);
@@ -1211,18 +1245,13 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         } else if (tbl.status == TableStatus.reserved) {
           // Preserve reserved status
         } else {
+          _clearLiveEntriesForTable(table: tbl);
           tables[i] = tbl.copyWith(
             status: TableStatus.free,
-            currentOrderId: null,
-            activeOrderNumber: null,
+            clearOrderId: true,
             activeOrderTotal: 0.0,
             activeItemCount: 0,
-            occupiedSince: null,
           );
-          _liveCartTotals.remove(tbl.name);
-          _liveTableCarts.remove(tbl.name);
-          _liveCartTotals.remove('T-${tbl.tableNumber}');
-          _liveTableCarts.remove('T-${tbl.tableNumber}');
         }
       }
     }
@@ -1683,12 +1712,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     var tableAdded = false;
 
     bool clearDraft(TableModel table) {
-      var changed = false;
-      for (final key in {table.name, 'T-${table.tableNumber}'}) {
-        if (_liveCartTotals.remove(key) != null) changed = true;
-        if (_liveTableCarts.remove(key) != null) changed = true;
-      }
-      return changed;
+      return _clearLiveEntriesForTable(table: table);
     }
 
     for (final updatedTable in updatedList) {
@@ -1700,12 +1724,38 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       if (idx >= 0) {
         final existing = tables[idx];
         if (updatedTable.status == TableStatus.free) {
-          final hasDraft = (_liveTableCarts[existing.name]?.isNotEmpty == true) ||
-              (_liveTableCarts['T-${existing.tableNumber}']?.isNotEmpty == true);
           final hasActiveOrder = orders.any((o) =>
               isSameTable(o.tableNumber, existing.name) &&
               (o.status == OrderStatus.pending || o.status == OrderStatus.preparing));
-          // A stale free snapshot must not erase local work awaiting sync.
+          final hasClosedOrder = orders.any((o) =>
+              isSameTable(o.tableNumber, existing.name) &&
+              (o.status == OrderStatus.completed ||
+                  o.status == OrderStatus.cancelled ||
+                  o.isPaid));
+          final hasBoundClosedOrder =
+              (existing.currentOrderId != null &&
+                  orders.any((o) =>
+                      o.id == existing.currentOrderId &&
+                      (o.status == OrderStatus.completed ||
+                          o.status == OrderStatus.cancelled ||
+                          o.isPaid))) ||
+              (existing.activeOrderNumber != null &&
+                  orders.any((o) =>
+                      o.orderNumber == existing.activeOrderNumber &&
+                      (o.status == OrderStatus.completed ||
+                          o.status == OrderStatus.cancelled ||
+                          o.isPaid)));
+          final isZombieSettledSession =
+              !hasActiveOrder &&
+              (existing.status == TableStatus.runningKot ||
+                  hasBoundClosedOrder ||
+                  hasClosedOrder);
+          final hasDraft =
+              !isZombieSettledSession &&
+              existing.status != TableStatus.free &&
+              _hasLiveDraftForTable(existing);
+          // A stale free snapshot must not erase local unsaved draft work awaiting sync,
+          // unless this table session already settled/completed.
           if (hasDraft || hasActiveOrder) continue;
           if (clearDraft(existing)) cartsChanged = true;
         }
@@ -1729,7 +1779,14 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           occupiedSince = updatedTable.occupiedSince ??
               (updatedRunning ? DateTime.now().toIso8601String() : null);
         }
-        effectiveTable = updatedTable.copyWith(occupiedSince: occupiedSince);
+        effectiveTable = updatedTable.status == TableStatus.free
+            ? updatedTable.copyWith(
+                occupiedSince: null,
+                clearOrderId: true,
+                activeOrderTotal: 0.0,
+                activeItemCount: 0,
+              )
+            : updatedTable.copyWith(occupiedSince: occupiedSince);
         // Compare the merged timer too: repeated snapshots may carry a newer
         // timestamp even though nothing about the running session has changed.
         final bool tableDiffers = existing.status != effectiveTable.status ||
@@ -1906,6 +1963,15 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           final newOrder = OrderModel.fromJson(Map<String, dynamic>.from(data['order'] as Map));
           orders.insert(0, newOrder);
           _saveOrdersToPrefs();
+          if (newOrder.status == OrderStatus.completed ||
+              newOrder.status == OrderStatus.cancelled) {
+            final targetTbl = tableRef.isNotEmpty
+                ? tableRef
+                : (newOrder.tableNumber ?? '');
+            if (targetTbl.isNotEmpty) {
+              clearTableCartAndFree(targetTbl, syncToBackend: false);
+            }
+          }
           notifyListeners();
         } catch (_) {}
       }
@@ -2005,8 +2071,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           tables = remoteTables;
           for (final t in remoteTables) {
             if (t.status == TableStatus.free) {
-              _liveCartTotals.remove(t.name);
-              _liveTableCarts.remove(t.name);
+              _clearLiveEntriesForTable(table: t);
             } else if (t.activeOrderTotal > 0) {
               setLiveCartTotal(t.name, t.activeOrderTotal);
             }
@@ -2112,6 +2177,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         final mergedOrders = _mergeRemoteOrders(remoteOrders);
 
         if (_haveOrdersChanged(orders, mergedOrders)) {
+          _clearTablesForNewlyTerminatedOrders(orders, mergedOrders);
           orders = mergedOrders;
           hasChanged = true;
         }
@@ -2130,8 +2196,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
             final lt = tables[ltIdx];
             final isLtRunning = lt.status == TableStatus.occupied || lt.status == TableStatus.runningKot;
             final isRtRunning = rt.status == TableStatus.occupied || rt.status == TableStatus.runningKot;
-            final hasLocalDraftCart = (_liveTableCarts[lt.name]?.isNotEmpty == true) ||
-                (_liveTableCarts['T-${lt.tableNumber}']?.isNotEmpty == true);
+            final hasLocalDraftCart = isLtRunning && _hasLiveDraftForTable(lt);
             final hasLocalActiveOrder = orders.any((o) =>
                 isSameTable(o.tableNumber, lt.name) &&
                 (o.status == OrderStatus.pending || o.status == OrderStatus.preparing));
@@ -2145,17 +2210,15 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
                   isSameTable(o.tableNumber, lt.name) &&
                   (o.status == OrderStatus.completed || o.isPaid));
 
-              if (isServerClean && (hasCompletedOrder || !hasLocalActiveOrder)) {
-                _liveTableCarts.remove(lt.name);
-                _liveTableCarts.remove('T-${lt.tableNumber}');
-                _liveCartTotals.remove(lt.name);
-                _liveCartTotals.remove('T-${lt.tableNumber}');
+              if (isServerClean && (hasCompletedOrder || !hasLocalActiveOrder || lt.status == TableStatus.free)) {
+                _clearLiveEntriesForTable(table: lt);
                 finalStatus = TableStatus.free;
                 finalOccupiedSince = null;
               } else if (hasLocalDraftCart || hasLocalActiveOrder) {
                 finalStatus = isLtRunning ? lt.status : TableStatus.occupied;
                 finalOccupiedSince = lt.occupiedSince ?? DateTime.now().toIso8601String();
               } else {
+                _clearLiveEntriesForTable(table: lt);
                 finalStatus = TableStatus.free;
                 finalOccupiedSince = null;
               }
@@ -2179,6 +2242,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
             merged.add(rt.copyWith(
               status: finalStatus,
               occupiedSince: finalOccupiedSince,
+              clearOrderId: finalStatus == TableStatus.free,
             ));
           } else {
             merged.add(rt);
@@ -2559,8 +2623,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
               final localTbl = tables[idx];
               final isLocalRunning = localTbl.status == TableStatus.occupied || localTbl.status == TableStatus.runningKot;
               final isRemoteRunning = remoteTable.status == TableStatus.occupied || remoteTable.status == TableStatus.runningKot;
-              final hasLocalDraftCart = (_liveTableCarts[localTbl.name]?.isNotEmpty == true) ||
-                  (_liveTableCarts['T-${localTbl.tableNumber}']?.isNotEmpty == true);
+              final hasLocalDraftCart = isLocalRunning && _hasLiveDraftForTable(localTbl);
               final hasLocalActiveOrder = orders.any((o) =>
                   isSameTable(o.tableNumber, localTbl.name) &&
                   (o.status == OrderStatus.pending || o.status == OrderStatus.preparing));
@@ -2574,17 +2637,15 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
                     isSameTable(o.tableNumber, localTbl.name) &&
                     (o.status == OrderStatus.completed || o.isPaid));
 
-                if (isServerClean && (hasCompletedOrder || !hasLocalActiveOrder)) {
-                  _liveTableCarts.remove(localTbl.name);
-                  _liveTableCarts.remove('T-${localTbl.tableNumber}');
-                  _liveCartTotals.remove(localTbl.name);
-                  _liveCartTotals.remove('T-${localTbl.tableNumber}');
+                if (isServerClean && (hasCompletedOrder || !hasLocalActiveOrder || localTbl.status == TableStatus.free)) {
+                  _clearLiveEntriesForTable(table: localTbl);
                   resolvedStatus = TableStatus.free;
                   preservedSince = null;
                 } else if (hasLocalDraftCart || hasLocalActiveOrder) {
                   resolvedStatus = isLocalRunning ? localTbl.status : TableStatus.occupied;
                   preservedSince = localTbl.occupiedSince ?? DateTime.now().toIso8601String();
                 } else {
+                  _clearLiveEntriesForTable(table: localTbl);
                   resolvedStatus = TableStatus.free;
                   preservedSince = null;
                 }
@@ -2604,7 +2665,11 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
                 resolvedStatus = remoteTable.status;
                 preservedSince = remoteTable.occupiedSince ?? (isRemoteRunning ? DateTime.now().toIso8601String() : null);
               }
-              mergedTables.add(remoteTable.copyWith(status: resolvedStatus, occupiedSince: preservedSince));
+              mergedTables.add(remoteTable.copyWith(
+                status: resolvedStatus,
+                occupiedSince: preservedSince,
+                clearOrderId: resolvedStatus == TableStatus.free,
+              ));
             } else {
               mergedTables.add(remoteTable);
             }
@@ -2612,14 +2677,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           tables = mergedTables;
           for (final t in tables) {
             if (t.status == TableStatus.free) {
-              final hasLocalDraftCart = (_liveTableCarts[t.name]?.isNotEmpty == true) ||
-                  (_liveTableCarts['T-${t.tableNumber}']?.isNotEmpty == true);
-              if (!hasLocalDraftCart) {
-                _liveCartTotals.remove(t.name);
-                _liveTableCarts.remove(t.name);
-                _liveCartTotals.remove('T-${t.tableNumber}');
-                _liveTableCarts.remove('T-${t.tableNumber}');
-              }
+              _clearLiveEntriesForTable(table: t);
             } else if (t.activeOrderTotal > 0) {
               setLiveCartTotal(t.name, t.activeOrderTotal);
             }
@@ -2663,6 +2721,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
         final remoteOrders = await _fetchOrdersForSync(limit: 1000);
         if (remoteOrders.isNotEmpty) {
           final mergedOrders = _mergeRemoteOrders(remoteOrders);
+          _clearTablesForNewlyTerminatedOrders(orders, mergedOrders);
           orders = mergedOrders;
           await _saveOrdersToPrefs();
 
@@ -5203,10 +5262,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       final tblName = tbl.name;
 
       if (isFree) {
-        _liveCartTotals.remove(tblName);
-        _liveTableCarts.remove(tblName);
-        _liveCartTotals.remove('T-${tbl.tableNumber}');
-        _liveTableCarts.remove('T-${tbl.tableNumber}');
+        _clearLiveEntriesForTable(table: tbl);
       }
       final isRunning = status == TableStatus.occupied || status == TableStatus.runningKot;
       final String? newOccupiedSince = isFree
@@ -5282,7 +5338,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     if (anyTableUpdated) {
-      await _saveTablesToPrefs();
+      await _saveTablesToPrefs(immediate: true);
     }
     notifyListeners();
 
@@ -6202,17 +6258,63 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     return _pruneOldTerminalOrders(result);
   }
 
+  void _clearTablesForNewlyTerminatedOrders(
+    List<OrderModel> previousOrders,
+    List<OrderModel> mergedOrders,
+  ) {
+    final activeTableKeys = <String>{};
+    for (final o in mergedOrders) {
+      if (o.status != OrderStatus.completed &&
+          o.status != OrderStatus.cancelled &&
+          o.tableNumber != null &&
+          o.tableNumber!.trim().isNotEmpty) {
+        activeTableKeys.add(normalizeTableIdentifier(o.tableNumber!));
+      }
+    }
+    final previouslyActive = <String>{};
+    for (final prev in previousOrders) {
+      if (prev.status != OrderStatus.completed &&
+          prev.status != OrderStatus.cancelled) {
+        if (prev.id.isNotEmpty) previouslyActive.add(prev.id);
+        final numKey = _orderNumberKey(prev.orderNumber);
+        if (numKey.isNotEmpty) previouslyActive.add(numKey);
+      }
+    }
+    for (final o in mergedOrders) {
+      final isTerminal =
+          o.status == OrderStatus.completed || o.status == OrderStatus.cancelled;
+      if (!isTerminal || o.tableNumber == null || o.tableNumber!.trim().isEmpty) {
+        continue;
+      }
+      final wasActive =
+          (o.id.isNotEmpty && previouslyActive.contains(o.id)) ||
+          previouslyActive.contains(_orderNumberKey(o.orderNumber));
+      final normTbl = normalizeTableIdentifier(o.tableNumber!);
+      if (wasActive && !activeTableKeys.contains(normTbl)) {
+        clearTableCartAndFree(
+          o.tableNumber,
+          syncToBackend: false,
+          persist: false,
+          notify: false,
+        );
+      }
+    }
+  }
+
   /// Clear only the cart bound to a closed order, preserving newer table orders.
   void _clearTablesForTerminalOrders() {
     final tablesWithActiveOrders = <String>{};
     final closedById = <String, OrderModel>{};
     final closedByNumber = <String, OrderModel>{};
+    final closedOrders = <OrderModel>[];
     for (final o in orders) {
       if (o.status != OrderStatus.completed && o.status != OrderStatus.cancelled) {
         if (o.tableNumber != null && o.tableNumber!.trim().isNotEmpty) {
           tablesWithActiveOrders.add(o.tableNumber!.trim().toLowerCase());
+          tablesWithActiveOrders.add(normalizeTableIdentifier(o.tableNumber!));
         }
       } else {
+        closedOrders.add(o);
         if (o.id.isNotEmpty) closedById.putIfAbsent(o.id, () => o);
         final numKey = _orderNumberKey(o.orderNumber);
         if (numKey.isNotEmpty) closedByNumber.putIfAbsent(numKey, () => o);
@@ -6221,9 +6323,15 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
 
     for (final table in List<TableModel>.of(tables)) {
       final tKey = table.name.trim().toLowerCase();
+      final normKey = normalizeTableIdentifier(table.name);
       if (tablesWithActiveOrders.contains(tKey) ||
+          tablesWithActiveOrders.contains(normKey) ||
           tablesWithActiveOrders.contains('table ${table.tableNumber}') ||
           tablesWithActiveOrders.contains('t-${table.tableNumber}')) {
+        continue;
+      }
+      if (table.status == TableStatus.free) {
+        _clearLiveEntriesForTable(table: table);
         continue;
       }
       final OrderModel? closedOrder = (table.currentOrderId != null)
@@ -6233,6 +6341,33 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
               : null);
       if (closedOrder != null) {
         clearTableCartAndFree(table.name, syncToBackend: false, persist: false, notify: false);
+        continue;
+      }
+
+      // Also clear orphaned cart entries whose item lines match a closed/completed
+      // order (e.g. completed Table QR order cached under an alias before clearing).
+      final cachedItems = _liveTableCarts.entries
+          .where((e) => e.value.isNotEmpty && _matchesTableCacheKey(e.key, table: table))
+          .expand((e) => e.value)
+          .toList();
+      if (cachedItems.isNotEmpty) {
+        String cartSig(List<CartItemModel> list) {
+          final parts = list
+              .map((i) => '${i.item.name.trim().toLowerCase()}:${i.quantity}')
+              .toList()
+            ..sort();
+          return parts.join('|');
+        }
+        final targetSig = cartSig(cachedItems);
+        final matchingClosed = closedOrders.any(
+          (o) =>
+              o.tableNumber != null &&
+              isSameTable(o.tableNumber, table.name) &&
+              cartSig(o.items) == targetSig,
+        );
+        if (matchingClosed) {
+          clearTableCartAndFree(table.name, syncToBackend: false, persist: false, notify: false);
+        }
       }
     }
   }
@@ -6258,6 +6393,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       if (remoteOrders.isNotEmpty) {
         final mergedOrders = _mergeRemoteOrders(remoteOrders);
         if (_haveOrdersChanged(orders, mergedOrders)) {
+          _clearTablesForNewlyTerminatedOrders(orders, mergedOrders);
           orders = mergedOrders;
           _saveOrdersToPrefs();
           _reconcileTablesWithRunningOrders();

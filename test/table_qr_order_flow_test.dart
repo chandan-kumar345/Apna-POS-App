@@ -330,24 +330,42 @@ void main() {
   );
 
   testWidgets(
-    'popular picks includes ten products and search keyboard keeps menu size',
+    'home hides popular picks, renders categories with images, and search keyboard keeps menu size',
     (tester) async {
       await open(
         tester,
-        products: List.generate(
-          12,
-          (i) => MenuItemModel(
-            id: 'pick-$i',
-            name: 'Pick ${i + 1}',
+        products: [
+          MenuItemModel(
+            id: 'cat-pizza',
+            name: 'Margherita Pizza',
             description: '',
             category: 'Pizza',
-            price: 100,
+            price: 299,
           ),
-        ),
+          MenuItemModel(
+            id: 'cat-burger',
+            name: 'Crispy Burger',
+            description: '',
+            category: 'Burgers',
+            price: 159,
+          ),
+          MenuItemModel(
+            id: 'cat-snack',
+            name: 'Loaded Fries',
+            description: '',
+            category: 'Snacks',
+            price: 119,
+          ),
+        ],
       );
-      expect(find.text('Pick 10'), findsOneWidget);
-      expect(find.text('Pick 11'), findsNothing);
-      await tap(tester, find.text('Explore menu'));
+      expect(find.text('Popular picks'), findsNothing);
+      expect(find.text('Explore menu'), findsOneWidget);
+      expect(find.text('Categories'), findsOneWidget);
+      expect(find.text('Burgers'), findsOneWidget);
+      expect(find.text('Snacks'), findsOneWidget);
+      await tap(tester, find.text('Burgers'));
+      expect(find.text('Crispy Burger'), findsOneWidget);
+      expect(find.text('Margherita Pizza'), findsNothing);
       final before = tester.getSize(find.byType(Scaffold).first);
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);

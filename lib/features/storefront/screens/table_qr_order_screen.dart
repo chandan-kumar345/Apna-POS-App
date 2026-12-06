@@ -17,6 +17,7 @@ import '../models/table_qr_bill.dart';
 import '../services/customer_storefront_api_service.dart';
 import '../services/table_qr_phone_auth.dart';
 import '../widgets/online_order_flow_widgets.dart';
+import '../widgets/storefront_home_categories_grid.dart';
 import '../widgets/storefront_product_detail_sheet.dart';
 import '../widgets/storefront_upi_dialog.dart';
 import 'customer_my_orders_screen.dart';
@@ -1049,7 +1050,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
 
   Widget _home() {
     final restaurant = _data.restaurant;
-    final popular = _data.menuItems.where(_available).take(10).toList();
+    final featuredItems = _data.menuItems.where(_available).toList();
     final banners = _activeTableBanners;
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
@@ -1118,7 +1119,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          _buildHomeHeroBannerSection(banners, popular),
+          _buildHomeHeroBannerSection(banners, featuredItems),
           const SizedBox(height: 14),
           _title(
             _valid
@@ -1134,29 +1135,26 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
             style: const TextStyle(color: _muted),
           ),
           const SizedBox(height: 16),
-          _primary(
-            'Explore menu',
-            () => _go(_Page.menu),
-            icon: Icons.restaurant,
+          StorefrontExploreMenuButton(
+            label: 'Explore menu',
+            accentColor: _blue,
+            onPressed: () {
+              setState(() => _category = '');
+              _go(_Page.menu);
+            },
           ),
-          if (popular.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            _title('Popular picks', 20),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) => Wrap(
-                spacing: 10,
-                runSpacing: 12,
-                children: [
-                  for (final item in popular)
-                    SizedBox(
-                      width: (constraints.maxWidth - 10) / 2,
-                      child: _popularCard(item),
-                    ),
-                ],
-              ),
-            ),
-          ],
+          const SizedBox(height: 18),
+          StorefrontHomeCategoriesGrid(
+            categories: _data.categories,
+            menuItems: _data.menuItems,
+            selectedCategory: _category,
+            accentColor: _blue,
+            onlyWithItems: true,
+            onSelectCategory: (cat) {
+              setState(() => _category = cat);
+              _go(_Page.menu);
+            },
+          ),
           const SizedBox(height: 16),
           const Center(
             child: Text.rich(
@@ -1176,35 +1174,6 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
       ),
     );
   }
-
-  Widget _popularCard(MenuItemModel item) => _card(
-    onTap: () => _showDetails(item),
-    padding: const EdgeInsets.all(5),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AspectRatio(aspectRatio: 1.65, child: _photo(item, 10)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 7, 4, 1),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(height: 40, child: _itemTitle(item, maxLines: 2)),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 4,
-                children: [
-                  _title(_money(item.effectivePrice), 16),
-                  _addControl(item),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
 
   // 02 / Menu catalog
   Widget _menu() {

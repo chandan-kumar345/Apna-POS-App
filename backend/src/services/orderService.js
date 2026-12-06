@@ -40,6 +40,47 @@ class OrderService {
     return { businessId: bId, $or: orConditions };
   }
 
+  async _releaseDineInTable(businessId, tableRef) {
+    if (!tableRef || !tableRef.toString().trim()) return;
+    const bId = mongoose.Types.ObjectId.isValid(businessId) ? new mongoose.Types.ObjectId(businessId) : businessId;
+    const raw = tableRef.toString().trim();
+    const digitsMatch = raw.match(/\d+/);
+    const numStr = digitsMatch ? String(parseInt(digitsMatch[0], 10)) : '';
+    const cartMatchers = [{ tableNumber: raw }];
+    if (numStr) {
+      const padded = numStr.padStart(2, '0');
+      cartMatchers.push(
+        { tableNumber: numStr },
+        { tableNumber: padded },
+        { tableNumber: `T-${numStr}` },
+        { tableNumber: `T${numStr}` },
+        { tableNumber: `T-${padded}` },
+        { tableNumber: `Table ${numStr}` },
+        { tableNumber: { $regex: new RegExp(`^\\s*(?:table|t)?\\s*[-#]?\\s*0*${numStr}\\s*$`, 'i') } }
+      );
+    }
+    await Cart.deleteMany({
+      businessId: bId,
+      orderType: 'dineIn',
+      $or: cartMatchers,
+    }).catch(() => {});
+
+    await Table.findOneAndUpdate(
+      this._getTableQuery(bId, raw),
+      {
+        $set: {
+          status: 'free',
+          currentOrderId: null,
+          currentOrderNumber: null,
+          currentOrderTotal: 0,
+          activeItemCount: 0,
+          occupiedSince: null,
+        },
+      }
+    ).catch(() => {});
+    tableService.emitTableUpdateForTable(bId, raw);
+  }
+
   _generateOrderNumber() {
     const random = Math.floor(1000 + Math.random() * 9000);
     const dateStr = new Date().toISOString().slice(2, 10).replace(/-/g, '');
@@ -164,13 +205,9 @@ class OrderService {
           { upsert: true, new: true }
         );
 
-        // Free table if dineIn
+        // Free table & clear dineIn cart
         if (existingOrder.orderType === 'dineIn' && existingOrder.tableNumber) {
-          await Table.findOneAndUpdate(
-            this._getTableQuery(businessId, existingOrder.tableNumber),
-            { $set: { status: 'free', currentOrderId: null, occupiedSince: null } }
-          );
-          tableService.emitTableUpdateForTable(businessId, existingOrder.tableNumber);
+          await this._releaseDineInTable(businessId, existingOrder.tableNumber);
         }
 
         // Award Loyalty points if customer phone is present
@@ -552,17 +589,7 @@ class OrderService {
     if (order.orderType === 'dineIn' && order.tableNumber) {
       const tQuery = this._getTableQuery(businessId, order.tableNumber);
       if (status === 'completed') {
-        const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
-        await Cart.deleteMany({
-          businessId,
-          orderType: 'dineIn',
-          tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
-        }).catch(() => {});
-
-        await Table.findOneAndUpdate(
-          tQuery,
-          { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
-        );
+        await this._releaseDineInTable(businessId, order.tableNumber);
       } else {
         const existingTable = await Table.findOne(tQuery);
         const resolvedStatus = (order.status === 'preparing' || existingTable?.status === 'runningKot' || existingTable?.status === 'running_kot')
@@ -587,12 +614,15 @@ class OrderService {
             $set: {
               status: resolvedStatus,
               currentOrderId: order._id,
+              currentOrderNumber: order.orderNumber,
+              currentOrderTotal: order.totalAmount || 0,
+              activeItemCount: Array.isArray(order.items) ? order.items.length : 0,
               occupiedSince: resolvedStart,
             },
           }
         );
+        tableService.emitTableUpdateForTable(businessId, order.tableNumber);
       }
-      tableService.emitTableUpdateForTable(businessId, order.tableNumber);
     }
 
     // 9. Deduct Inventory & Create Sale/Invoice Record if completed
@@ -928,18 +958,7 @@ class OrderService {
       }
       // Free linked table and delete cart
       if (order.tableNumber) {
-        const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
-        await Cart.deleteMany({
-          businessId,
-          orderType: 'dineIn',
-          tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
-        }).catch(() => {});
-
-        await Table.findOneAndUpdate(
-          this._getTableQuery(businessId, order.tableNumber),
-          { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
-        );
-        tableService.emitTableUpdateForTable(businessId, order.tableNumber);
+        await this._releaseDineInTable(businessId, order.tableNumber);
       }
 
       // Upsert Sale record
@@ -1028,18 +1047,7 @@ class OrderService {
 
       // Free linked table and delete cart
       if (order.tableNumber) {
-        const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
-        await Cart.deleteMany({
-          businessId,
-          orderType: 'dineIn',
-          tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
-        }).catch(() => {});
-
-        await Table.findOneAndUpdate(
-          this._getTableQuery(businessId, order.tableNumber),
-          { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
-        );
-        tableService.emitTableUpdateForTable(businessId, order.tableNumber);
+        await this._releaseDineInTable(businessId, order.tableNumber);
       }
 
       // Remove any Sale record associated with cancelled order
@@ -1284,18 +1292,7 @@ class OrderService {
 
     // 2. Free table if dineIn
     if (order.tableNumber) {
-      const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
-      await Cart.deleteMany({
-        businessId,
-        orderType: 'dineIn',
-        tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
-      }).catch(() => {});
-
-      await Table.findOneAndUpdate(
-        this._getTableQuery(businessId, order.tableNumber),
-        { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
-      );
-      tableService.emitTableUpdateForTable(businessId, order.tableNumber);
+      await this._releaseDineInTable(businessId, order.tableNumber);
     }
 
     // 3. Resolve Business & WhatsApp context
@@ -1417,11 +1414,7 @@ class OrderService {
 
     // Free table if dineIn
     if (order.tableNumber) {
-      await Table.findOneAndUpdate(
-        this._getTableQuery(businessId, order.tableNumber),
-        { $set: { status: 'free', currentOrderId: null, occupiedSince: null } }
-      );
-      tableService.emitTableUpdateForTable(businessId, order.tableNumber);
+      await this._releaseDineInTable(businessId, order.tableNumber);
     }
 
     // Update customer lifetime spend
@@ -1919,17 +1912,7 @@ class OrderService {
     }
 
     if (order.tableNumber) {
-      const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
-      await Cart.deleteMany({
-        businessId: bId,
-        orderType: 'dineIn',
-        tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
-      }).catch(() => {});
-      await Table.findOneAndUpdate(
-        this._getTableQuery(bId, order.tableNumber),
-        { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
-      ).catch(() => {});
-      tableService.emitTableUpdateForTable(bId, order.tableNumber);
+      await this._releaseDineInTable(bId, order.tableNumber);
     }
 
     if (order.customerPhone && order.customerPhone.trim()) {
@@ -2022,17 +2005,7 @@ class OrderService {
     // Idempotency: if already settled
     if (order.status === 'completed' && order.paymentStatus === 'paid' && order.isPaid) {
       if (order.tableNumber) {
-        const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
-        await Cart.deleteMany({
-          businessId: bId,
-          orderType: 'dineIn',
-          tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
-        }).catch(() => {});
-        await Table.findOneAndUpdate(
-          this._getTableQuery(bId, order.tableNumber),
-          { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
-        ).catch(() => {});
-        tableService.emitTableUpdateForTable(bId, order.tableNumber);
+        await this._releaseDineInTable(bId, order.tableNumber);
       }
       const existingSale = await Sale.findOne({ businessId: bId, orderId: order._id });
       const lastPrintLog = await PrintLog.findOne({ businessId: bId, orderId: order._id, paymentStatus: 'paid' }).sort({ createdAt: -1 });
@@ -2173,28 +2146,20 @@ class OrderService {
 
     // 3. Free Table if dineIn
     if (order.tableNumber) {
-      const cleanTable = order.tableNumber.toString().replace(/^T-/i, '').trim();
-      await Cart.deleteMany({
-        businessId: bId,
-        orderType: 'dineIn',
-        tableNumber: { $in: [order.tableNumber, `T-${cleanTable}`, `Table ${cleanTable}`, cleanTable] },
-      }).catch(() => {});
-
-      await Table.findOneAndUpdate(
-        this._getTableQuery(bId, order.tableNumber),
-        { $set: { status: 'free', currentOrderId: null, occupiedSince: null, activeOrderTotal: 0, activeItemCount: 0 } }
-      );
-      tableService.emitTableUpdateForTable(bId, order.tableNumber);
-
-      // Also resolve any duplicate pending/preparing orders for this table so none remain stuck in preparing
+      const cleanTable = order.tableNumber.toString().replace(/\D/g, '');
       await Order.updateMany(
         {
           businessId: bId,
           _id: { $ne: order._id },
           $or: [
             { tableNumber: order.tableNumber },
-            { tableNumber: `T-${cleanTable}` },
-            { tableNumber: cleanTable },
+            ...(cleanTable
+              ? [
+                  { tableNumber: `T-${cleanTable}` },
+                  { tableNumber: `Table ${cleanTable}` },
+                  { tableNumber: cleanTable },
+                ]
+              : []),
           ],
           status: { $in: ['pending', 'preparing', 'ready'] },
         },
@@ -2207,6 +2172,7 @@ class OrderService {
           },
         }
       );
+      await this._releaseDineInTable(bId, order.tableNumber);
     } else {
       // Also resolve any duplicate pending/preparing orders for takeaway/delivery
       await Order.updateMany(
@@ -2416,11 +2382,11 @@ class OrderService {
     if (order.tableNumber) {
       const tableQuery = this._getTableQuery(targetBusinessId, order.tableNumber);
       const table = await Table.findOne(tableQuery);
-      if (table && (table.activeOrderNumber === orderNumber || (table.currentOrderId && table.currentOrderId.toString() === order._id.toString()))) {
-        table.status = 'available';
+      if (table && (table.currentOrderNumber === orderNumber || table.activeOrderNumber === orderNumber || (table.currentOrderId && table.currentOrderId.toString() === order._id.toString()))) {
+        table.status = 'free';
         table.currentOrderId = null;
-        table.activeOrderNumber = null;
-        table.activeOrderTotal = 0;
+        table.currentOrderNumber = null;
+        table.currentOrderTotal = 0;
         table.activeItemCount = 0;
         table.occupiedSince = null;
         await table.save();

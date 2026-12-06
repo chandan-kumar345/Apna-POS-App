@@ -158,8 +158,8 @@ void main() {
   }) async {
     await mount(tester, slug: slug, size: size);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('View All'));
-    await tester.tap(find.text('View All'));
+    await tester.ensureVisible(find.text('Explore Menu'));
+    await tester.tap(find.text('Explore Menu'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Achari Paneer Pizza').first);
     await tester.tap(find.text('Achari Paneer Pizza').first);
@@ -369,8 +369,10 @@ void main() {
       await mount(tester, slug: 'video-category-variants');
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Variants: Regular'), findsOneWidget);
-      expect(find.byIcon(Icons.videocam_rounded), findsWidgets);
+      expect(find.text('Popular Picks'), findsNothing);
+      expect(find.text('Categories'), findsOneWidget);
+      expect(find.text('Paneer Pizza'), findsOneWidget);
+      expect(find.text('Drinks'), findsOneWidget);
 
       final homeNavContainer = tester.getSize(
         find.ancestor(

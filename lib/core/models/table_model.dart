@@ -61,21 +61,28 @@ class TableModel {
     final activeOrder = json['activeOrder'] as Map<String, dynamic>?;
     final cart = json['cart'] as Map<String, dynamic>?;
 
-    final String? orderNum = activeOrder?['orderNumber']?.toString() ?? json['currentOrderNumber']?.toString();
-    final double ordTotal = (activeOrder?['totalAmount'] as num?)?.toDouble() ??
-        (cart?['totalAmount'] as num?)?.toDouble() ??
-        (json['currentOrderTotal'] as num?)?.toDouble() ??
-        0.0;
-    final int itmCount = (activeOrder?['itemCount'] as num?)?.toInt() ??
-        (cart?['itemCount'] as num?)?.toInt() ??
-        (json['activeItemCount'] as num?)?.toInt() ??
-        0;
+    final bool isFreeStatus = mappedStatus == TableStatus.free;
+    final String? orderNum = isFreeStatus
+        ? null
+        : (activeOrder?['orderNumber']?.toString() ?? json['currentOrderNumber']?.toString());
+    final double ordTotal = isFreeStatus
+        ? 0.0
+        : ((activeOrder?['totalAmount'] as num?)?.toDouble() ??
+            (cart?['totalAmount'] as num?)?.toDouble() ??
+            (json['currentOrderTotal'] as num?)?.toDouble() ??
+            0.0);
+    final int itmCount = isFreeStatus
+        ? 0
+        : ((activeOrder?['itemCount'] as num?)?.toInt() ??
+            (cart?['itemCount'] as num?)?.toInt() ??
+            (json['activeItemCount'] as num?)?.toInt() ??
+            0);
 
     final String? rawOccupiedSince = json['occupiedSince']?.toString();
     final String? activeOrderCreatedAt = activeOrder?['createdAt']?.toString() ?? json['createdAt']?.toString();
-    final String? effectiveOccupiedSince = (mappedStatus == TableStatus.occupied || mappedStatus == TableStatus.runningKot)
+    final String? effectiveOccupiedSince = !isFreeStatus
         ? (rawOccupiedSince ?? activeOrderCreatedAt ?? DateTime.now().toIso8601String())
-        : rawOccupiedSince;
+        : null;
 
     final int tblNum = (json['tableNumber'] as num?)?.toInt() ?? 1;
     final int pos = (json['position'] as num?)?.toInt() ??
@@ -90,7 +97,7 @@ class TableModel {
       floor: json['floor']?.toString() ?? 'Ground Floor',
       capacity: (json['capacity'] as num?)?.toInt() ?? 4,
       status: mappedStatus,
-      currentOrderId: activeOrder?['id']?.toString() ?? json['currentOrderId']?.toString(),
+      currentOrderId: isFreeStatus ? null : (activeOrder?['id']?.toString() ?? json['currentOrderId']?.toString()),
       occupiedSince: effectiveOccupiedSince,
       activeOrderNumber: orderNum,
       activeOrderTotal: ordTotal,

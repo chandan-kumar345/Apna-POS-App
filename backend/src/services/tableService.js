@@ -102,6 +102,14 @@ class TableService {
         ...tJson,
         status: effectiveStatus,
         occupiedSince: finalOccupiedSince,
+        ...(effectiveStatus === 'free'
+          ? {
+              currentOrderId: null,
+              currentOrderNumber: null,
+              currentOrderTotal: 0,
+              activeItemCount: 0,
+            }
+          : {}),
         activeOrder: activeOrder
           ? {
               id: activeOrder._id.toString(),
@@ -229,6 +237,14 @@ class TableService {
       ...tJson,
       status: effectiveStatus,
       occupiedSince: finalOccupiedSince,
+      ...(effectiveStatus === 'free'
+        ? {
+            currentOrderId: null,
+            currentOrderNumber: null,
+            currentOrderTotal: 0,
+            activeItemCount: 0,
+          }
+        : {}),
       activeOrder: activeOrder
         ? {
             id: activeOrder._id.toString(),
@@ -442,10 +458,25 @@ class TableService {
     // If table freed, also clean active uncompleted Cart for that table
     if (normalizedStatus === 'free') {
       try {
+        const numStr = String(table.tableNumber || '');
+        const padded = numStr.padStart(2, '0');
         await Cart.deleteMany({
           businessId,
           orderType: 'dineIn',
-          tableNumber: { $in: [table.name, table.tableNumber.toString(), `T-${table.tableNumber}`, `T${table.tableNumber}`] },
+          $or: [
+            { tableNumber: table.name },
+            ...(numStr
+              ? [
+                  { tableNumber: numStr },
+                  { tableNumber: padded },
+                  { tableNumber: `T-${numStr}` },
+                  { tableNumber: `T${numStr}` },
+                  { tableNumber: `T-${padded}` },
+                  { tableNumber: `Table ${numStr}` },
+                  { tableNumber: { $regex: new RegExp(`^\\s*(?:table|t)?\\s*[-#]?\\s*0*${numStr}\\s*$`, 'i') } },
+                ]
+              : []),
+          ],
         });
       } catch (err) {
         // non-blocking

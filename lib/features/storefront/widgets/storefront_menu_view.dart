@@ -22,6 +22,7 @@ import '../screens/restaurant_info_screen.dart';
 import '../services/customer_storefront_api_service.dart';
 import '../services/table_qr_phone_auth.dart';
 import 'online_order_flow_widgets.dart';
+import 'storefront_home_categories_grid.dart';
 import 'storefront_upi_dialog.dart';
 
 const storefrontBackground = Color(0xFFEEF2F7);
@@ -613,7 +614,6 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
     double? width,
     double? height,
     double radius = 12,
-    bool isPopularCard = false,
   }) {
     final primaryImg = _primaryProductImage(item);
     final hasVideo = item.videoUrl.trim().isNotEmpty;
@@ -640,7 +640,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
             width: width,
             height: height,
             fit: BoxFit.cover,
-            imageCacheWidth: isPopularCard ? 480 : 320,
+            imageCacheWidth: 320,
             showDots: item.images.length > 1 || hasVideo,
             autoSlide: false,
             autoPlayVideo: true,
@@ -1686,8 +1686,26 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
           const SizedBox(height: 12),
           _quickActionsRow(),
           const SizedBox(height: 14),
-          _popularPicksSection(),
-          const SizedBox(height: 14),
+          StorefrontExploreMenuButton(
+            label: 'Explore Menu',
+            accentColor: brand,
+            onPressed: () {
+              widget.onCategory('All');
+              setState(() => _currentTab = 1);
+            },
+          ),
+          const SizedBox(height: 18),
+          StorefrontHomeCategoriesGrid(
+            categories: widget.data.categories,
+            menuItems: widget.data.menuItems,
+            selectedCategory: widget.category,
+            accentColor: brand,
+            onSelectCategory: (cat) {
+              widget.onCategory(cat);
+              setState(() => _currentTab = 1);
+            },
+          ),
+          const SizedBox(height: 16),
           _bottomOfferBanner(),
         ],
       ),
@@ -2221,221 +2239,6 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
                   fontWeight: FontWeight.w800,
                   color: _ink,
                   height: 1.15,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _popularPicksSection() {
-    final available = widget.data.menuItems
-        .where((i) => i.isAvailable && !i.isOutOfStock)
-        .toList();
-    final picks = (available.isNotEmpty ? available : widget.data.menuItems)
-        .take(8)
-        .toList();
-    if (picks.isEmpty) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Text(
-                'Popular Picks',
-                style: TextStyle(
-                  fontSize: 17.5,
-                  fontWeight: FontWeight.w900,
-                  color: _ink,
-                ),
-              ),
-            ),
-            InkWell(
-              onTap: () => setState(() => _currentTab = 1),
-              borderRadius: BorderRadius.circular(8),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'View All',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1D4ED8),
-                      ),
-                    ),
-                    SizedBox(width: 3),
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 16,
-                      color: Color(0xFF1D4ED8),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cardWidth = ((constraints.maxWidth - 10) / 2).clamp(
-              132.0,
-              204.0,
-            );
-            return SizedBox(
-              height: 216,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                itemCount: picks.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  return SizedBox(
-                    width: cardWidth,
-                    child: _popularPickCard(picks[index]),
-                  );
-                },
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _popularPickCard(MenuItemModel item) {
-    final qty = _getItemCartQuantity(item);
-    final available = canOrder && item.isAvailable && !item.isOutOfStock;
-    final variantsChip = _buildVariantsLabel(item, compact: true);
-
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: () => widget.onProduct(item),
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: _cardBorder, width: 1.15),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(13),
-                ),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 98,
-                  child: _buildProductMedia(
-                    item,
-                    width: double.infinity,
-                    height: 98,
-                    radius: 0,
-                    isPopularCard: true,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 1.5),
-                            child: buildFoodTypeBadge(item.itemType, size: 15),
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              item.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: _ink,
-                                height: 1.18,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (variantsChip != null) variantsChip,
-                      const Spacer(),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              money(item.effectivePrice),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w900,
-                                color: _ink,
-                              ),
-                            ),
-                          ),
-                          if (!available)
-                            const SizedBox.shrink()
-                          else if (qty == 0)
-                            InkWell(
-                              onTap: () => _handleQuickAdd(item),
-                              borderRadius: BorderRadius.circular(16),
-                              child: Container(
-                                width: 31,
-                                height: 31,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFDBEAFE),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: const Color(0xFF93C5FD),
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.add_rounded,
-                                  size: 19,
-                                  color: Color(0xFF1D4ED8),
-                                ),
-                              ),
-                            )
-                          else
-                            _buildQuantityStepper(
-                              quantity: qty,
-                              onDecrement: () => _handleDecrementItem(item),
-                              onIncrement: () => _handleIncrementItem(item),
-                              height: 28,
-                              iconSize: 13.5,
-                              fontSize: 12,
-                              horizontalPad: 6,
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ],
@@ -4464,11 +4267,25 @@ class _StorefrontMenuLoadingState extends State<StorefrontMenuLoading>
                   ],
                 ),
                 const SizedBox(height: 14),
+                _shimmerBox(48, radius: 15),
+                const SizedBox(height: 16),
                 Row(
                   children: [
-                    Expanded(child: _shimmerBox(216, radius: 14)),
+                    Expanded(child: _shimmerBox(114, radius: 18)),
                     const SizedBox(width: 10),
-                    Expanded(child: _shimmerBox(216, radius: 14)),
+                    Expanded(child: _shimmerBox(114, radius: 18)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _shimmerBox(114, radius: 18)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: _shimmerBox(114, radius: 18)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _shimmerBox(114, radius: 18)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _shimmerBox(114, radius: 18)),
                   ],
                 ),
                 const SizedBox(height: 14),

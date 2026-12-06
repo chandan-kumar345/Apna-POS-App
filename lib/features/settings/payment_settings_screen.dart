@@ -2719,154 +2719,532 @@ class _PaytmConnectDialogState extends State<_PaytmConnectDialog> {
   @override
   Widget build(BuildContext context) {
     final connected = widget.initiallyConnected;
-    return AlertDialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-      title: Row(
-        children: [
-          Icon(
-            connected ? Icons.verified_rounded : Icons.qr_code_2_rounded,
-            color: connected ? const Color(0xFF16A34A) : _PaymentTheme.blue,
-            size: 22,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              connected ? 'Paytm Business Connected' : 'Connect Paytm UPI (0% MDR)',
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w800,
-                color: _PaymentTheme.ink,
-              ),
-            ),
-          ),
-        ],
+    final lightTheme = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      scaffoldBackgroundColor: Colors.white,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: _PaymentTheme.blue,
+        brightness: Brightness.light,
+        surface: Colors.white,
+        onSurface: _PaymentTheme.ink,
       ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              connected
-                  ? 'Storefront UPI payments go to your UPI ID and are cryptographically verified via Paytm (${widget.initialMidMasked.isNotEmpty ? widget.initialMidMasked : 'Active MID'}) before the order is placed.'
-                  : 'Enter your Paytm Business MID and 16-character Merchant Key. Keys are encrypted on the server and used only to verify customer UPI payments before creating orders.',
-              style: const TextStyle(
-                fontSize: 12,
-                color: _PaymentTheme.inkMuted,
-                height: 1.35,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('paytm_connect_upi_input'),
-              controller: _upiCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Vendor UPI ID *',
-                hintText: 'merchant@paytm',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const ValueKey('paytm_connect_mid_input'),
-              controller: _midCtrl,
-              decoration: InputDecoration(
-                labelText: connected ? 'New Paytm MID (to update)' : 'Paytm MID *',
-                hintText: 'e.g. DIY12386875555473161',
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const ValueKey('paytm_connect_key_input'),
-              controller: _keyCtrl,
-              obscureText: _obscureKey,
-              decoration: InputDecoration(
-                labelText: connected
-                    ? 'New 16-char Merchant Key'
-                    : '16-char Merchant Key *',
-                border: const OutlineInputBorder(),
-                isDense: true,
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                    size: 18,
-                  ),
-                  onPressed: () => setState(() => _obscureKey = !_obscureKey),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
+    );
+
+    return Theme(
+      data: lightTheme,
+      child: Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: _PaymentTheme.cardBorder, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Mode:',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                // Polished light header strip
+                Container(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 12, 14),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFF3F8FF), Color(0xFFEAF2FF)],
+                    ),
+                    border: Border(
+                      bottom: BorderSide(color: _PaymentTheme.cardBorder),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: connected
+                              ? _PaymentTheme.greenSoft
+                              : _PaymentTheme.blueSoft,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: connected
+                                ? const Color(0xFFBBF7D0)
+                                : const Color(0xFFBFDBFE),
+                          ),
+                        ),
+                        child: Icon(
+                          connected
+                              ? Icons.verified_rounded
+                              : Icons.qr_code_2_rounded,
+                          color: connected
+                              ? _PaymentTheme.green
+                              : _PaymentTheme.blue,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              connected
+                                  ? 'Paytm Business Connected'
+                                  : 'Connect Paytm UPI (0% MDR)',
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                color: _PaymentTheme.ink,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: connected
+                                    ? _PaymentTheme.greenSoft
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: connected
+                                      ? const Color(0xFF86EFAC)
+                                      : const Color(0xFFBFDBFE),
+                                ),
+                              ),
+                              child: Text(
+                                connected
+                                    ? 'Active${widget.initialMidMasked.isNotEmpty ? ' • ${widget.initialMidMasked}' : ''}'
+                                    : 'Free Direct UPI Verification',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: connected
+                                      ? _PaymentTheme.green
+                                      : _PaymentTheme.blueEnd,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        visualDensity: VisualDensity.compact,
+                        onPressed:
+                            _submitting ? null : () => Navigator.pop(context),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 20,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Production'),
-                  selected: _selectedEnv == 'production',
-                  onSelected: _submitting
-                      ? null
-                      : (_) => setState(() => _selectedEnv = 'production'),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  label: const Text('Staging'),
-                  selected: _selectedEnv == 'staging',
-                  onSelected: _submitting
-                      ? null
-                      : (_) => setState(() => _selectedEnv = 'staging'),
+
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Text(
+                          connected
+                              ? 'Storefront UPI payments go to your UPI ID and are cryptographically verified via Paytm before an order is created.'
+                              : 'Enter your Paytm Business MID and 16-character Merchant Key. Credentials are encrypted on the server and used only to verify customer UPI payments before creating orders.',
+                          style: const TextStyle(
+                            fontSize: 11.8,
+                            fontWeight: FontWeight.w500,
+                            color: Color(0xFF334155),
+                            height: 1.38,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      _buildDialogField(
+                        label: 'Vendor UPI ID *',
+                        controller: _upiCtrl,
+                        fieldKey: const ValueKey('paytm_connect_upi_input'),
+                        hintText: 'merchant@paytm or phone@ybl',
+                        prefixWidget: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 10),
+                          child: _UpiChevronMark(size: 16),
+                        ),
+                        keyboardType: TextInputType.emailAddress,
+                      ),
+                      const SizedBox(height: 12),
+
+                      _buildDialogField(
+                        label: connected
+                            ? 'New Paytm MID (to update) *'
+                            : 'Paytm MID *',
+                        controller: _midCtrl,
+                        fieldKey: const ValueKey('paytm_connect_mid_input'),
+                        hintText: 'e.g. DIY12386875555473161',
+                        prefixIcon: Icons.badge_outlined,
+                      ),
+                      const SizedBox(height: 12),
+
+                      _buildDialogField(
+                        label: connected
+                            ? 'New 16-char Merchant Key *'
+                            : '16-char Merchant Key *',
+                        controller: _keyCtrl,
+                        fieldKey: const ValueKey('paytm_connect_key_input'),
+                        hintText: 'Enter 16-character key',
+                        prefixIcon: Icons.vpn_key_outlined,
+                        obscureText: _obscureKey,
+                        suffixWidget: IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              setState(() => _obscureKey = !_obscureKey),
+                          icon: Icon(
+                            _obscureKey
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 18,
+                            color: const Color(0xFF475569),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 13),
+
+                      const Text(
+                        'Gateway Environment',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1E293B),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _buildEnvToggleButton(
+                                label: 'Production (Live)',
+                                selected: _selectedEnv == 'production',
+                                onTap: _submitting
+                                    ? null
+                                    : () => setState(
+                                          () => _selectedEnv = 'production',
+                                        ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: _buildEnvToggleButton(
+                                label: 'Staging (Test)',
+                                selected: _selectedEnv == 'staging',
+                                onTap: _submitting
+                                    ? null
+                                    : () => setState(
+                                          () => _selectedEnv = 'staging',
+                                        ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      if (_dialogError != null) ...[
+                        const SizedBox(height: 11),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFFCA5A5)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                size: 16,
+                                color: Color(0xFFDC2626),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  _dialogError!,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Color(0xFFB91C1C),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _submitting
+                                  ? null
+                                  : () => Navigator.pop(context),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                                foregroundColor: const Color(0xFF334155),
+                                side: const BorderSide(
+                                  color: Color(0xFFCBD5E1),
+                                ),
+                                backgroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: const Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: ElevatedButton(
+                              key: const ValueKey('paytm_connect_submit_btn'),
+                              onPressed: _submitting ? null : _submit,
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                                backgroundColor: _PaymentTheme.blue,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor: const Color(0xFF93C5FD),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: _submitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Text(
+                                      connected
+                                          ? 'Update Credentials'
+                                          : 'Verify & Connect',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      if (connected) ...[
+                        const SizedBox(height: 8),
+                        Center(
+                          child: TextButton.icon(
+                            onPressed: _submitting ? null : _disconnect,
+                            icon: const Icon(
+                              Icons.link_off_rounded,
+                              size: 16,
+                              color: Color(0xFFDC2626),
+                            ),
+                            label: const Text(
+                              'Disconnect Paytm Account',
+                              style: TextStyle(
+                                fontSize: 12.2,
+                                color: Color(0xFFDC2626),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
-            if (_dialogError != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _dialogError!,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: Color(0xFFDC2626),
-                  fontWeight: FontWeight.w600,
-                ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDialogField({
+    required String label,
+    required TextEditingController controller,
+    required Key fieldKey,
+    required String hintText,
+    IconData? prefixIcon,
+    Widget? prefixWidget,
+    Widget? suffixWidget,
+    bool obscureText = false,
+    TextInputType? keyboardType,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF1E293B),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x080F172A),
+                blurRadius: 4,
+                offset: Offset(0, 1),
               ),
             ],
+          ),
+          child: Row(
+            children: [
+              if (prefixWidget != null)
+                prefixWidget
+              else if (prefixIcon != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 11, right: 8),
+                  child: Icon(
+                    prefixIcon,
+                    size: 18,
+                    color: _PaymentTheme.blue,
+                  ),
+                ),
+              Expanded(
+                child: TextField(
+                  key: fieldKey,
+                  controller: controller,
+                  obscureText: obscureText,
+                  keyboardType: keyboardType,
+                  cursorColor: _PaymentTheme.blue,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: _PaymentTheme.ink,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: hintText,
+                    hintStyle: const TextStyle(
+                      fontSize: 12.8,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF94A3B8),
+                    ),
+                    contentPadding: EdgeInsets.fromLTRB(
+                      (prefixWidget == null && prefixIcon == null) ? 12 : 0,
+                      11,
+                      suffixWidget == null ? 12 : 4,
+                      11,
+                    ),
+                  ),
+                ),
+              ),
+              ?suffixWidget,
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEnvToggleButton({
+    required String label,
+    required bool selected,
+    required VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? _PaymentTheme.blue : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          boxShadow: selected
+              ? const [
+                  BoxShadow(
+                    color: Color(0x221D6BFF),
+                    blurRadius: 4,
+                    offset: Offset(0, 1),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected) ...[
+              const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.8,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : const Color(0xFF334155),
+                ),
+              ),
+            ),
           ],
         ),
       ),
-      actions: [
-        if (connected)
-          TextButton(
-            onPressed: _submitting ? null : _disconnect,
-            child: const Text(
-              'Disconnect',
-              style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.w700),
-            ),
-          ),
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          key: const ValueKey('paytm_connect_submit_btn'),
-          onPressed: _submitting ? null : _submit,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: _PaymentTheme.blue,
-            foregroundColor: Colors.white,
-          ),
-          child: _submitting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                )
-              : Text(connected ? 'Update Credentials' : 'Verify & Connect'),
-        ),
-      ],
     );
   }
 }

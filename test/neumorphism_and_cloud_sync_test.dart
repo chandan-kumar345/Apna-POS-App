@@ -19,7 +19,7 @@ void main() {
 
   group('Neumorphism UI & System UI Overlay Tests', () {
     testWidgets(
-      'CustomerStorefrontScreen renders AnnotatedRegion with dark status bar icons, Popular Picks, and Menu Add flow',
+      'CustomerStorefrontScreen renders AnnotatedRegion with dark status bar icons, Categories, and Menu Add flow',
       (tester) async {
         final db = DatabaseService();
         final prevRest = db.restaurant;
@@ -82,18 +82,20 @@ void main() {
           equals(Brightness.dark),
         );
 
-        // Verify Home quick actions and Popular Picks with View All
+        // Verify Home quick actions and Categories with Explore Menu
         expect(find.text('Offers'), findsOneWidget);
         expect(find.text('Favorites'), findsOneWidget);
         expect(find.text('Support'), findsOneWidget);
-        expect(find.text('Popular Picks'), findsOneWidget);
-        expect(find.text('View All'), findsOneWidget);
+        expect(find.text('Popular Picks'), findsNothing);
+        expect(find.text('Explore Menu'), findsOneWidget);
+        expect(find.text('Categories'), findsOneWidget);
+        expect(find.text('Pizzas'), findsOneWidget);
 
         // Verify RefreshIndicator is present for pull-to-refresh
         expect(find.byType(RefreshIndicator), findsOneWidget);
 
-        // Tap View All to open Menu and verify Add buttons render
-        await tester.tap(find.text('View All'));
+        // Tap Explore Menu to open Menu and verify Add buttons render
+        await tester.tap(find.text('Explore Menu'));
         await tester.pumpAndSettle();
         expect(find.text('Our Menu'), findsOneWidget);
         expect(find.text('Add'), findsAtLeastNWidgets(1));

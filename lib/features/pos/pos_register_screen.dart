@@ -783,7 +783,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         _activeRunningOrderNumber = activeOrder.orderNumber;
         _customerName = activeOrder.customerName ?? '';
         _customerPhone = activeOrder.customerPhone ?? '';
-      } else {
+      } else if (tbl == null || tbl.status != TableStatus.free) {
         final savedCart = db.getLiveTableCart(tableName);
         if (savedCart.isNotEmpty) {
           _cartItems.addAll(savedCart.map((i) => i.clone()));
@@ -800,6 +800,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           _customerName = savedCust['name'] ?? '';
           _customerPhone = savedCust['phone'] ?? '';
         }
+      } else {
+        db.clearTableCartAndFree(tableName, syncToBackend: false);
       }
 
       final savedDiscount = db.getLiveTableDiscount(tableName) ??
@@ -8553,7 +8555,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           _activeRunningOrderNumber = activeOrder.orderNumber;
           _customerName = activeOrder.customerName ?? '';
           _customerPhone = activeOrder.customerPhone ?? '';
-        } else {
+        } else if (tbl == null || tbl.status != TableStatus.free) {
           final savedCart = db.getLiveTableCart(targetTable);
           if (savedCart.isNotEmpty) {
             _cartItems.addAll(savedCart.map((i) => i.clone()));
@@ -8570,6 +8572,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             _customerName = savedCust['name'] ?? '';
             _customerPhone = savedCust['phone'] ?? '';
           }
+        } else {
+          db.clearTableCartAndFree(targetTable, syncToBackend: false);
         }
         final savedDiscount = db.getLiveTableDiscount(targetTable) ??
             (tbl != null ? db.getLiveTableDiscount(tbl.name) : null);

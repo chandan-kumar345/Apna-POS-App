@@ -432,9 +432,9 @@ void main() {
     );
 
     testWidgets(
-      'PaymentSettingsScreen connects Paytm Business credentials from inline pill dialog',
+      'PaymentSettingsScreen Paytm dialog renders crisp light UI with zero overflow even under dark MaterialApp theme on 360x780',
       (tester) async {
-        tester.view.physicalSize = const Size(412, 915);
+        tester.view.physicalSize = const Size(360, 780);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -443,6 +443,7 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            theme: ThemeData.dark(useMaterial3: true),
             home: PaymentSettingsScreen(
               onFetchSettings: () async => db.restaurant!,
             ),
@@ -460,6 +461,24 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Connect Paytm UPI (0% MDR)'), findsOneWidget);
+        expect(find.text('Vendor UPI ID *'), findsOneWidget);
+        expect(find.text('Paytm MID *'), findsOneWidget);
+        expect(find.text('16-char Merchant Key *'), findsOneWidget);
+        expect(find.text('Gateway Environment'), findsOneWidget);
+        expect(find.text('Production (Live)'), findsOneWidget);
+        expect(find.text('Staging (Test)'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Verify TextField text color is dark ink (#0F172A), never washed-out white
+        final upiField = tester.widget<TextField>(
+          find.byKey(const ValueKey('paytm_connect_upi_input')),
+        );
+        expect(upiField.style?.color, const Color(0xFF0F172A));
+
+        await tester.tap(find.text('Staging (Test)'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
         await tester.enterText(
           find.byKey(const ValueKey('paytm_connect_upi_input')),
           'vendorstore@ybl',

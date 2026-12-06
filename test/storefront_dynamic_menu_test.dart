@@ -343,9 +343,11 @@ void main() {
     expect(find.text('Offers'), findsOneWidget);
     expect(find.text('Favorites'), findsOneWidget);
     expect(find.text('Support'), findsOneWidget);
-    expect(find.text('Popular Picks'), findsOneWidget);
-    expect(find.text('View All'), findsOneWidget);
-    expect(find.text('Achari Paneer Pizza'), findsOneWidget);
+    expect(find.text('Popular Picks'), findsNothing);
+    expect(find.text('Explore Menu'), findsOneWidget);
+    expect(find.text('Categories'), findsOneWidget);
+    expect(find.text('Paneer Pizza'), findsOneWidget);
+    expect(find.text('Drinks'), findsOneWidget);
     expect(find.text('Flat 15% OFF'), findsOneWidget);
     expect(find.text('4.6'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -362,7 +364,7 @@ void main() {
       await capture(tester, key, 'delivery-01-home');
 
       // Screen 1 -> Screen 2 (Our Menu)
-      await tester.tap(find.text('View All'));
+      await tester.tap(find.text('Explore Menu'));
       await tester.pumpAndSettle();
       expect(find.text('Our Menu'), findsOneWidget);
 
@@ -478,7 +480,7 @@ void main() {
       await tester.pumpAndSettle();
       await refresh;
       expect(find.text('Closed'), findsOneWidget);
-      await tester.tap(find.text('View All'));
+      await tester.tap(find.text('Explore Menu'));
       await tester.pumpAndSettle();
       expect(find.text('Add'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -513,8 +515,10 @@ void main() {
       size: const Size(320, 740),
     );
     await tester.pumpAndSettle();
-    expect(find.text('\$249'), findsOneWidget);
-    await tester.tap(find.text('View All'));
+    expect(find.text('Popular Picks'), findsNothing);
+    expect(find.text('Categories'), findsOneWidget);
+    expect(find.text('Paneer Pizza'), findsOneWidget);
+    await tester.tap(find.text('Explore Menu'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Add').first);
     expect(find.text('\$249'), findsOneWidget);
@@ -558,7 +562,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('View All'));
+      await tester.tap(find.text('Explore Menu'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Achari Paneer Pizza').first);
       await tester.tap(find.text('Achari Paneer Pizza').first);
@@ -624,7 +628,8 @@ void main() {
 
       final scaffoldBox = tester.getSize(find.byType(Scaffold).first);
       expect(scaffoldBox.width, lessThanOrEqualTo(430));
-      expect(find.text('Popular Picks'), findsOneWidget);
+      expect(find.text('Popular Picks'), findsNothing);
+      expect(find.text('Categories'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await capture(tester, key, 'delivery-07-wrapped-tablet');
       await tester.pumpWidget(const SizedBox.shrink());
