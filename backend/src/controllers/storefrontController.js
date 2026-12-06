@@ -4,6 +4,8 @@ const Category = require('../models/Category');
 const Extra = require('../models/Extra');
 const Order = require('../models/Order');
 const Table = require('../models/Table');
+const Coupon = require('../models/Coupon');
+const Campaign = require('../models/Campaign');
 const deliveryService = require('../services/deliveryService');
 const paymentSettingsService = require('../services/paymentSettingsService');
 const ApiResponse = require('../utils/ApiResponse');
@@ -163,21 +165,28 @@ async function resolveStorefrontBusiness(rawSlug, targetBusinessId = '') {
   const cleanSlug = (rawSlug || '').trim().toLowerCase();
   if (!cleanSlug) return null;
 
-  const slugRegex = new RegExp(
-    '^' + cleanSlug.replace(/-/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$',
-    'i'
-  );
   let business = await Business.findOne({
     $or: [
       { 'profile.slug': cleanSlug },
       { slug: cleanSlug },
       { 'storefront.slug': cleanSlug },
-      { 'profile.companyName': { $regex: slugRegex } },
-      { 'profile.name': { $regex: slugRegex } },
-      { companyName: { $regex: slugRegex } },
-      { name: { $regex: slugRegex } },
     ],
   }).lean();
+
+  if (!business) {
+    const slugRegex = new RegExp(
+      '^' + cleanSlug.replace(/-/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$',
+      'i'
+    );
+    business = await Business.findOne({
+      $or: [
+        { 'profile.companyName': { $regex: slugRegex } },
+        { 'profile.name': { $regex: slugRegex } },
+        { companyName: { $regex: slugRegex } },
+        { name: { $regex: slugRegex } },
+      ],
+    }).lean();
+  }
 
   if (!business && /^[0-9a-fA-F]{24}$/.test(cleanSlug)) {
     business = await Business.findById(cleanSlug).lean();
@@ -185,7 +194,38 @@ async function resolveStorefrontBusiness(rawSlug, targetBusinessId = '') {
   return business;
 }
 
+async function fetchPublicStorefrontCoupons(businessId) {
+  if (!businessId || !/^[a-f\d]{24}$/i.test(String(businessId))) return [];
+  const visible = await Campaign.find({
+    businessId,
+    'couponSettings.displayCouponInProfile': true,
+  }).distinct('_id');
+  const now = new Date();
+  return Coupon.find({
+    businessId,
+    isActive: true,
+    showInProfile: { $ne: false },
+    campaignId: { $in: [null, ...visible] },
+    $and: [
+      { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
+      { $or: [{ endDate: null }, { endDate: { $gte: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0) } }] },
+    ],
+  })
+    .select(
+      'code title description discountType rewardScope discountValue minCartAmount maxDiscountAmount ' +
+      'isActive startDate endDate showInProfile displayPosition allowOnlineOrders allowTableQrOrders ' +
+      'freeGiftProductId freeGiftProductName freeGiftProductPrice giftQuantity buyProductId buyProductName ' +
+      'buyQuantity bogoDiscountPercent promoMode customRuleMode tieredRules priority'
+    )
+    .sort({ priority: -1, createdAt: -1 })
+    .limit(100)
+    .lean();
+}
+
 class StorefrontController {
+  async fetchPublicStorefrontCoupons(businessId) {
+    return fetchPublicStorefrontCoupons(businessId);
+  }
   // Receipt holders can track status without a merchant login. Return no
   // customer/contact/billing data and require both receipt identifiers.
   async getOrderStatus(req, res, next) {
@@ -304,6 +344,50 @@ class StorefrontController {
         .filter(([, enabled]) => enabled === true)
         .map(([key]) => ({ dineIn: 'Dine In', takeaway: 'Takeaway', delivery: 'Delivery' }[key]))
         .filter(Boolean);
+      const resolvedUpi =
+        paymentSettings.channels?.profile?.onlinePayment?.upiId ||
+        settings.upiId ||
+        '';
+      const razorpayOk = require('../services/razorpayService').isConfigured();
+      const isBrandingOnly = req.query.brandingOnly === 'true';
+      const tableQuery = (req.query.T || req.query.t || req.query.table || req.query.tableNumber || '').toString().trim();
+      const restaurantCodeQuery = (req.query.R || req.query.r || req.query.restaurant || '').toString().trim();
+      const isTableQrRequest = Boolean(tableQuery);
+
+      let paytmAccount = null;
+      let categories = [];
+      let products = [];
+      let addons = [];
+      let tables = [];
+      let coupons = [];
+
+      if (isBrandingOnly) {
+        paytmAccount = resolvedUpi
+          ? await require('../services/storefrontUpiCheckout').findAccount(business, resolvedUpi)
+          : null;
+      } else {
+        [paytmAccount, categories, products, addons, tables, coupons] = await Promise.all([
+          resolvedUpi
+            ? require('../services/storefrontUpiCheckout').findAccount(business, resolvedUpi)
+            : Promise.resolve(null),
+          Category.find({ businessId, isActive: { $ne: false } })
+            .select('name sortOrder')
+            .sort({ sortOrder: 1, name: 1 })
+            .lean(),
+          Product.find({ businessId, isAvailable: { $ne: false } })
+            .select('productId name category description price salePrice hasDiscount discountPercent image imageUrl images videoUrl gstPercent taxPercentage foodType itemType isAvailable stock variants addons rating')
+            .sort({ createdAt: -1 })
+            .lean(),
+          Extra.find({ businessId, isAvailable: { $ne: false }, type: { $in: ['addon', 'extra'] } })
+            .select('name price type code isAvailable')
+            .lean(),
+          tableQuery
+            ? Table.find({ businessId }).select('tableNumber name floor capacity status').sort({ tableNumber: 1 }).lean()
+            : Promise.resolve([]),
+          fetchPublicStorefrontCoupons(businessId),
+        ]);
+      }
+
       const restaurant = {
         id: String(business._id),
         name: business.profile?.companyName || business.profile?.name || '',
@@ -319,25 +403,10 @@ class StorefrontController {
         services,
         taxRate: settings.tax?.type === 'no_gst' ? 0 : (settings.tax?.percentage ?? 0),
         billingType: settings.tax?.type === 'no_gst' ? 'Non-GST' : 'GST',
-        upiId:
-          paymentSettings.channels?.profile?.onlinePayment?.upiId ||
-          settings.upiId ||
-          '',
-        ...await (async () => {
-          const resolvedUpi =
-            paymentSettings.channels?.profile?.onlinePayment?.upiId ||
-            settings.upiId ||
-            '';
-          const paytmAccount = resolvedUpi
-            ? await require('../services/storefrontUpiCheckout').findAccount(business, resolvedUpi)
-            : null;
-          const razorpayOk = require('../services/razorpayService').isConfigured();
-          return {
-            paytmConnected: Boolean(paytmAccount),
-            storefrontUpiAvailable: Boolean(paytmAccount || (resolvedUpi && razorpayOk)),
-            upiGatewayProvider: paytmAccount ? 'paytm' : (resolvedUpi && razorpayOk ? 'razorpay' : ''),
-          };
-        })(),
+        upiId: resolvedUpi,
+        paytmConnected: Boolean(paytmAccount),
+        storefrontUpiAvailable: Boolean(paytmAccount || (resolvedUpi && razorpayOk)),
+        upiGatewayProvider: paytmAccount ? 'paytm' : (resolvedUpi && razorpayOk ? 'razorpay' : ''),
         paymentSettings,
         tableCount: settings.tableCount ?? 0,
         deliveryBaseCharge: deliverySettings.baseCharge,
@@ -366,28 +435,16 @@ class StorefrontController {
         deliveryEta: resolvedDeliveryEta,
         pickupEta: config.pickupEta || '15–20 mins',
       };
-      if (req.query.brandingOnly === 'true') return ApiResponse.success(res, { restaurant }, 'Restaurant branding loaded');
-
-      // 2. Fetch categories & products
-      let categories = [];
-      let products = [];
-      let addons = [];
-
-      if (businessId) {
-        [categories, products, addons] = await Promise.all([
-          Category.find({ businessId, isActive: { $ne: false } }).sort({ sortOrder: 1, name: 1 }).lean(),
-          Product.find({ businessId, isAvailable: { $ne: false } }).sort({ createdAt: -1 }).lean(),
-          Extra.find({ businessId, isAvailable: { $ne: false }, type: { $in: ['addon', 'extra'] } }).lean(),
-        ]);
+      if (typeof res.set === 'function') {
+        res.set('Cache-Control', 'public, max-age=10, stale-while-revalidate=30');
+      }
+      if (isBrandingOnly) {
+        return ApiResponse.success(res, { restaurant }, 'Restaurant branding loaded');
       }
 
       const categoryNames = [...new Set(categories.length
         ? categories.map(c => c.name).filter(Boolean)
         : products.map(p => p.category).filter(Boolean))];
-      // Parse optional table ordering query parameters (e.g. ?R=R1&T=T01)
-      const tableQuery = (req.query.T || req.query.t || req.query.table || req.query.tableNumber || '').toString().trim();
-      const restaurantCodeQuery = (req.query.R || req.query.r || req.query.restaurant || '').toString().trim();
-      const isTableQrRequest = Boolean(tableQuery);
 
       const now = new Date();
       const configuredBanners = config.banners || [];
@@ -430,12 +487,6 @@ class StorefrontController {
         const cleanTable = tableQuery.toUpperCase();
         const parsedNum = parseInt(cleanTable.replace(/[^0-9]/g, ''), 10);
 
-        // Retrieve existing tables & configured limit for this business
-        const businessId = business?._id;
-        let tables = [];
-        if (businessId) {
-          tables = await Table.find({ businessId }).sort({ tableNumber: 1 }).lean();
-        }
         const configuredCount = (business?.orderSettings?.tableCount && business.orderSettings.tableCount > 0)
           ? business.orderSettings.tableCount
           : tables.length;
@@ -504,6 +555,7 @@ class StorefrontController {
         deliverySettings,
         deliveryAvailability,
         paymentSettings,
+        coupons,
         table: tableInfo,
       }, 'Storefront loaded successfully');
     } catch (error) {

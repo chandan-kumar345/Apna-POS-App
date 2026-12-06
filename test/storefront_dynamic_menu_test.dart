@@ -635,4 +635,39 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  test(
+    'disk snapshot warm-starts repeat visits without leaking table validity and uses bundled coupons',
+    () async {
+      response['table'] = {
+        'isValid': true,
+        'tableCode': 'T03',
+        'isTableOrdering': true,
+      };
+      response['coupons'] = couponsResponse;
+
+      final loaded = await StorefrontService().loadStorefront(
+        'disk-cache-fixture',
+        tableCode: 'T03',
+      );
+      expect(loaded.coupons, isNotNull);
+      expect(loaded.coupons!.map((c) => c.code), contains('FIRST15'));
+
+      // Yield briefly so unawaited disk write settles before simulating fresh in-memory cache check
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getString('sf_snapshot_v1_disk-cache-fixture_table_qr');
+      expect(stored, isNotNull);
+      expect(stored!.contains('T03'), isFalse);
+
+      final snap = await StorefrontService().loadPersistentSnapshot(
+        'disk-cache-fixture',
+        isTableQr: true,
+      );
+      expect(snap, isNotNull);
+      expect(snap!.tableInfo, isNull);
+      expect(snap.restaurant.name, 'River Kitchen');
+      expect(snap.coupons!.map((c) => c.code), contains('FIRST15'));
+    },
+  );
 }

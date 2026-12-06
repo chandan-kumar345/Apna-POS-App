@@ -1169,41 +1169,36 @@ class LoyaltyService {
     const quickLoyaltyDoc = await this._getQuickLoyaltyDoc(businessId);
     const visitConfig = quickLoyaltyDoc?.visitConfig || this.getDefaultPrograms().visitConfig;
 
-    await customerLoyalty.save();
-
     let redeemProgramId = 'prog_cashback';
-    let loyaltyDoc = null;
     let primaryProgram = null;
-    try {
-      loyaltyDoc = await LoyaltyProgram.findOne({ businessId });
-      if (loyaltyDoc) {
-        if (loyaltyDoc.dashboardMetrics) {
-          loyaltyDoc.dashboardMetrics.redemptions = (loyaltyDoc.dashboardMetrics.redemptions || 0) + 1;
-          loyaltyDoc.markModified('dashboardMetrics');
-          await loyaltyDoc.save();
-          this._invalidateQuickConfigCache(businessId);
-        }
-        if (Array.isArray(loyaltyDoc.programs)) {
-          primaryProgram =
-            loyaltyDoc.programs.find(
-              (p) =>
-                p.type !== 'visit_made' &&
-                p.type !== 'points' &&
-                p.id !== 'prog_visit_made' &&
-                p.isActive !== false &&
-                p.status !== 'inactive'
-            ) ||
-            loyaltyDoc.programs.find(
-              (p) => p.type !== 'visit_made' && p.type !== 'points' && p.id !== 'prog_visit_made'
-            );
-          if (primaryProgram?.id) redeemProgramId = primaryProgram.id;
-        }
-      }
-    } catch (_) {}
+    if (Array.isArray(quickLoyaltyDoc?.programs)) {
+      primaryProgram =
+        quickLoyaltyDoc.programs.find(
+          (p) =>
+            p.type !== 'visit_made' &&
+            p.type !== 'points' &&
+            p.id !== 'prog_visit_made' &&
+            p.isActive !== false &&
+            p.status !== 'inactive'
+        ) ||
+        quickLoyaltyDoc.programs.find(
+          (p) => p.type !== 'visit_made' && p.type !== 'points' && p.id !== 'prog_visit_made'
+        );
+      if (primaryProgram?.id) redeemProgramId = primaryProgram.id;
+    }
 
-    const activeCashbackPrograms = this._getActiveCashbackPrograms(loyaltyDoc || quickLoyaltyDoc);
+    await Promise.all([
+      customerLoyalty.save(),
+      LoyaltyProgram.updateOne(
+        { businessId },
+        { $inc: { 'dashboardMetrics.redemptions': 1 } }
+      ).catch(() => {}),
+    ]);
+    this._invalidateQuickConfigCache(businessId);
+
+    const activeCashbackPrograms = this._getActiveCashbackPrograms(quickLoyaltyDoc);
     const channelInfo = this._resolveProgramNotificationChannel(
-      loyaltyDoc || quickLoyaltyDoc,
+      quickLoyaltyDoc,
       primaryProgram,
       activeCashbackPrograms
     );
@@ -1276,7 +1271,7 @@ class LoyaltyService {
       alreadyRedeemed: false,
       redeemTx,
       customerLoyalty,
-      loyaltyDoc: loyaltyDoc || quickLoyaltyDoc,
+      loyaltyDoc: quickLoyaltyDoc,
       activeCashbackPrograms,
       visitConfig,
       redeemAmount,
@@ -1825,7 +1820,9 @@ class LoyaltyService {
     const [customerLoyalty, quickLoyaltyDoc, business] = await Promise.all([
       this._findCustomerLoyalty(businessId, cleanPhone),
       this._getQuickLoyaltyDoc(businessId),
-      Business.findById(businessId).select('name profile').lean(),
+      Business.findById(businessId)
+        .select('name ownerId profile whatsappSettings metaPartnerSettings')
+        .lean(),
     ]);
 
     if (!customerLoyalty) {
@@ -1852,7 +1849,7 @@ class LoyaltyService {
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
-    customerLoyalty.activeOtp = {
+    const activeOtpPayload = {
       otp,
       stageId: effectiveStageId,
       discountValue,
@@ -1860,8 +1857,12 @@ class LoyaltyService {
       redemptionType,
       expiresAt,
     };
+    customerLoyalty.activeOtp = activeOtpPayload;
 
-    await customerLoyalty.save();
+    await CustomerLoyalty.updateOne(
+      { _id: customerLoyalty._id },
+      { $set: { activeOtp: activeOtpPayload } }
+    );
 
     const otpSummary = `[APNA POS] Loyalty cashback OTP dispatched for ₹${discountValue} cashback at ${storeName}.`;
 
@@ -1878,8 +1879,7 @@ class LoyaltyService {
 
     // Send WhatsApp OTP to customer BEFORE marking notification dispatched or returning success
     try {
-      const loyaltyDoc = await this._getQuickLoyaltyDoc(businessId).catch(() => null);
-      const activeCashback = this._getActiveCashbackPrograms(loyaltyDoc)[0] || null;
+      const activeCashback = this._getActiveCashbackPrograms(quickLoyaltyDoc)[0] || null;
       const otpChannelPref = activeCashback &&
         (activeCashback.metaChannel || activeCashback.metaChannelType || activeCashback.metaChannelHeader)
         ? {
@@ -1889,7 +1889,9 @@ class LoyaltyService {
             metaPhoneNumberId: activeCashback.metaPhoneNumberId || '',
           }
         : null;
-      const waCreds = await this._resolveStoreWhatsAppContext(businessId, storeName, otpChannelPref);
+      const waCreds = await this._resolveStoreWhatsAppContext(businessId, storeName, otpChannelPref, {
+        prefetchedBusiness: business,
+      });
       otpDispatch = await whatsappService.sendOtpMessage({
         to: cleanPhone,
         otpCode: otp,
@@ -1913,7 +1915,10 @@ class LoyaltyService {
 
     if (!whatsappDispatched) {
       customerLoyalty.activeOtp = null;
-      await customerLoyalty.save().catch(() => {});
+      await CustomerLoyalty.updateOne(
+        { _id: customerLoyalty._id },
+        { $set: { activeOtp: null } }
+      ).catch(() => {});
 
       try {
         await Notification.create({
@@ -1999,8 +2004,22 @@ class LoyaltyService {
 
     const cleanPhone = phone.trim();
     const cleanOtp = otp.toString().trim();
+    const variants = this._getPhoneVariants(cleanPhone);
 
-    const customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
+    let customerLoyalty = variants.length
+      ? await CustomerLoyalty.findOne({
+          businessId,
+          customerPhone: { $in: variants },
+          activeOtp: { $ne: null },
+        })
+          .sort({ updatedAt: -1 })
+          .select('_id activeOtp')
+          .lean()
+      : null;
+
+    if (!customerLoyalty) {
+      customerLoyalty = await this._findCustomerLoyalty(businessId, cleanPhone);
+    }
 
     if (!customerLoyalty || !customerLoyalty.activeOtp) {
       throw ApiError.badRequest('No active OTP request found for this customer');
@@ -2009,8 +2028,10 @@ class LoyaltyService {
     const activeOtp = customerLoyalty.activeOtp;
 
     if (new Date() > new Date(activeOtp.expiresAt)) {
-      customerLoyalty.activeOtp = null;
-      await customerLoyalty.save();
+      await CustomerLoyalty.updateOne(
+        { _id: customerLoyalty._id },
+        { $set: { activeOtp: null } }
+      ).catch(() => {});
       throw ApiError.badRequest('OTP has expired. Please request a new OTP');
     }
 
@@ -3096,7 +3117,12 @@ class LoyaltyService {
   /**
    * Resolve store name, selected Meta header, and WhatsApp credentials pair
    */
-  async _resolveStoreWhatsAppContext(businessId, fallbackName = 'Apna POS', channelPref = null) {
+  async _resolveStoreWhatsAppContext(
+    businessId,
+    fallbackName = 'Apna POS',
+    channelPref = null,
+    { prefetchedBusiness = null } = {}
+  ) {
     const whatsappService = require('./whatsappService');
     const prefChannel = String(channelPref?.metaChannel || '').trim();
     const prefType = String(channelPref?.metaChannelType || '').trim();
@@ -3121,7 +3147,9 @@ class LoyaltyService {
       };
     }
 
-    const business = await Business.findById(businessId).lean();
+    const business = prefetchedBusiness || await Business.findById(businessId)
+      .select('name ownerId profile whatsappSettings metaPartnerSettings')
+      .lean();
     const storeName =
       business?.profile?.companyName?.trim() ||
       business?.profile?.name?.trim() ||

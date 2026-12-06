@@ -17,9 +17,11 @@ async function checkSender(accessToken, version, template, language) {
     if (!response.ok) throw new ApiError(503, 'WhatsApp sender is unavailable. Please continue as a guest.', 'OTP_UNAVAILABLE');
     return data.data || [];
   };
-  const numbers = await read(`${WABA_ID}/phone_numbers?fields=id&limit=100`);
+  const [numbers, templates] = await Promise.all([
+    read(`${WABA_ID}/phone_numbers?fields=id&limit=100`),
+    read(`${WABA_ID}/message_templates?name=${encodeURIComponent(template)}&fields=name,status,category,language&limit=100`),
+  ]);
   if (!numbers.some(row => row.id === PHONE_ID)) throw new ApiError(503, 'WhatsApp verification sender configuration is invalid.', 'OTP_UNAVAILABLE');
-  const templates = await read(`${WABA_ID}/message_templates?name=${encodeURIComponent(template)}&fields=name,status,category,language&limit=100`);
   if (!templates.some(row => row.name === template && row.status === 'APPROVED' && row.category === 'AUTHENTICATION' && row.language === language)) {
     throw new ApiError(503, 'WhatsApp authentication template is not ready. Please continue as a guest.', 'OTP_TEMPLATE_UNAVAILABLE');
   }

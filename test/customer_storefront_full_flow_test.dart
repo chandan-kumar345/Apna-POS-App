@@ -403,16 +403,17 @@ void main() {
         expect(find.text('Enter Verification Code'), findsOneWidget);
         expect(find.text('Verify & Login'), findsOneWidget);
 
-        // Enter 6-digit OTP (e.g. 1, 2, 3, 4, 5, 6)
+        // Enter 6-digit OTP -> auto-verifies on 6th digit and advances to Step 7
         final textFields = find.byType(TextField);
         for (int i = 0; i < 6 && i < textFields.evaluate().length; i++) {
           await tester.enterText(textFields.at(i), '654321'[i]);
         }
         await tester.pumpAndSettle();
 
-        // Tap Verify & Login -> Advance to Step 7
-        await tester.tap(find.text('Verify & Login'));
-        await tester.pumpAndSettle();
+        if (find.text('Verify & Login').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Verify & Login'));
+          await tester.pumpAndSettle();
+        }
 
         // --- STEP 7 ASSERTIONS ---
         expect(find.textContaining('Welcome to Pizza 47!'), findsOneWidget);

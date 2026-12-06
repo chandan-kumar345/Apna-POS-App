@@ -70,10 +70,32 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   final db = DatabaseService();
   final _cartApiService = CartApiService();
 
-  String _selectedCategory = 'All';
-  String _searchQuery = '';
+  final ValueNotifier<String> _selectedCategoryNotifier = ValueNotifier<String>('All');
+  final ValueNotifier<String> _searchQueryNotifier = ValueNotifier<String>('');
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   OrderType _selectedOrderType = OrderType.dineIn;
   String? _selectedTable;
+
+  String get _selectedCategory => _selectedCategoryNotifier.value;
+  set _selectedCategory(String value) {
+    if (_selectedCategoryNotifier.value != value) {
+      _selectedCategoryNotifier.value = value;
+    }
+  }
+
+  String get _searchQuery => _searchQueryNotifier.value;
+  set _searchQuery(String value) {
+    if (_searchQueryNotifier.value != value) {
+      _searchQueryNotifier.value = value;
+    }
+    if (_searchController.text != value) {
+      _searchController.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
+  }
 
   final List<CartItemModel> _cartItems = [];
   final _cartChanges = ValueNotifier<int>(0);
@@ -511,6 +533,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     PosRegisterScreen.isPosScreenActive = false;
     PosRegisterScreen.isActivelyTakingOrder = false;
     _promoCodeController.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    _searchQueryNotifier.dispose();
+    _selectedCategoryNotifier.dispose();
     db.removeListener(_onDbChange);
     _chotuService.removeActionListener(_onChotuCommandReceived);
     _loyaltyUpdatesSub?.cancel();
@@ -1831,31 +1857,38 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       barrierDismissible: true,
       barrierColor: Colors.black.withValues(alpha: 0.45),
       builder: (ctx) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFEFF5FB),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: Colors.white, width: 1.5),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x240F2B48),
-                    blurRadius: 22,
-                    offset: Offset(0, 8),
+        return SafeArea(
+          maintainBottomViewPadding: true,
+          child: Dialog(
+            insetAnimationDuration: Duration.zero,
+            insetAnimationCurve: Curves.linear,
+            backgroundColor: Colors.transparent,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+            child: RepaintBoundary(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF5FB),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x240F2B48),
+                        blurRadius: 22,
+                        offset: Offset(0, 8),
+                      ),
+                      BoxShadow(
+                        color: Colors.white,
+                        blurRadius: 10,
+                        offset: Offset(-3, -3),
+                      ),
+                    ],
                   ),
-                  BoxShadow(
-                    color: Colors.white,
-                    blurRadius: 10,
-                    offset: Offset(-3, -3),
-                  ),
-                ],
-              ),
-              child: SingleChildScrollView(
-                child: Column(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     // Dialog Header (Compact, sleek gradient, with location badge and NO cross icon)
@@ -2168,7 +2201,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                 ],
               ),
             ),
+            ),
           ),
+        ),
         ),
       );
     },
@@ -2777,7 +2812,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     String foodType = 'Veg';
     double selectedGstRate = (db.restaurant?.billingType == 'Non-GST') ? 0.0 : (db.restaurant?.taxRate ?? 5.0);
     String? errorMessage;
-    List<ManualProductHistoryItem> matchingSuggestions = [];
+    final suggestionsNotifier = ValueNotifier<List<ManualProductHistoryItem>>(const []);
+    final nameTextNotifier = ValueNotifier<String>('');
 
     showGeneralDialog(
       context: context,
@@ -2786,31 +2822,44 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       barrierColor: Colors.black.withValues(alpha: 0.45),
       transitionDuration: const Duration(milliseconds: 220),
       pageBuilder: (dialogCtx, anim1, anim2) {
-        return StatefulBuilder(
+        return _DialogControllerScope(
+          onDispose: () {
+            nameController.dispose();
+            priceController.dispose();
+            suggestionsNotifier.dispose();
+            nameTextNotifier.dispose();
+          },
+          builder: (dialogCtx) => StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
-            return Dialog(
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF4F6FB),
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x24000000),
-                      offset: Offset(0, 10),
-                      blurRadius: 28,
+            return SafeArea(
+              maintainBottomViewPadding: true,
+              child: Dialog(
+                insetAnimationDuration: Duration.zero,
+                insetAnimationCurve: Curves.linear,
+                insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+              child: RepaintBoundary(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF4F6FB),
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x24000000),
+                          offset: Offset(0, 10),
+                          blurRadius: 28,
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  child: Column(
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                      child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -2951,14 +3000,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           controller: nameController,
                           autofocus: false,
                           onChanged: (val) {
-                            setDialogState(() {
-                              final query = val.trim();
-                              if (query.isNotEmpty) {
-                                matchingSuggestions = db.searchManualProductsHistory(query);
-                              } else {
-                                matchingSuggestions = [];
-                              }
-                            });
+                            nameTextNotifier.value = val;
+                            final query = val.trim();
+                            suggestionsNotifier.value = query.isNotEmpty
+                                ? db.searchManualProductsHistory(query)
+                                : const [];
                           },
                           style: const TextStyle(
                             fontSize: 13,
@@ -2968,17 +3014,20 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           decoration: InputDecoration(
                             prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF64748B)),
                             prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                            suffixIcon: nameController.text.isNotEmpty
-                                ? InkWell(
-                                    onTap: () {
-                                      setDialogState(() {
-                                        nameController.clear();
-                                        matchingSuggestions = [];
-                                      });
-                                    },
-                                    child: const Icon(Icons.cancel_rounded, size: 16, color: Color(0xFF94A3B8)),
-                                  )
-                                : null,
+                            suffixIcon: ValueListenableBuilder<String>(
+                              valueListenable: nameTextNotifier,
+                              builder: (context, textVal, _) {
+                                if (textVal.isEmpty) return const SizedBox.shrink();
+                                return InkWell(
+                                  onTap: () {
+                                    nameController.clear();
+                                    nameTextNotifier.value = '';
+                                    suggestionsNotifier.value = const [];
+                                  },
+                                  child: const Icon(Icons.cancel_rounded, size: 16, color: Color(0xFF94A3B8)),
+                                );
+                              },
+                            ),
                             suffixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                             hintText: 'e.g. Roti, Paneer...',
                             hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12, fontWeight: FontWeight.w400),
@@ -2989,60 +3038,69 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         ),
                       ),
 
-                      // Suggestions Chips
-                      if (nameController.text.trim().isNotEmpty && matchingSuggestions.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: matchingSuggestions.take(6).map((sug) {
-                            final priceStr = sug.price % 1 == 0 ? sug.price.toInt().toString() : sug.price.toStringAsFixed(2);
-                            return InkWell(
-                              onTap: () {
-                                setDialogState(() {
-                                  nameController.text = sug.name;
-                                  nameController.selection = TextSelection.fromPosition(TextPosition(offset: sug.name.length));
-                                  priceController.text = priceStr;
-                                  foodType = ['Veg', 'Non-Veg', 'Egg', 'Beverage'].contains(sug.foodType) ? sug.foodType : 'Veg';
-                                  selectedGstRate = sug.gstPercent;
-                                  matchingSuggestions = [];
-                                });
-                              },
-                              borderRadius: BorderRadius.circular(14),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
+                      // Suggestions Chips (isolated from full-dialog rebuilds while typing)
+                      ValueListenableBuilder<List<ManualProductHistoryItem>>(
+                        valueListenable: suggestionsNotifier,
+                        builder: (context, matchingSuggestions, _) {
+                          if (nameTextNotifier.value.trim().isEmpty || matchingSuggestions.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: matchingSuggestions.take(6).map((sug) {
+                                final priceStr = sug.price % 1 == 0 ? sug.price.toInt().toString() : sug.price.toStringAsFixed(2);
+                                return InkWell(
+                                  onTap: () {
+                                    nameController.text = sug.name;
+                                    nameController.selection = TextSelection.fromPosition(TextPosition(offset: sug.name.length));
+                                    priceController.text = priceStr;
+                                    nameTextNotifier.value = sug.name;
+                                    suggestionsNotifier.value = const [];
+                                    setDialogState(() {
+                                      foodType = ['Veg', 'Non-Veg', 'Egg', 'Beverage'].contains(sug.foodType) ? sug.foodType : 'Veg';
+                                      selectedGstRate = sug.gstPercent;
+                                    });
+                                  },
                                   borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x0A000000),
-                                      offset: Offset(0, 1),
-                                      blurRadius: 3,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x0A000000),
+                                          offset: Offset(0, 1),
+                                          blurRadius: 3,
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.history_rounded, size: 11, color: Color(0xFF64748B)),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '${sug.name} ($currency$priceStr)',
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF334155),
-                                      ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.history_rounded, size: 11, color: Color(0xFF64748B)),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '${sug.name} ($currency$priceStr)',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFF334155),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          );
+                        },
+                      ),
 
                       const SizedBox(height: 12),
 
@@ -3708,10 +3766,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                 ),
               ),
             ),
-          );
-        },
-      );
-    },
+            ),
+            ),
+            );
+          },
+        ),
+        );
+      },
       transitionBuilder: (dialogCtx, anim1, anim2, child) {
         final curved = CurvedAnimation(parent: anim1, curve: Curves.easeOutCubic);
         return ScaleTransition(
@@ -3865,6 +3926,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     required String tableName,
   }) async {
     final pinController = TextEditingController();
+    final pinFocusNode = FocusNode();
+    bool didScheduleInitialFocus = false;
     String? pinError;
     bool obscure = true;
 
@@ -3873,19 +3936,53 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       barrierDismissible: true,
       barrierColor: Colors.black.withValues(alpha: 0.45),
       builder: (dialogCtx) {
-        return StatefulBuilder(
+        if (!didScheduleInitialFocus) {
+          didScheduleInitialFocus = true;
+          final routeAnim = ModalRoute.of(dialogCtx)?.animation;
+          if (routeAnim == null || routeAnim.isCompleted) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (dialogCtx.mounted && !pinFocusNode.hasFocus) {
+                pinFocusNode.requestFocus();
+              }
+            });
+          } else {
+            void onRouteAnimStatus(AnimationStatus status) {
+              if (status == AnimationStatus.completed) {
+                routeAnim.removeStatusListener(onRouteAnimStatus);
+                if (dialogCtx.mounted && !pinFocusNode.hasFocus) {
+                  pinFocusNode.requestFocus();
+                }
+              } else if (status == AnimationStatus.dismissed) {
+                routeAnim.removeStatusListener(onRouteAnimStatus);
+              }
+            }
+            routeAnim.addStatusListener(onRouteAnimStatus);
+          }
+        }
+        return _DialogControllerScope(
+          onDispose: () {
+            pinController.dispose();
+            pinFocusNode.dispose();
+          },
+          builder: (dialogCtx) => StatefulBuilder(
           builder: (context, setDialogState) {
-            return Dialog(
-            backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-            elevation: 16,
-            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.all(22),
+            return SafeArea(
+              maintainBottomViewPadding: true,
+              child: Dialog(
+              insetAnimationDuration: Duration.zero,
+              insetAnimationCurve: Curves.linear,
+              backgroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+              elevation: 16,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              clipBehavior: Clip.antiAlias,
+              child: RepaintBoundary(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.all(22),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3987,8 +4084,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     const SizedBox(height: 6),
                     TextField(
                       controller: pinController,
-                      scrollPadding: const EdgeInsets.only(bottom: 90),
-                      autofocus: true,
+                      focusNode: pinFocusNode,
+                      scrollPadding: const EdgeInsets.only(bottom: 24),
+                      autofocus: false,
                       keyboardType: TextInputType.number,
                       maxLength: 4,
                       obscureText: obscure,
@@ -4073,8 +4171,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                 ),
               ),
             ),
+            ),
+            ),
           );
         },
+      ),
       );
     },
   );
@@ -4423,19 +4524,21 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             });
           }
 
-          return Container(
-            height: MediaQuery.sizeOf(context).height * 0.65,
-            decoration: const BoxDecoration(
-              color: Color(0xFFF4F8FC),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              boxShadow: [
-                BoxShadow(color: Colors.black26, blurRadius: 25, offset: Offset(0, -8)),
-              ],
-            ),
-            child: SafeArea(
-              top: false,
-              bottom: true,
-              child: Column(
+          return RepaintBoundary(
+            child: Container(
+              height: MediaQuery.sizeOf(context).height * 0.65,
+              decoration: const BoxDecoration(
+                color: Color(0xFFF4F8FC),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                boxShadow: [
+                  BoxShadow(color: Colors.black26, blurRadius: 25, offset: Offset(0, -8)),
+                ],
+              ),
+              child: SafeArea(
+                top: false,
+                bottom: true,
+                maintainBottomViewPadding: true,
+                child: Column(
                 children: [
                   // Top Drag Handle Pill
                   Container(
@@ -4829,6 +4932,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                 ],
               ),
             ),
+            ),
           );
         },
       );
@@ -4848,73 +4952,65 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         _activeRunningOrderId != null ||
         (currentTable.isNotEmpty && _isTableRunningKot(currentTable));
 
+    final activeFloorNotifier = ValueNotifier<String>('All');
+    final searchQueryNotifier = ValueNotifier<String>('');
+    final tableSearchCtrl = TextEditingController();
+
     showDialog(
       context: context,
       barrierDismissible: true,
       barrierColor: Colors.black.withValues(alpha: 0.45),
       builder: (dialogCtx) {
-        String activeFloorTab = 'All';
-        String searchQuery = '';
         bool isShiftMode = true;
 
-        return StatefulBuilder(
+        return _DialogControllerScope(
+          onDispose: () {
+            activeFloorNotifier.dispose();
+            searchQueryNotifier.dispose();
+            tableSearchCtrl.dispose();
+          },
+          builder: (dialogCtx) => StatefulBuilder(
         builder: (context, setModalState) {
           final allFloors = [
             'All',
             ...db.tables.map((t) => t.floor.trim()).where((f) => f.isNotEmpty).toSet(),
           ];
 
-          final filteredTables = db.tables.where((t) {
-            final matchesFloor = activeFloorTab == 'All' || t.floor.trim().toLowerCase() == activeFloorTab.toLowerCase();
-            final matchesSearch = searchQuery.isEmpty ||
-                t.name.toLowerCase().contains(searchQuery.toLowerCase()) ||
-                t.tableNumber.toString().contains(searchQuery);
-            return matchesFloor && matchesSearch;
-          }).toList();
-
-          // Sort tables numerically and alphabetically
-          filteredTables.sort((a, b) {
-            final numA = a.tableNumber > 0
-                ? a.tableNumber
-                : (int.tryParse(a.name.replaceAll(RegExp(r'[^0-9]'), '')) ?? 9999);
-            final numB = b.tableNumber > 0
-                ? b.tableNumber
-                : (int.tryParse(b.name.replaceAll(RegExp(r'[^0-9]'), '')) ?? 9999);
-            if (numA != numB) return numA.compareTo(numB);
-            return a.name.compareTo(b.name);
-          });
-
-          // Group by floor for clean sections
-          final Map<String, List<TableModel>> tablesByFloor = {};
-          for (var t in filteredTables) {
-            tablesByFloor.putIfAbsent(t.floor.trim().isEmpty ? 'General' : t.floor.trim(), () => []).add(t);
-          }
-
           final mediaWidth = MediaQuery.sizeOf(context).width;
           final isDesktop = mediaWidth >= 768;
 
-          return Dialog(
-            backgroundColor: Colors.transparent,
-            insetPadding: EdgeInsets.symmetric(
-              horizontal: isDesktop ? 32 : 12,
-              vertical: isDesktop ? 24 : 16,
-            ),
-            child: Container(
-              width: isDesktop ? 920 : double.infinity,
-              height: isDesktop ? 700 : MediaQuery.sizeOf(context).height * 0.88,
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 30,
-                    offset: Offset(0, 10),
-                  ),
-                ],
+          return SafeArea(
+            maintainBottomViewPadding: true,
+            child: Dialog(
+              insetAnimationDuration: Duration.zero,
+              insetAnimationCurve: Curves.linear,
+              backgroundColor: Colors.transparent,
+              insetPadding: EdgeInsets.symmetric(
+                horizontal: isDesktop ? 32 : 12,
+                vertical: isDesktop ? 24 : 16,
               ),
-              child: Column(
-                children: [
+              child: RepaintBoundary(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isDesktop ? 920 : double.infinity,
+                    maxHeight: isDesktop ? 700 : MediaQuery.sizeOf(context).height * 0.88,
+                  ),
+                  child: Container(
+                    width: isDesktop ? 920 : double.infinity,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 30,
+                          offset: Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                   // 1. Header Bar
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -5028,11 +5124,27 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           child: SizedBox(
                             height: 36,
                             child: TextField(
-                              onChanged: (v) => setModalState(() => searchQuery = v.trim()),
+                              controller: tableSearchCtrl,
+                              onChanged: (v) => searchQueryNotifier.value = v.trim(),
                               decoration: InputDecoration(
                                 hintText: 'Search table...',
                                 hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                                 prefixIcon: const Icon(Icons.search_rounded, size: 18, color: Color(0xFF64748B)),
+                                suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                                  valueListenable: tableSearchCtrl,
+                                  builder: (context, value, _) {
+                                    if (value.text.isEmpty) return const SizedBox.shrink();
+                                    return IconButton(
+                                      icon: const Icon(Icons.close_rounded, size: 15, color: Color(0xFF94A3B8)),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                                      onPressed: () {
+                                        tableSearchCtrl.clear();
+                                        searchQueryNotifier.value = '';
+                                      },
+                                    );
+                                  },
+                                ),
                                 contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
                                 filled: true,
                                 fillColor: Colors.white,
@@ -5057,32 +5169,35 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         // Floor Chips
                         Expanded(
                           flex: 3,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            child: Row(
-                              children: allFloors.map((flr) {
-                                final isSel = activeFloorTab == flr;
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: ChoiceChip(
-                                    label: Text(flr),
-                                    showCheckmark: false,
-                                    labelStyle: TextStyle(
-                                      color: isSel ? Colors.white : const Color(0xFF475569),
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11.5,
+                          child: ValueListenableBuilder<String>(
+                            valueListenable: activeFloorNotifier,
+                            builder: (context, activeFloorTab, _) => SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                children: allFloors.map((flr) {
+                                  final isSel = activeFloorTab == flr;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: ChoiceChip(
+                                      label: Text(flr),
+                                      showCheckmark: false,
+                                      labelStyle: TextStyle(
+                                        color: isSel ? Colors.white : const Color(0xFF475569),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11.5,
+                                      ),
+                                      selected: isSel,
+                                      selectedColor: const Color(0xFF051C48),
+                                      backgroundColor: Colors.white,
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      side: BorderSide(color: isSel ? const Color(0xFF051C48) : const Color(0xFFCBD5E1)),
+                                      visualDensity: VisualDensity.compact,
+                                      onSelected: (_) => activeFloorNotifier.value = flr,
                                     ),
-                                    selected: isSel,
-                                    selectedColor: const Color(0xFF051C48),
-                                    backgroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                    side: BorderSide(color: isSel ? const Color(0xFF051C48) : const Color(0xFFCBD5E1)),
-                                    visualDensity: VisualDensity.compact,
-                                    onSelected: (_) => setModalState(() => activeFloorTab = flr),
-                                  ),
-                                );
-                              }).toList(),
+                                  );
+                                }).toList(),
+                              ),
                             ),
                           ),
                         ),
@@ -5107,10 +5222,39 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   ),
                   const Divider(color: Color(0xFFE2E8F0), height: 1),
 
-                  // 4. Tables List / Grid
+                  // 4. Tables List / Grid (isolated so search/floor filter never rebuilds dialog shell)
                   Expanded(
-                    child: filteredTables.isEmpty
-                        ? Center(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([activeFloorNotifier, searchQueryNotifier]),
+                      builder: (context, _) {
+                        final activeFloorTab = activeFloorNotifier.value;
+                        final searchQuery = searchQueryNotifier.value;
+                        final filteredTables = db.tables.where((t) {
+                          final matchesFloor = activeFloorTab == 'All' || t.floor.trim().toLowerCase() == activeFloorTab.toLowerCase();
+                          final matchesSearch = searchQuery.isEmpty ||
+                              t.name.toLowerCase().contains(searchQuery.toLowerCase()) ||
+                              t.tableNumber.toString().contains(searchQuery);
+                          return matchesFloor && matchesSearch;
+                        }).toList();
+
+                        filteredTables.sort((a, b) {
+                          final numA = a.tableNumber > 0
+                              ? a.tableNumber
+                              : (int.tryParse(a.name.replaceAll(RegExp(r'[^0-9]'), '')) ?? 9999);
+                          final numB = b.tableNumber > 0
+                              ? b.tableNumber
+                              : (int.tryParse(b.name.replaceAll(RegExp(r'[^0-9]'), '')) ?? 9999);
+                          if (numA != numB) return numA.compareTo(numB);
+                          return a.name.compareTo(b.name);
+                        });
+
+                        final Map<String, List<TableModel>> tablesByFloor = {};
+                        for (var t in filteredTables) {
+                          tablesByFloor.putIfAbsent(t.floor.trim().isEmpty ? 'General' : t.floor.trim(), () => []).add(t);
+                        }
+
+                        if (filteredTables.isEmpty) {
+                          return Center(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -5122,9 +5266,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 ),
                               ],
                             ),
-                          )
-                        : ListView.builder(
+                          );
+                        }
+
+                        return ListView.builder(
                             physics: const BouncingScrollPhysics(),
+                            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                             itemCount: tablesByFloor.keys.length,
                             itemBuilder: (context, floorIdx) {
@@ -5312,13 +5459,19 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 ],
                               );
                             },
-                          ),
+                          );
+                      },
+                    ),
                   ),
                 ],
               ),
             ),
+            ),
+            ),
+            ),
           );
         },
+      ),
       );
     },
   );
@@ -5563,7 +5716,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                               });
                               setStateModal(() {});
                               _cartChanges.value++;
-                              _checkCustomerLoyalty();
+                              unawaited(_checkCustomerLoyalty(forceRefresh: false));
                             },
                           );
                         },
@@ -5789,26 +5942,33 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             final screenWidth = MediaQuery.sizeOf(dialogContext).width;
             final dialogWidth = math.min(screenWidth * 0.90, 400.0);
 
-            return Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              backgroundColor: Colors.transparent,
-              insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-              child: Container(
-                width: dialogWidth,
-                constraints: const BoxConstraints(maxWidth: 400, minWidth: 280),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF4F8FC),
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      offset: const Offset(0, 8),
-                      blurRadius: 24,
+            return SafeArea(
+              maintainBottomViewPadding: true,
+              child: Dialog(
+                insetAnimationDuration: Duration.zero,
+                insetAnimationCurve: Curves.linear,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                backgroundColor: Colors.transparent,
+                insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                child: RepaintBoundary(
+                  child: Container(
+                    width: dialogWidth,
+                    constraints: const BoxConstraints(maxWidth: 400, minWidth: 280),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF4F8FC),
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          offset: const Offset(0, 8),
+                          blurRadius: 24,
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                child: SingleChildScrollView(
-                  child: Padding(
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -5935,6 +6095,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                       customerPhone: _customerPhone,
                                       customerName: _customerName,
                                       currentOrderTotal: cartSubtotal,
+                                      initialLoyalty: _currentCustomerLoyalty,
                                       onDiscountApplied: (discount, stageId, points) {
                                         setDialogState(() {
                                           tempDiscountMode = 'flat';
@@ -6573,15 +6734,17 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                       Expanded(
                                         child: TextField(
                                           controller: couponCtrl,
-                                          scrollPadding: const EdgeInsets.only(bottom: 90),
+                                          scrollPadding: const EdgeInsets.only(bottom: 24),
                                           textCapitalization: TextCapitalization.characters,
                                           cursorColor: _posButtonBlue,
-                                          onChanged: (_) => setDialogState(() {
+                                          onChanged: (_) {
                                             if (couponStatusIsError) {
-                                              couponStatusMsg = null;
-                                              couponStatusIsError = false;
+                                              setDialogState(() {
+                                                couponStatusMsg = null;
+                                                couponStatusIsError = false;
+                                              });
                                             }
-                                          }),
+                                          },
                                           onSubmitted: isValidatingCoupon
                                               ? null
                                               : (val) => applyCouponInDialog(
@@ -6593,21 +6756,27 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                             contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                             border: InputBorder.none,
                                             isDense: true,
-                                            suffixIcon: (couponCtrl.text.isNotEmpty || tempCoupon.isNotEmpty)
-                                                ? IconButton(
-                                                    icon: const Icon(Icons.close_rounded, size: 15, color: Color(0xFF64748B)),
-                                                    padding: EdgeInsets.zero,
-                                                    constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                                                    onPressed: () {
-                                                      couponCtrl.clear();
-                                                      applyCouponInDialog(
-                                                        dialogContext,
-                                                        setDialogState,
-                                                        '',
-                                                      );
-                                                    },
-                                                  )
-                                                : null,
+                                            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                                              valueListenable: couponCtrl,
+                                              builder: (context, val, _) {
+                                                if (val.text.isEmpty && tempCoupon.isEmpty) {
+                                                  return const SizedBox.shrink();
+                                                }
+                                                return IconButton(
+                                                  icon: const Icon(Icons.close_rounded, size: 15, color: Color(0xFF64748B)),
+                                                  padding: EdgeInsets.zero,
+                                                  constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                                                  onPressed: () {
+                                                    couponCtrl.clear();
+                                                    applyCouponInDialog(
+                                                      dialogContext,
+                                                      setDialogState,
+                                                      '',
+                                                    );
+                                                  },
+                                                );
+                                              },
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -6880,6 +7049,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   ),
                 ),
               ),
+            ),
+            ),
             );
           },
         );
@@ -7215,7 +7386,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     });
                                     setStateCart(() {});
                                     _cartChanges.value++;
-                                    _checkCustomerLoyalty();
+                                    unawaited(_checkCustomerLoyalty(forceRefresh: false));
                                   },
                                 );
                               }
@@ -7867,7 +8038,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           });
                           setStateCart(() {});
                           _cartChanges.value++;
-                          _checkCustomerLoyalty();
+                          unawaited(_checkCustomerLoyalty(forceRefresh: false));
                         },
                       );
                     },
@@ -8680,12 +8851,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.45),
-      builder: (context) {
-        return StatefulBuilder(
+      builder: (modalContext) {
+        final double targetSheetHeight = MediaQuery.sizeOf(modalContext).height * 0.70;
+        final Widget sheetContent = StatefulBuilder(
           builder: (context, setStateModal) {
             return RepaintBoundary(
               child: Container(
-                height: MediaQuery.sizeOf(context).height * 0.70,
+                height: targetSheetHeight,
                 decoration: BoxDecoration(
                   color: const Color(0xFFF4F8FC),
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -8707,6 +8879,23 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       setStateCart: setStateModal, isDesktopPanel: false),
                   ),
                 ),
+              ),
+            );
+          },
+        );
+
+        return Builder(
+          builder: (sheetCtx) {
+            final double bottomInset = MediaQuery.viewInsetsOf(sheetCtx).bottom;
+            final double maxAvailable = math.max(
+              240.0,
+              MediaQuery.sizeOf(sheetCtx).height - bottomInset - 24.0,
+            );
+            return Padding(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: math.min(targetSheetHeight, maxAvailable)),
+                child: sheetContent,
               ),
             );
           },
@@ -9255,7 +9444,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     );
   }
 
-  Widget _buildDesktopProductListsCard(List<MenuItemModel> filteredItems, List<String> allCategories, String currency) {
+  Widget _buildDesktopProductListsCard(List<MenuItemModel> uniqueItems, List<String> allCategories, String currency) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -9302,24 +9491,40 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               const SizedBox(width: 8),
 
               // Search Box
-              Container(
-                width: 240,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                child: TextField(
-                  onChanged: (val) => setState(() => _searchQuery = val),
-                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF0F172A)),
-                  decoration: const InputDecoration(
-                    hintText: 'Search for food',
-                    hintStyle: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
-                    prefixIcon: Icon(Icons.search_rounded, color: Color(0xFF64748B), size: 17),
-                    isDense: true,
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(vertical: 8),
+              RepaintBoundary(
+                child: Container(
+                  width: 240,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocusNode,
+                    onChanged: (val) => _searchQueryNotifier.value = val,
+                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF0F172A)),
+                    decoration: InputDecoration(
+                      hintText: 'Search for food',
+                      hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                      prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF64748B), size: 17),
+                      suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _searchController,
+                        builder: (context, value, _) {
+                          if (value.text.isEmpty) return const SizedBox.shrink();
+                          return IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 15, color: Color(0xFF94A3B8)),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                            onPressed: () => _searchQuery = '',
+                          );
+                        },
+                      ),
+                      isDense: true,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                    ),
                   ),
                 ),
               ),
@@ -9340,42 +9545,45 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           // Categories Filter Row
           SizedBox(
             height: 32,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-              itemCount: allCategories.length,
-              itemBuilder: (context, index) {
-                final cat = allCategories[index];
-                final isSelected = _selectedCategory.toLowerCase() == cat.toLowerCase();
+            child: ValueListenableBuilder<String>(
+              valueListenable: _selectedCategoryNotifier,
+              builder: (context, selectedCategory, _) => ListView.builder(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+                itemCount: allCategories.length,
+                itemBuilder: (context, index) {
+                  final cat = allCategories[index];
+                  final isSelected = selectedCategory.toLowerCase() == cat.toLowerCase();
 
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: InkWell(
-                    onTap: () => setState(() => _selectedCategory = cat),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: isSelected ? _posButtonBlue : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isSelected ? _posButtonBlue : const Color(0xFFE2E8F0),
-                          width: 1,
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: InkWell(
+                      onTap: () => _selectedCategory = cat,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: isSelected ? _posButtonBlue : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isSelected ? _posButtonBlue : const Color(0xFFE2E8F0),
+                            width: 1,
+                          ),
                         ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        cat,
-                        style: TextStyle(
-                          color: isSelected ? Colors.white : const Color(0xFF475569),
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                          fontSize: 11.5,
+                        alignment: Alignment.center,
+                        child: Text(
+                          cat,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : const Color(0xFF475569),
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                            fontSize: 11.5,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
 
@@ -9383,7 +9591,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
           // Product Grid
           Expanded(
-            child: _buildProductGrid(filteredItems, isDesktop: true, currency: currency),
+            child: _buildFilteredProductGrid(
+              uniqueItems,
+              allCategories: allCategories,
+              isDesktop: true,
+              currency: currency,
+            ),
           ),
         ],
       ),
@@ -9645,68 +9858,88 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             children: [
               // Neumorphic Inset Search Bar
               Expanded(
-                child: Container(
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEDF3FA),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: const Color(0xFFD6E2F0), width: 1.2),
-                    boxShadow: [
-                      const BoxShadow(
-                        color: Colors.white,
-                        offset: Offset(-2, -2),
-                        blurRadius: 4,
-                        spreadRadius: 0.5,
+                child: RepaintBoundary(
+                  child: FieldTapFocusWrapper(
+                    focusNode: _searchFocusNode,
+                    child: Container(
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEDF3FA),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: const Color(0xFFD6E2F0), width: 1.2),
+                        boxShadow: [
+                          const BoxShadow(
+                            color: Colors.white,
+                            offset: Offset(-2, -2),
+                            blurRadius: 4,
+                            spreadRadius: 0.5,
+                          ),
+                          BoxShadow(
+                            color: const Color(0xFFB8CCE4).withValues(alpha: 0.6),
+                            offset: const Offset(2, 2),
+                            blurRadius: 5,
+                            spreadRadius: 0.5,
+                          ),
+                        ],
                       ),
-                      BoxShadow(
-                        color: const Color(0xFFB8CCE4).withValues(alpha: 0.6),
-                        offset: const Offset(2, 2),
-                        blurRadius: 5,
-                        spreadRadius: 0.5,
+                      child: TextField(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        scrollPadding: const EdgeInsets.only(bottom: 24),
+                        onChanged: (val) => _searchQueryNotifier.value = val,
+                        style: const TextStyle(fontSize: 13.5, color: Color(0xFF0F172A), fontWeight: FontWeight.w600),
+                        decoration: InputDecoration(
+                          hintText: 'Search products by name or category...',
+                          hintStyle: const TextStyle(color: Color(0xFF8898AA), fontSize: 13.0, fontWeight: FontWeight.normal),
+                          prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF0F2B48), size: 22),
+                          suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _searchController,
+                            builder: (context, value, _) {
+                              if (value.text.isEmpty) return const SizedBox.shrink();
+                              return IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 18, color: Color(0xFF64748B)),
+                                onPressed: () => _searchQuery = '',
+                                tooltip: 'Clear search',
+                              );
+                            },
+                          ),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                        ),
                       ),
-                    ],
-                  ),
-                  child: TextField(
-                    scrollPadding: const EdgeInsets.only(bottom: 90),
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    style: const TextStyle(fontSize: 13.5, color: Color(0xFF0F172A), fontWeight: FontWeight.w600),
-                    decoration: const InputDecoration(
-                      hintText: 'Search products by name or category...',
-                      hintStyle: TextStyle(color: Color(0xFF8898AA), fontSize: 13.0, fontWeight: FontWeight.normal),
-                      prefixIcon: Icon(Icons.search_rounded, color: Color(0xFF0F2B48), size: 22),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                     ),
                   ),
                 ),
               ),
               if (db.isChotuVoiceEnabled) ...[
                 const SizedBox(width: 10),
-                Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF7FAFD),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 1.5),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.white,
-                        offset: Offset(-2.5, -2.5),
-                        blurRadius: 5,
-                        spreadRadius: 1,
-                      ),
-                      BoxShadow(
-                        color: Color(0xFFC0D2E6),
-                        offset: Offset(2.5, 2.5),
-                        blurRadius: 5,
-                        spreadRadius: 1,
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(2),
-                  child: ChotuMicButton(
-                    tableNumber: _selectedTable,
-                    isCompact: false,
-                    onTranscriptionUpdated: () => setState(() {}),
+                RepaintBoundary(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF7FAFD),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1.5),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.white,
+                          offset: Offset(-2.5, -2.5),
+                          blurRadius: 5,
+                          spreadRadius: 1,
+                        ),
+                        BoxShadow(
+                          color: Color(0xFFC0D2E6),
+                          offset: Offset(2.5, 2.5),
+                          blurRadius: 5,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.all(2),
+                    child: ChotuMicButton(
+                      tableNumber: _selectedTable,
+                      isCompact: false,
+                      onTranscriptionUpdated: () => setState(() {}),
+                    ),
                   ),
                 ),
               ],
@@ -9719,66 +9952,69 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         // Categories Row
         SizedBox(
           height: 38,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: allCategories.length,
-            itemBuilder: (context, index) {
-              final cat = allCategories[index];
-              final isSelected = _selectedCategory.toLowerCase() == cat.toLowerCase();
+          child: ValueListenableBuilder<String>(
+            valueListenable: _selectedCategoryNotifier,
+            builder: (context, selectedCategory, _) => ListView.builder(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: allCategories.length,
+              itemBuilder: (context, index) {
+                final cat = allCategories[index];
+                final isSelected = selectedCategory.toLowerCase() == cat.toLowerCase();
 
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: InkWell(
-                  onTap: () => setState(() => _selectedCategory = cat),
-                  borderRadius: BorderRadius.circular(22),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isSelected ? _posButtonBlue : const Color(0xFFF7FAFD),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: isSelected ? _posButtonBlue : Colors.white,
-                        width: isSelected ? 1.4 : 1.2,
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InkWell(
+                    onTap: () => _selectedCategory = cat,
+                    borderRadius: BorderRadius.circular(22),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: isSelected ? _posButtonBlue : const Color(0xFFF7FAFD),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: isSelected ? _posButtonBlue : Colors.white,
+                          width: isSelected ? 1.4 : 1.2,
+                        ),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: _posButtonBlue.withValues(alpha: 0.26),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : const [
+                                BoxShadow(
+                                  color: Colors.white,
+                                  offset: Offset(-2, -2),
+                                  blurRadius: 4,
+                                  spreadRadius: 1,
+                                ),
+                                BoxShadow(
+                                  color: Color(0xFFC0D2E6),
+                                  offset: Offset(2, 2),
+                                  blurRadius: 5,
+                                  spreadRadius: 1,
+                                ),
+                              ],
                       ),
-                      boxShadow: isSelected
-                          ? [
-                              BoxShadow(
-                                color: _posButtonBlue.withValues(alpha: 0.26),
-                                blurRadius: 6,
-                                offset: const Offset(0, 3),
-                              ),
-                            ]
-                          : const [
-                              BoxShadow(
-                                color: Colors.white,
-                                offset: Offset(-2, -2),
-                                blurRadius: 4,
-                                spreadRadius: 1,
-                              ),
-                              BoxShadow(
-                                color: Color(0xFFC0D2E6),
-                                offset: Offset(2, 2),
-                                blurRadius: 5,
-                                spreadRadius: 1,
-                              ),
-                            ],
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      cat,
-                      style: TextStyle(
-                        color: isSelected ? Colors.white : const Color(0xFF334155),
-                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
-                        fontSize: 12.0,
+                      alignment: Alignment.center,
+                      child: Text(
+                        cat,
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : const Color(0xFF334155),
+                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+                          fontSize: 12.0,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -10697,7 +10933,61 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     );
   }
 
-  Widget _buildProductGrid(List<MenuItemModel> filteredItems, {bool isDesktop = false, required String currency}) {
+  Widget _buildFilteredProductGrid(
+    List<MenuItemModel> uniqueItems, {
+    required List<String> allCategories,
+    bool isDesktop = false,
+    required String currency,
+  }) {
+    return RepaintBoundary(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final double availableWidth = constraints.maxWidth;
+          final bool showImages = (db.restaurant?.posViewMode ?? 'with_image') != 'without_image' &&
+              (db.restaurant?.showItemImages ?? true);
+
+          return ListenableBuilder(
+            listenable: Listenable.merge([_searchQueryNotifier, _selectedCategoryNotifier]),
+            builder: (context, _) {
+              final rawCat = _selectedCategory;
+              final activeCat = (rawCat == 'All' ||
+                      allCategories.any((c) => c.toLowerCase() == rawCat.toLowerCase()))
+                  ? rawCat
+                  : 'All';
+              final selectedCatLower = activeCat.toLowerCase();
+              final searchLower = _searchQuery.toLowerCase();
+              final filteredItems = (selectedCatLower == 'all' && searchLower.isEmpty)
+                  ? uniqueItems
+                  : uniqueItems.where((item) {
+                      final matchesCat = selectedCatLower == 'all' ||
+                          item.category.toLowerCase() == selectedCatLower;
+                      final matchesSearch = searchLower.isEmpty ||
+                          item.name.toLowerCase().contains(searchLower) ||
+                          item.category.toLowerCase().contains(searchLower);
+                      return matchesCat && matchesSearch;
+                    }).toList();
+
+              return _buildProductGrid(
+                filteredItems,
+                availableWidth: availableWidth,
+                showImages: showImages,
+                isDesktop: isDesktop,
+                currency: currency,
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildProductGrid(
+    List<MenuItemModel> filteredItems, {
+    double? availableWidth,
+    bool? showImages,
+    bool isDesktop = false,
+    required String currency,
+  }) {
     if (filteredItems.isEmpty) {
       final isSearching = _searchQuery.trim().isNotEmpty;
       final String titleText;
@@ -10836,7 +11126,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               if (isSearching) ...[
                 const SizedBox(height: 10),
                 TextButton.icon(
-                  onPressed: () => setState(() => _searchQuery = ''),
+                  onPressed: () => _searchQuery = '',
                   icon: const Icon(Icons.clear_rounded, size: 16, color: Color(0xFF0066FF)),
                   label: const Text(
                     'Clear Search',
@@ -10854,62 +11144,26 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       );
     }
 
-    final bool showImages = (db.restaurant?.posViewMode ?? 'with_image') != 'without_image' &&
-        (db.restaurant?.showItemImages ?? true);
+    final bool resolveShowImages = showImages ??
+        ((db.restaurant?.posViewMode ?? 'with_image') != 'without_image' &&
+            (db.restaurant?.showItemImages ?? true));
 
     // ANDROID / MOBILE / TABLET: Grid layout for Without Images mode (Fully virtualized & recycled)
-    if (!isDesktop && !showImages) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final double availableWidth = constraints.maxWidth;
-          final int cols = ResponsiveLayoutHelper.getPosGridColumnCount(availableWidth, showImages: false);
-          final double aspectRatio = ResponsiveLayoutHelper.getPosChildAspectRatio(availableWidth, false, false);
-
-          return GridView.builder(
-            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-            addAutomaticKeepAlives: false,
-            addRepaintBoundaries: true,
-            // ignore: deprecated_member_use
-            cacheExtent: 220.0,
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 90),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: cols,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: aspectRatio,
-            ),
-            itemCount: filteredItems.length,
-            itemBuilder: (context, index) {
-              final item = filteredItems[index];
-              return RepaintBoundary(
-                key: ValueKey('prod_no_img_${item.id}_${item.productId}'),
-                child: _buildProductCard(
-                  item,
-                  showImages: false,
-                  currency: currency,
-                  isDesktop: false,
-                ),
-              );
-            },
-          );
-        },
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final int columnCount = ResponsiveLayoutHelper.getPosGridColumnCount(constraints.maxWidth, showImages: showImages);
-        final double aspectRatio = ResponsiveLayoutHelper.getPosChildAspectRatio(constraints.maxWidth, showImages, isDesktop);
+    if (!isDesktop && !resolveShowImages) {
+      Widget buildNoImageGrid(double width) {
+        final int cols = ResponsiveLayoutHelper.getPosGridColumnCount(width, showImages: false);
+        final double aspectRatio = ResponsiveLayoutHelper.getPosChildAspectRatio(width, false, false);
 
         return GridView.builder(
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           addAutomaticKeepAlives: false,
           addRepaintBoundaries: true,
           // ignore: deprecated_member_use
           cacheExtent: 220.0,
-          padding: EdgeInsets.fromLTRB(4, 4, 4, isDesktop ? 10 : 90),
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 90),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columnCount,
+            crossAxisCount: cols,
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
             childAspectRatio: aspectRatio,
@@ -10918,17 +11172,65 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           itemBuilder: (context, index) {
             final item = filteredItems[index];
             return RepaintBoundary(
-              key: ValueKey('prod_img_${item.id}_${item.productId}'),
+              key: ValueKey('prod_no_img_${item.id}_${item.productId}'),
               child: _buildProductCard(
                 item,
-                showImages: showImages,
+                showImages: false,
                 currency: currency,
-                isDesktop: isDesktop,
+                isDesktop: false,
               ),
             );
           },
         );
-      },
+      }
+
+      if (availableWidth != null) {
+        return buildNoImageGrid(availableWidth);
+      }
+      return LayoutBuilder(
+        builder: (context, constraints) => buildNoImageGrid(constraints.maxWidth),
+      );
+    }
+
+    Widget buildImageGrid(double width) {
+      final int columnCount = ResponsiveLayoutHelper.getPosGridColumnCount(width, showImages: resolveShowImages);
+      final double aspectRatio = ResponsiveLayoutHelper.getPosChildAspectRatio(width, resolveShowImages, isDesktop);
+
+      return GridView.builder(
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        addAutomaticKeepAlives: false,
+        addRepaintBoundaries: true,
+        // ignore: deprecated_member_use
+        cacheExtent: 220.0,
+        padding: EdgeInsets.fromLTRB(4, 4, 4, isDesktop ? 10 : 90),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columnCount,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: aspectRatio,
+        ),
+        itemCount: filteredItems.length,
+        itemBuilder: (context, index) {
+          final item = filteredItems[index];
+          return RepaintBoundary(
+            key: ValueKey('prod_img_${item.id}_${item.productId}'),
+            child: _buildProductCard(
+              item,
+              showImages: resolveShowImages,
+              currency: currency,
+              isDesktop: isDesktop,
+            ),
+          );
+        },
+      );
+    }
+
+    if (availableWidth != null) {
+      return buildImageGrid(availableWidth);
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => buildImageGrid(constraints.maxWidth),
     );
   }
 
@@ -10939,20 +11241,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     final uniqueItems = _cachedUniqueMenuItems;
     final allCategories = _cachedAllCategories;
 
-    // Ensure selected category is valid
+    // Ensure selected category is valid without calling notifyListeners during build
     if (_selectedCategory != 'All' && !allCategories.any((c) => c.toLowerCase() == _selectedCategory.toLowerCase())) {
-      _selectedCategory = 'All';
+      _selectedCategoryNotifier.value = 'All';
     }
-
-    final selectedCatLower = _selectedCategory.toLowerCase();
-    final searchLower = _searchQuery.toLowerCase();
-    final filteredItems = uniqueItems.where((item) {
-      final matchesCat = selectedCatLower == 'all' || item.category.toLowerCase() == selectedCatLower;
-      final matchesSearch = searchLower.isEmpty ||
-          item.name.toLowerCase().contains(searchLower) ||
-          item.category.toLowerCase().contains(searchLower);
-      return matchesCat && matchesSearch;
-    }).toList();
 
     final bool isDesktop = ResponsiveLayoutHelper.isWindowsDesktop(context);
 
@@ -10977,7 +11269,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
                     // 2) "Product Lists" Card
                     Expanded(
-                      child: _buildDesktopProductListsCard(filteredItems, allCategories, currency),
+                      child: _buildDesktopProductListsCard(uniqueItems, allCategories, currency),
                     ),
                   ],
                 ),
@@ -11055,7 +11347,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               ),
 
               // 1) TOP ACTION BAR: "Tables" Button & Modified "Add Item" Button
-              _buildTopActionBar(isDesktop: false),
+              RepaintBoundary(child: _buildTopActionBar(isDesktop: false)),
 
               // 2) MODIFIED SEARCH BAR & CATEGORIES ROW
               _buildSearchAndCategoriesBar(allCategories, isDesktop: false),
@@ -11064,7 +11356,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
               // 3) HIGHLIGHTED PRODUCT BOXES
               Expanded(
-                child: _buildProductGrid(filteredItems, isDesktop: false, currency: currency),
+                child: _buildFilteredProductGrid(
+                  uniqueItems,
+                  allCategories: allCategories,
+                  isDesktop: false,
+                  currency: currency,
+                ),
               ),
             ],
           ),
@@ -11078,7 +11375,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               left: 16,
               right: 16,
               bottom: 16,
-              child: AnimatedSlide(
+              child: RepaintBoundary(
+                child: AnimatedSlide(
                 duration: const Duration(milliseconds: 300),
                 offset: Offset.zero,
                 child: InkWell(
@@ -11189,6 +11487,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     ),
                   ),
                 ),
+                ),
               ),
             ),
           ),
@@ -11196,6 +11495,30 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       ),
     );
   }
+}
+
+class _DialogControllerScope extends StatefulWidget {
+  final VoidCallback onDispose;
+  final WidgetBuilder builder;
+
+  const _DialogControllerScope({
+    required this.onDispose,
+    required this.builder,
+  });
+
+  @override
+  State<_DialogControllerScope> createState() => _DialogControllerScopeState();
+}
+
+class _DialogControllerScopeState extends State<_DialogControllerScope> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }
 
 /// Redesigned Add Name & Number Dialog with Indian Flag prefix and 2-3 digit auto-suggestions

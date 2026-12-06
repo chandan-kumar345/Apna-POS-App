@@ -70,6 +70,7 @@ class PrinterSettingsService extends ChangeNotifier {
   String? _lowPaperWarningMessage;
   int _scanEpoch = 0;
   Timer? _autoReconnectTimer;
+  Future<void>? _ensureInitFuture;
 
   PrinterSettingsService._internal()
       : _socketClient = PrinterSocketClient(),
@@ -198,6 +199,30 @@ class PrinterSettingsService extends ChangeNotifier {
       _apiDeleteOverride != null
           ? _apiDeleteOverride(path)
           : ApiClient().delete(path);
+
+  /// Fast local-first initialization for printing routes (safe on app launch and print paths).
+  Future<void> ensureInitialized({
+    bool startBackgroundTimer = false,
+    bool syncRemote = false,
+  }) {
+    if (_initialized) {
+      if (startBackgroundTimer) _syncAutoReconnectTimer();
+      return Future.value();
+    }
+    return _ensureInitFuture ??= () async {
+      await _loadFromLocalPrefs();
+      _initialized = true;
+      notifyListeners();
+      if (startBackgroundTimer) {
+        _syncAutoReconnectTimer();
+      }
+      if (syncRemote) {
+        unawaited(fetchRemoteSettings());
+      }
+    }().whenComplete(() {
+      _ensureInitFuture = null;
+    });
+  }
 
   /// Hydrates cached settings from disk, fetches latest backend state,
   /// discovers local hardware, and starts auto-reconnect monitoring if enabled.
@@ -452,6 +477,13 @@ class PrinterSettingsService extends ChangeNotifier {
     switch (device.transport) {
       case PrinterTransport.bluetooth:
         connected = await _connectBluetooth(device);
+        if (connected) {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString('saved_printer_mac_address', device.address.trim());
+            await prefs.setString('saved_printer_name', device.name.trim());
+          } catch (_) {}
+        }
         break;
       case PrinterTransport.network:
         final probe = await _socketClient.probeEndpoint(

@@ -32,6 +32,7 @@ class BluetoothPrinterService {
   BluetoothInfo? get selectedDevice => _selectedDevice;
 
   bool _isConnecting = false;
+  final Set<String> _inFlightAutoKotKeys = {};
   bool get isConnecting => _isConnecting;
 
   /// Optional test overrides for verifying connected vs disconnected auto-KOT printing
@@ -153,6 +154,7 @@ class BluetoothPrinterService {
 
   /// Check if any configured LAN or native Bluetooth/Windows printer is currently connected
   Future<bool> isConnected() async {
+    await PrinterSettingsService().ensureInitialized();
     final hasConnectedNetworkPrinter = PrinterSettingsService()
         .connectedPrinters
         .any((p) => p.transport == PrinterTransport.network);
@@ -859,13 +861,16 @@ class BluetoothPrinterService {
   }
 
   /// Dispatches ESC/POS bytes through [PrinterSettingsService] role assignments when configured.
-  /// Returns `true` if delivered, `false` if queued after failure, or `null` when no configured route exists.
+  /// Returns `true` if delivered, `false` if queued/failed after trying failover candidates,
+  /// or `null` when no configured route exists.
   Future<bool?> _tryDispatchViaRole({
     required PrinterRole role,
     required String title,
     required Future<List<int>> Function(PaperSize paperSize, CapabilityProfile profile) buildBytes,
+    bool enqueueOnFailure = true,
   }) async {
     final settingsSvc = PrinterSettingsService();
+    await settingsSvc.ensureInitialized();
     final route = settingsSvc.resolveRouteForRole(role);
     if (route.primary == null) return null;
 
@@ -876,7 +881,7 @@ class BluetoothPrinterService {
       role: role,
       title: title,
       bytes: bytes,
-      explicitTarget: route.primary,
+      enqueueOnFailure: enqueueOnFailure,
     );
   }
 
@@ -1281,6 +1286,11 @@ class BluetoothPrinterService {
     if (order.items.isEmpty) return false;
     if (!order.items.any((i) => i.hasPendingKot)) return false;
 
+    final guardKey = (order.id.isNotEmpty ? order.id : order.orderNumber).trim();
+    if (guardKey.isNotEmpty && !_inFlightAutoKotKeys.add(guardKey)) {
+      return false;
+    }
+
     try {
       bool printed = false;
 
@@ -1292,99 +1302,98 @@ class BluetoothPrinterService {
             : true;
       } else {
         if (kIsWeb) return false;
+        await PrinterSettingsService().ensureInitialized();
         final configuredRoute = PrinterSettingsService().resolveRouteForRole(PrinterRole.kot);
-        if (configuredRoute.primary != null && configuredRoute.primary!.isConnected) {
-          printed = await printKOT(
-            order: order,
-            restaurant: restaurant,
-            kotNumber: kotNumber,
+        if (configuredRoute.primary != null) {
+          final routed = await _tryDispatchViaRole(
+            role: PrinterRole.kot,
+            title: 'KOT ${order.orderNumber}',
+            enqueueOnFailure: false,
+            buildBytes: (paperSize, profile) async => _buildKotBytes(
+              generator: Generator(paperSize, profile),
+              order: order,
+              restaurant: restaurant,
+              kotNumber: kotNumber,
+            ),
           );
-        } else if (defaultTargetPlatform == TargetPlatform.macOS ||
-            defaultTargetPlatform == TargetPlatform.linux) {
-          return false;
-        } else if (defaultTargetPlatform == TargetPlatform.windows) {
-          final winPrinterSvc = WindowsPrinterService();
-          final printers = await winPrinterSvc.getInstalledPrinters();
-          if (printers.isEmpty) return false;
+          if (routed == true) printed = true;
+        }
 
-          final savedName = await winPrinterSvc.getSavedPrinterName();
-          WindowsPrinterInfo? target;
+        if (!printed) {
+          if (defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux) {
+            return false;
+          } else if (defaultTargetPlatform == TargetPlatform.windows) {
+            final winPrinterSvc = WindowsPrinterService();
+            final printers = await winPrinterSvc.getInstalledPrinters();
+            if (printers.isEmpty) return false;
 
-          if (savedName != null && savedName.trim().isNotEmpty) {
-            final cleanSaved = savedName.trim().toLowerCase();
-            for (final p in printers) {
-              if (p.name.toLowerCase() == cleanSaved ||
-                  (p.portName.isNotEmpty && p.portName.toLowerCase() == cleanSaved)) {
-                target = p;
-                break;
+            final savedName = await winPrinterSvc.getSavedPrinterName();
+            WindowsPrinterInfo? target;
+
+            if (savedName != null && savedName.trim().isNotEmpty) {
+              final cleanSaved = savedName.trim().toLowerCase();
+              for (final p in printers) {
+                if (p.name.toLowerCase() == cleanSaved ||
+                    (p.portName.isNotEmpty && p.portName.toLowerCase() == cleanSaved)) {
+                  target = p;
+                  break;
+                }
               }
-            }
-            target ??= printers
-                .where(
-                  (p) =>
-                      p.name.toLowerCase().contains(cleanSaved) ||
-                      cleanSaved.contains(p.name.toLowerCase()),
-                )
-                .firstOrNull;
-          }
-
-          if (target == null) {
-            final defaultPrinter = printers.where((p) => p.isDefault).firstOrNull;
-            if (defaultPrinter != null && !_isVirtualWindowsPrinter(defaultPrinter)) {
-              target = defaultPrinter;
-            } else {
-              target = printers
-                  .where((p) => p.isBluetooth || !_isVirtualWindowsPrinter(p))
+              target ??= printers
+                  .where(
+                    (p) =>
+                        p.name.toLowerCase().contains(cleanSaved) ||
+                        cleanSaved.contains(p.name.toLowerCase()),
+                  )
                   .firstOrNull;
             }
-          }
 
-          if (target == null) return false;
-          printed = await printKOT(
-            order: order,
-            restaurant: restaurant,
-            kotNumber: kotNumber,
-            windowsPrinter: target,
-          );
-        } else {
-          // Android / iOS Bluetooth Thermal Flow
-          bool connected = await isConnected();
-          if (!connected) {
-            final btOn = await isBluetoothOn();
-            final saved = await getSavedPrinter();
-            final savedAddr = (saved['address'] ?? '').trim();
-            if (!btOn || savedAddr.isEmpty) {
-              return false;
-            }
-            try {
-              connected = await PrintBluetoothThermal.connect(
-                macPrinterAddress: savedAddr,
-              ).timeout(const Duration(milliseconds: 2200), onTimeout: () => false);
-              if (connected) {
-                _selectedDevice = BluetoothInfo(
-                  name: (saved['name'] ?? '').trim().isNotEmpty
-                      ? saved['name']!.trim()
-                      : 'Saved Printer',
-                  macAdress: savedAddr,
-                );
+            if (target == null) {
+              final defaultPrinter = printers.where((p) => p.isDefault).firstOrNull;
+              if (defaultPrinter != null && !_isVirtualWindowsPrinter(defaultPrinter)) {
+                target = defaultPrinter;
+              } else {
+                target = printers
+                    .where((p) => p.isBluetooth || !_isVirtualWindowsPrinter(p))
+                    .firstOrNull;
               }
-            } catch (_) {
-              connected = false;
             }
+
+            if (target == null) return false;
+            printed = await printKOT(
+              order: order,
+              restaurant: restaurant,
+              kotNumber: kotNumber,
+              windowsPrinter: target,
+            );
+          } else {
+            // Android / iOS Bluetooth Thermal Flow
+            bool connected = await isConnected();
+            if (!connected) {
+              final btOn = await isBluetoothOn();
+              final saved = await getSavedPrinter(forceRefresh: true);
+              final savedAddr = (saved['address'] ?? '').trim();
+              if (!btOn || savedAddr.isEmpty) {
+                return false;
+              }
+              connected = await autoConnectSavedPrinter();
+            }
+
+            if (!connected) return false;
+
+            final profile = await getCapabilityProfile();
+            final paperSize = PrinterSettingsService().resolvePaperSize(PrinterRole.kot);
+            final generator = Generator(paperSize, profile);
+            final bytes = _buildKotBytes(
+              generator: generator,
+              order: order,
+              restaurant: restaurant,
+              kotNumber: kotNumber,
+            );
+            printed = await PrintBluetoothThermal.writeBytes(bytes)
+                .timeout(const Duration(seconds: 4), onTimeout: () => false);
           }
-
-          if (!connected) return false;
-
-          final profile = await getCapabilityProfile();
-          final generator = Generator(PaperSize.mm58, profile);
-          final bytes = _buildKotBytes(
-            generator: generator,
-            order: order,
-            restaurant: restaurant,
-            kotNumber: kotNumber,
-          );
-          printed = await PrintBluetoothThermal.writeBytes(bytes)
-              .timeout(const Duration(seconds: 3), onTimeout: () => false);
         }
       }
 
@@ -1402,6 +1411,10 @@ class BluetoothPrinterService {
     } catch (e) {
       if (kDebugMode) print('[printKotIfConnected] Skipped safely on error: $e');
       return false;
+    } finally {
+      if (guardKey.isNotEmpty) {
+        _inFlightAutoKotKeys.remove(guardKey);
+      }
     }
   }
 

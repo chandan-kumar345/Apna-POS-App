@@ -68,21 +68,7 @@ class ApiEndpoints {
       return;
     }
 
-    // 2. Check saved user preference
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final savedUrl = prefs.getString('custom_backend_base_url');
-      if (savedUrl != null && savedUrl.isNotEmpty) {
-        final isCustomAlive = await _pingHealth(savedUrl, timeoutMs: 1200);
-        if (isCustomAlive) {
-          _resolvedBaseUrl = savedUrl;
-          debugPrint('[ApiEndpoints] Using saved custom backend URL: $_resolvedBaseUrl');
-          return;
-        }
-      }
-    } catch (_) {}
-
-    // 3. Web platform dynamic auto-discovery
+    // 2. Fast-path HTTPS / live public web hosts before reading prefs or health-probing
     if (kIsWeb) {
       final isLocalWeb = Uri.base.host.isEmpty ||
           Uri.base.host == 'localhost' ||
@@ -99,6 +85,24 @@ class ApiEndpoints {
         debugPrint('[ApiEndpoints] Web HTTPS production host detected: $productionApiUrl');
         return;
       }
+    }
+
+    // 3. Check saved user preference
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedUrl = prefs.getString('custom_backend_base_url');
+      if (savedUrl != null && savedUrl.isNotEmpty) {
+        final isCustomAlive = await _pingHealth(savedUrl, timeoutMs: 1200);
+        if (isCustomAlive) {
+          _resolvedBaseUrl = savedUrl;
+          debugPrint('[ApiEndpoints] Using saved custom backend URL: $_resolvedBaseUrl');
+          return;
+        }
+      }
+    } catch (_) {}
+
+    // 4. Local web platform dynamic auto-discovery
+    if (kIsWeb) {
 
       final webCandidates = <String>[
         'http://127.0.0.1:$defaultPort/api/v1',

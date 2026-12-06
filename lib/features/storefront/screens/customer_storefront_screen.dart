@@ -87,7 +87,6 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
       _orderType = OrderType.dineIn;
     }
     _loadData();
-    _loadCustomerSession();
     _startBannerTimer();
   }
 
@@ -205,15 +204,13 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
 
   Future<void> _loadData() async {
     final generation = ++_loadGeneration;
-    setState(() {
-      _isLoading = true;
-      _loadError = null;
-    });
     final local = DatabaseService().restaurant;
     final effectiveSlug = _resolveEffectiveSlug(local);
-    _loadingRestaurant = _service
-        .cachedStorefront(effectiveSlug, isTableQr: _isTableSession)
-        ?.restaurant;
+    final memCached = _service.cachedStorefront(
+      effectiveSlug,
+      isTableQr: _isTableSession,
+    );
+    _loadingRestaurant = memCached?.restaurant;
     if (widget.isPreviewMode && local != null) {
       _loadingRestaurant = local;
     } else if (local != null &&
@@ -225,25 +222,59 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
                     .replaceAll(RegExp(r'[^a-z0-9]+'), '-'))) {
       _loadingRestaurant = local;
     }
-    if (_loadingRestaurant == null && _data == null && !widget.isPreviewMode) {
-      unawaited(
-        _service
-            .loadBranding(effectiveSlug)
-            .then((restaurant) {
-              if (mounted && generation == _loadGeneration && _data == null) {
-                setState(() => _loadingRestaurant = restaurant);
-              }
-            })
-            .catchError((Object error) {}),
+
+    if (_data == null && !widget.isPreviewMode && memCached != null && !_isTableSession) {
+      setState(() {
+        _data = memCached;
+        _isLoading = false;
+        _loadError = null;
+      });
+    } else {
+      setState(() {
+        _isLoading = _data == null;
+        _loadError = null;
+      });
+    }
+
+    // Fire the primary storefront request immediately so cold loads never wait behind snapshot/branding I/O.
+    final liveLoadFuture = _service.loadStorefront(
+      effectiveSlug,
+      tableCode: widget.tableCode ?? _activeTableCode,
+      restaurantCode: widget.restaurantCode,
+      preview: widget.isPreviewMode,
+    );
+
+    if (_data == null && !widget.isPreviewMode && _loadingRestaurant == null) {
+      final diskSnapshot = await _service.loadPersistentSnapshot(
+        effectiveSlug,
+        isTableQr: _isTableSession,
       );
+      if (!mounted || generation != _loadGeneration) return;
+      if (diskSnapshot != null && _data == null) {
+        if (!_isTableSession) {
+          setState(() {
+            _loadingRestaurant = diskSnapshot.restaurant;
+            _data = diskSnapshot;
+            _isLoading = false;
+          });
+        } else {
+          setState(() => _loadingRestaurant = diskSnapshot.restaurant);
+        }
+      } else if (_loadingRestaurant == null && _data == null) {
+        unawaited(
+          _service
+              .loadBranding(effectiveSlug)
+              .then((restaurant) {
+                if (mounted && generation == _loadGeneration && _data == null) {
+                  setState(() => _loadingRestaurant = restaurant);
+                }
+              })
+              .catchError((Object error) {}),
+        );
+      }
     }
     try {
-      final data = await _service.loadStorefront(
-        effectiveSlug,
-        tableCode: widget.tableCode ?? _activeTableCode,
-        restaurantCode: widget.restaurantCode,
-        preview: widget.isPreviewMode,
-      );
+      final data = await liveLoadFuture;
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _data = data;
@@ -281,7 +312,7 @@ class _CustomerStorefrontScreenState extends State<CustomerStorefrontScreen> {
       debugPrint(
         '[CustomerStorefrontScreen] _loadData failed (slug=$effectiveSlug, preview=${widget.isPreviewMode}): $error\n$stackTrace',
       );
-      if (mounted && generation == _loadGeneration) {
+      if (mounted && generation == _loadGeneration && _data == null) {
         setState(() {
           _isLoading = false;
           _loadError = 'We could not load this restaurant. Please try again.';

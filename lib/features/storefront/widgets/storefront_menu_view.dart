@@ -179,7 +179,29 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         : (widget.customer?.addresses.isNotEmpty == true
               ? widget.customer!.addresses.first.fullAddress
               : '');
+    _applyBundledCouponsIfPresent();
     unawaited(_loadDynamicStorefrontExtras());
+  }
+
+  List<CouponModel> _filterAndSortCoupons(List<CouponModel> coupons) {
+    return coupons.where((c) {
+      if (!c.showInProfile || !c.isCurrentlyActive) return false;
+      if (widget.tableSession) return c.allowTableQrOrders;
+      return c.allowOnlineOrders;
+    }).toList()
+      ..sort((a, b) {
+        final aTop = a.displayPosition == 'top_banner' ? 1 : 0;
+        final bTop = b.displayPosition == 'top_banner' ? 1 : 0;
+        if (aTop != bTop) return bTop.compareTo(aTop);
+        return b.priority.compareTo(a.priority);
+      });
+  }
+
+  void _applyBundledCouponsIfPresent() {
+    final bundled = widget.data.coupons;
+    if (bundled != null) {
+      _coupons = _filterAndSortCoupons(bundled);
+    }
   }
 
   @override
@@ -195,7 +217,11 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
     if (widget.data.restaurant.id != oldWidget.data.restaurant.id) {
       _appliedCouponCode = null;
       _couponDiscount = 0.0;
+      _applyBundledCouponsIfPresent();
       unawaited(_loadDynamicStorefrontExtras());
+    } else if (widget.data.coupons != oldWidget.data.coupons &&
+        widget.data.coupons != null) {
+      _applyBundledCouponsIfPresent();
     }
     if (widget.cartTotal != oldWidget.cartTotal ||
         widget.orderType != oldWidget.orderType) {
@@ -211,7 +237,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
 
   Future<void> _loadDynamicStorefrontExtras() async {
     await Future.wait([
-      _loadCoupons(),
+      if (widget.data.coupons == null) _loadCoupons(),
       _loadFavoriteItems(),
       _loadOrderHistory(),
     ]);
@@ -223,17 +249,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
         restaurant.id,
         preview: widget.preview,
       );
-      final filtered = coupons.where((c) {
-        if (!c.showInProfile || !c.isCurrentlyActive) return false;
-        if (widget.tableSession) return c.allowTableQrOrders;
-        return c.allowOnlineOrders;
-      }).toList()
-        ..sort((a, b) {
-          final aTop = a.displayPosition == 'top_banner' ? 1 : 0;
-          final bTop = b.displayPosition == 'top_banner' ? 1 : 0;
-          if (aTop != bTop) return bTop.compareTo(aTop);
-          return b.priority.compareTo(a.priority);
-        });
+      final filtered = _filterAndSortCoupons(coupons);
       if (mounted) {
         setState(() => _coupons = filtered);
       }
@@ -2593,7 +2609,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
                                   Text(
                                     cat,
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: 11.5,
                                       fontWeight: isSelected
                                           ? FontWeight.w800
                                           : FontWeight.w700,

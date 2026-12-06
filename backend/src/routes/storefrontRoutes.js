@@ -50,29 +50,7 @@ const Coupon = require('../models/Coupon');
 const Campaign = require('../models/Campaign');
 router.get('/:businessId/coupons', async (req, res, next) => {
   try {
-    const { businessId } = req.params;
-    if (!/^[a-f\d]{24}$/i.test(businessId)) return ApiResponse.success(res, []);
-    const visible = await Campaign.find({ businessId, 'couponSettings.displayCouponInProfile': true }).distinct('_id');
-    const now = new Date();
-    const coupons = await Coupon.find({
-      businessId,
-      isActive: true,
-      showInProfile: { $ne: false },
-      campaignId: { $in: [null, ...visible] },
-      $and: [
-        { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
-        { $or: [{ endDate: null }, { endDate: { $gte: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0) } }] },
-      ],
-    })
-      .select(
-        'code title description discountType rewardScope discountValue minCartAmount maxDiscountAmount ' +
-        'isActive startDate endDate showInProfile displayPosition allowOnlineOrders allowTableQrOrders ' +
-        'freeGiftProductId freeGiftProductName freeGiftProductPrice giftQuantity buyProductId buyProductName ' +
-        'buyQuantity bogoDiscountPercent promoMode customRuleMode tieredRules priority'
-      )
-      .sort({ priority: -1, createdAt: -1 })
-      .limit(100)
-      .lean();
+    const coupons = await storefrontController.fetchPublicStorefrontCoupons(req.params.businessId);
     return ApiResponse.success(res, coupons);
   } catch (error) { next(error); }
 });

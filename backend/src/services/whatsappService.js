@@ -12,6 +12,7 @@ class WhatsAppService {
     this.webhookVerifyToken = whatsappConfig.webhookVerifyToken || 'softcode_whatsapp_webhook_verify_2026';
     this._appSecret = null;
     this.templateName = whatsappConfig.templateName || 'ebill_receipt';
+    this._preferredTemplateCache = new Map();
   }
 
   get phoneNumberId() {
@@ -910,9 +911,35 @@ class WhatsAppService {
     const fatalMetaCodes = new Set([10, 190, 200, 131042, 131048, 131056, 130429, 131026]);
     let stopRetriesEarly = false;
 
-    for (const t of templateCandidates) {
+    const canUseTemplateCache =
+      process.env.NODE_ENV !== 'test' && process.env.JEST_WORKER_ID === undefined;
+    const cacheKey = `${activePhoneNumberId}:${logLabel}:${templateCandidates.map((c) => `${c.name}:${c.lang}`).join(',')}`;
+    let orderedCandidates = templateCandidates;
+    if (canUseTemplateCache) {
+      const cachedPref = this._preferredTemplateCache?.get(cacheKey);
+      if (cachedPref && cachedPref.expiresAt > Date.now()) {
+        const hitIdx = templateCandidates.findIndex(
+          (c) => c.name === cachedPref.name && c.lang === cachedPref.lang
+        );
+        if (hitIdx > 0) {
+          orderedCandidates = [
+            templateCandidates[hitIdx],
+            ...templateCandidates.slice(0, hitIdx),
+            ...templateCandidates.slice(hitIdx + 1),
+          ];
+        }
+      }
+    }
+
+    const buildFetchSignal = () =>
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(12000)
+        : undefined;
+
+    for (const t of orderedCandidates) {
       try {
         const templatePayload = buildTemplatePayload(t);
+        const signal = buildFetchSignal();
         const res = await fetch(url, {
           method: 'POST',
           headers: {
@@ -920,10 +947,18 @@ class WhatsAppService {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(templatePayload),
+          ...(signal ? { signal } : {}),
         });
 
         const data = await res.json().catch(() => ({}));
         if (res.ok && data?.messages?.[0]?.id) {
+          if (canUseTemplateCache) {
+            this._preferredTemplateCache.set(cacheKey, {
+              name: t.name,
+              lang: t.lang,
+              expiresAt: Date.now() + 15 * 60 * 1000,
+            });
+          }
           console.log(`[WhatsAppService] ✅ ${logLabel} sent via template '${t.name}' (${t.lang}) to ${normalizedPhone}`);
           return {
             success: true,
@@ -982,6 +1017,7 @@ class WhatsAppService {
       };
 
       try {
+        const textSignal = buildFetchSignal();
         const textRes = await fetch(url, {
           method: 'POST',
           headers: {
@@ -989,6 +1025,7 @@ class WhatsAppService {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(textPayload),
+          ...(textSignal ? { signal: textSignal } : {}),
         });
 
         const textData = await textRes.json().catch(() => ({}));

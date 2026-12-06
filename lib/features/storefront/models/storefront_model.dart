@@ -1,3 +1,4 @@
+import '../../../core/models/coupon_model.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/models/extra_model.dart';
@@ -393,6 +394,7 @@ class StorefrontData {
   final String reviewCount;
   final String deliveryEta;
   final String pickupEta;
+  final List<CouponModel>? coupons;
 
   const StorefrontData({
     required this.restaurant,
@@ -408,6 +410,7 @@ class StorefrontData {
     this.reviewCount = '',
     this.deliveryEta = '',
     this.pickupEta = '',
+    this.coupons,
   });
 
   bool get hasGradient =>
@@ -424,6 +427,7 @@ class StorefrontData {
     int? themeColorEndHex,
     StorefrontTableInfo? tableInfo,
     bool clearTable = false,
+    List<CouponModel>? coupons,
   }) {
     return StorefrontData(
       restaurant: restaurant ?? this.restaurant,
@@ -439,6 +443,7 @@ class StorefrontData {
       reviewCount: reviewCount,
       deliveryEta: deliveryEta,
       pickupEta: pickupEta,
+      coupons: coupons ?? this.coupons,
     );
   }
 }

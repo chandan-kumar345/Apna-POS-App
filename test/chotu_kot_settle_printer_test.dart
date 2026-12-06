@@ -248,8 +248,8 @@ void main() {
     });
   });
 
-  group('Neumorphic ChotuVoiceSheet interactive quick actions & confirmation pills', () {
-    testWidgets('quick KOT chip and payment confirmation pills dispatch fast actions', (tester) async {
+  group('Redesigned ChotuVoiceSheet layout & confirmation pills', () {
+    testWidgets('hides removed sections, centers mic, and dispatches confirmation pills', (tester) async {
       printer.testAutoPrintIsConnected = () async => true;
       printer.testAutoPrintKot = (_, _, _) async => true;
       adapter.turnHandler = (req) {
@@ -286,15 +286,31 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('KOT Nikal Do'), findsOneWidget);
-      await tester.tap(find.text('KOT Nikal Do'));
+      // Removed header subtitle & idle quick chips stay absent
+      expect(find.text('Printer Ready'), findsNothing);
+      expect(find.text('No Printer Connected'), findsNothing);
+      expect(find.text('KOT Nikal Do'), findsNothing);
+      expect(find.text('Bill Banao'), findsNothing);
+      expect(find.text('Settle Cash'), findsNothing);
+      expect(find.text('Settle UPI'), findsNothing);
+
+      // Microphone button is horizontally centered inside the panel
+      final panelRect = tester.getRect(find.byKey(const ValueKey('chotu-glass-panel')));
+      final micRect = tester.getRect(find.byKey(const ValueKey('chotu-microphone')));
+      expect((micRect.center.dx - panelRect.center.dx).abs(), lessThan(2.0));
+
+      // Dispatching KOT command prints cleanly on connected printer
+      await tester.enterText(find.byKey(const ValueKey('chotu-order-input')), 'kot nikal do');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
       expect(adapter.turns.last['text'], 'kot nikal do');
       expect(find.text('Printed on connected printer'), findsOneWidget);
 
-      await tester.tap(find.text('Settle Cash'));
+      // Settle command surfaces contextual Confirm Payment pill
+      await tester.enterText(find.byKey(const ValueKey('chotu-order-input')), 'settle cash');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 

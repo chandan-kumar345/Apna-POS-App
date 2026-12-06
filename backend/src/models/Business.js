@@ -399,6 +399,9 @@ const businessSchema = new mongoose.Schema(
 );
 
 businessSchema.index({ 'address.location': '2dsphere' });
+businessSchema.index({ 'profile.slug': 1 });
+businessSchema.index({ slug: 1 });
+businessSchema.index({ 'storefront.slug': 1 });
 
 const Business = mongoose.model('Business', businessSchema);
 

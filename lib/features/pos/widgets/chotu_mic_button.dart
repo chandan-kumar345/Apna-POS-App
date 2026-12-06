@@ -22,6 +22,7 @@ class _ChotuMicButtonState extends State<ChotuMicButton> with SingleTickerProvid
   final DatabaseService _db = DatabaseService();
   late AnimationController _animController;
   late Animation<double> _scaleAnimation;
+  bool _pulsePausedForInput = false;
 
   @override
   void initState() {
@@ -29,21 +30,53 @@ class _ChotuMicButtonState extends State<ChotuMicButton> with SingleTickerProvid
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
+    );
 
     _scaleAnimation = Tween<double>(begin: 1.0, end: 1.05).animate(
       CurvedAnimation(parent: _animController, curve: Curves.easeInOut),
     );
 
     _db.addListener(_onDbChanged);
+    FocusManager.instance.addListener(_syncPulseWithFocus);
+    _syncPulseWithFocus();
+  }
+
+  bool _hasEditablePrimaryFocus() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null || !focusContext.mounted) return false;
+    if (focusContext.widget is EditableText) return true;
+    return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  void _syncPulseWithFocus() {
+    if (!mounted) return;
+    final shouldPause = _hasEditablePrimaryFocus() || !_db.isChotuVoiceEnabled;
+    if (shouldPause == _pulsePausedForInput &&
+        (shouldPause || _animController.isAnimating)) {
+      return;
+    }
+    _pulsePausedForInput = shouldPause;
+    if (shouldPause) {
+      if (_animController.isAnimating) {
+        _animController.stop(canceled: false);
+      }
+      if (_animController.value != 0.0) {
+        _animController.value = 0.0;
+      }
+    } else if (!_animController.isAnimating) {
+      _animController.repeat(reverse: true);
+    }
   }
 
   void _onDbChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _syncPulseWithFocus();
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_syncPulseWithFocus);
     _db.removeListener(_onDbChanged);
     _animController.dispose();
     super.dispose();
@@ -77,9 +110,10 @@ class _ChotuMicButtonState extends State<ChotuMicButton> with SingleTickerProvid
 
     final double size = widget.isCompact ? 36.0 : 42.0;
 
-    return ScaleTransition(
-      scale: _scaleAnimation,
-      child: Tooltip(
+    return RepaintBoundary(
+      child: ScaleTransition(
+        scale: _scaleAnimation,
+        child: Tooltip(
         message: 'Chotu AI Voice Assistant',
         child: Container(
           width: size,
@@ -132,6 +166,7 @@ class _ChotuMicButtonState extends State<ChotuMicButton> with SingleTickerProvid
           ),
         ),
       ),
+    ),
     );
   }
 }

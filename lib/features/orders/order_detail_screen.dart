@@ -357,6 +357,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     try {
       if (order.isWhatsAppOrder) {
         await OrderService().acceptWhatsAppOrder(order.id);
+        _db.updateOrderStatusLocally(order.id, OrderStatus.preparing);
       } else {
         await _db.updateOrderStatus(order.id, OrderStatus.preparing);
       }

@@ -13,6 +13,7 @@ import 'package:apna_pos/core/services/printer_settings_service.dart';
 import 'package:apna_pos/core/services/printer_socket_client.dart';
 import 'package:apna_pos/core/utils/printer_routing_algorithms.dart';
 import 'package:apna_pos/features/settings/printer_settings_screen.dart';
+import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 
 class _FakePrinterSocketClient extends PrinterSocketClient {
   final List<String> localIps;
@@ -610,5 +611,35 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    test('ensureInitialized hydrates saved KOT route from SharedPreferences cleanly', () async {
+      final savedConfig = const PrinterSettingsConfig(
+        autoReconnect: true,
+        printers: [
+          PrinterDevice(
+            id: 'net:192.168.1.188:9100',
+            name: 'Kitchen LAN',
+            transport: PrinterTransport.network,
+            address: '192.168.1.188',
+            port: 9100,
+            paperWidth: ThermalPaperWidth.mm80,
+            status: PrinterConnectionStatus.available,
+            isSaved: true,
+          ),
+        ],
+        assignments: PrinterAssignmentMap(kotPrinterId: 'net:192.168.1.188:9100'),
+      );
+      SharedPreferences.setMockInitialValues({
+        'printer_settings_config_v1': jsonEncode(savedConfig.toJson()),
+      });
+
+      final svc = PrinterSettingsService();
+      await svc.ensureInitialized();
+
+      final kotRoute = svc.resolveRouteForRole(PrinterRole.kot);
+      expect(kotRoute.primary, isNotNull);
+      expect(kotRoute.primary?.id, 'net:192.168.1.188:9100');
+      expect(svc.resolvePaperSize(PrinterRole.kot), PaperSize.mm80);
+    });
   });
 }

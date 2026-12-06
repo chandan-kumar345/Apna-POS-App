@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Business = require('../src/models/Business');
 const Product = require('../src/models/Product');
 const Category = require('../src/models/Category');
+const Coupon = require('../src/models/Coupon');
 const storefront = require('../src/controllers/storefrontController');
 const profile = require('../src/controllers/profileController');
 
@@ -123,5 +124,38 @@ describe('Public storefront API data', () => {
       query: { T: 'T01' },
     });
     expect(tableRes.data.banners.map(b => b.id)).toEqual(['table-only', 'both']);
+  });
+
+  test('bundles active storefront coupons into initial load while brandingOnly skips coupon and catalog queries', async () => {
+    await Coupon.create({
+      businessId: business._id,
+      code: 'SAVE50',
+      title: 'Flat ₹50 OFF',
+      discountType: 'flat',
+      discountValue: 50,
+      isActive: true,
+      showInProfile: true,
+    });
+
+    const prodSpy = jest.spyOn(Product, 'find');
+    const couponSpy = jest.spyOn(Coupon, 'find');
+    try {
+      const brandRes = await invoke(storefront.getStorefront, {
+        params: { slug: 'river-kitchen' },
+        query: { brandingOnly: 'true' },
+      });
+      expect(brandRes.data.restaurant.name).toBe('River Kitchen');
+      expect(prodSpy).not.toHaveBeenCalled();
+      expect(couponSpy).not.toHaveBeenCalled();
+    } finally {
+      prodSpy.mockRestore();
+      couponSpy.mockRestore();
+    }
+
+    const fullRes = await invoke(storefront.getStorefront, {
+      params: { slug: 'river-kitchen' },
+      query: {},
+    });
+    expect(fullRes.data.coupons.map(c => c.code)).toEqual(['SAVE50']);
   });
 });

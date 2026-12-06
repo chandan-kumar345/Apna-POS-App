@@ -41,4 +41,38 @@ describe('WhatsApp customer OTP sender', () => {
     await expect(require('../src/services/storefrontOtpTransport').send('9876543210', '654321')).rejects.toMatchObject({ statusCode: 503 });
     expect(global.fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
   });
+  test('cold-start metadata reads run concurrently before sending OTP', async () => {
+    let resolvePhoneCheck;
+    const phoneCheckGate = new Promise((resolve) => {
+      resolvePhoneCheck = resolve;
+    });
+    global.fetch = jest.fn(async (url, options = {}) => {
+      if (url.includes('/phone_numbers')) {
+        await phoneCheckGate;
+        return {
+          ok: true,
+          json: async () => ({ data: [{ id: '1284061438133660' }] }),
+        };
+      }
+      if (url.includes('/message_templates')) {
+        // Unblock phone_numbers only when message_templates was already kicked off concurrently
+        resolvePhoneCheck();
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{ name: 'apna_pos_auth_otp', category: 'AUTHENTICATION', status: 'APPROVED', language: 'en' }],
+          }),
+        };
+      }
+      expect(options.method).toBe('POST');
+      return {
+        ok: true,
+        json: async () => ({ messages: [{ id: 'parallel-msg' }] }),
+      };
+    });
+
+    const result = await require('../src/services/storefrontOtpTransport').send('9876543210', '654321');
+    expect(result.messageId).toBe('parallel-msg');
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
 });

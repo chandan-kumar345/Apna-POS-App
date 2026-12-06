@@ -328,5 +328,62 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'long multi-word category names display in full with smaller text and zero truncation or overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final longCats = const [
+          'South Indian Special Dosa',
+          'Tandoori Chaap & Platters',
+          'Belgian Waffles & Shakes',
+          'Wood Fired Thin Crust Pizza',
+        ];
+        final longItems = [
+          MenuItemModel(
+            id: 'l1',
+            name: 'Mysore Masala Dosa',
+            category: longCats[0],
+            price: 169,
+            description: 'Crispy dosa',
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(14),
+                child: StorefrontHomeCategoriesGrid(
+                  categories: ['All', ...longCats],
+                  selectedCategory: 'All',
+                  menuItems: longItems,
+                  accentColor: const Color(0xFF064CF5),
+                  onSelectCategory: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        for (final cat in longCats) {
+          final labelFinder = find.text(cat);
+          expect(labelFinder, findsOneWidget);
+          final textWidget = tester.widget<Text>(labelFinder);
+          expect(textWidget.maxLines, isNull);
+          expect(textWidget.overflow, isNot(TextOverflow.ellipsis));
+          expect(textWidget.softWrap, isTrue);
+          expect(textWidget.style?.fontSize, lessThanOrEqualTo(11.5));
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

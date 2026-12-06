@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/models/loyalty_program_model.dart';
 import '../../../core/services/loyalty_service.dart';
 
@@ -66,6 +67,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
   double _customRedeemAmount = 0.0;
   final TextEditingController _otpController = TextEditingController();
   final TextEditingController _customPointsController = TextEditingController();
+  final FocusNode _otpFocusNode = FocusNode();
   bool _isSendingOtp = false;
   bool _isVerifyingOtp = false;
   String? _otpError;
@@ -122,6 +124,7 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
     _countdownTimer?.cancel();
     _otpController.dispose();
     _customPointsController.dispose();
+    _otpFocusNode.dispose();
     super.dispose();
   }
 
@@ -171,10 +174,16 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
     }
 
     try {
-      final loyalty = await _loyaltyService.getCustomerLoyalty(
-        widget.customerPhone,
-        name: widget.customerName,
-      );
+      final loyalty = silent
+          ? await _loyaltyService.getCustomerLoyalty(
+              widget.customerPhone,
+              name: widget.customerName,
+            )
+          : await _loyaltyService.getCustomerLoyaltyFast(
+              widget.customerPhone,
+              name: widget.customerName,
+              forceRefresh: false,
+            );
 
       if (mounted) {
         final effective = loyalty ?? _customerLoyalty;
@@ -212,6 +221,27 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
       return min(available, widget.currentOrderTotal);
     }
     return available;
+  }
+
+  List<double> get _quickRedeemAmounts {
+    final maxVal = _maxRedeemable;
+    if (maxVal <= 0) return const [];
+    final presets = <double>[];
+    for (final candidate in const [50.0, 100.0, 200.0]) {
+      if (candidate < maxVal && !presets.contains(candidate)) {
+        presets.add(candidate);
+      }
+    }
+    if (presets.isEmpty && maxVal > 20) {
+      final half = ((maxVal / 2) / 10).floor() * 10.0;
+      if (half >= 10 && half < maxVal) {
+        presets.add(half);
+      }
+    }
+    if (!presets.contains(maxVal)) {
+      presets.add(maxVal);
+    }
+    return presets.take(4).toList(growable: false);
   }
 
   String get _membershipTier {
@@ -378,12 +408,19 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
           : rawMsg;
 
       if (mounted) {
+        _otpController.clear();
         setState(() {
           _isSendingOtp = false;
           _isOtpStep = true;
+          _otpError = null;
           _otpDispatchError = null;
         });
         _startCountdown();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _otpFocusNode.requestFocus();
+          }
+        });
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -423,7 +460,8 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
   }
 
   Future<void> _handleVerifyOtp() async {
-    final otp = _otpController.text.trim();
+    if (_isVerifyingOtp) return;
+    final otp = _otpController.text.replaceAll(RegExp(r'\D'), '');
     if (otp.length < 4) {
       setState(() => _otpError = 'Please enter valid 4-digit OTP');
       return;
@@ -462,9 +500,15 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
       }
     } catch (e) {
       if (mounted) {
+        final readable = _extractReadableError(e);
         setState(() {
           _isVerifyingOtp = false;
-          _otpError = 'Invalid or expired OTP. Please try again.';
+          _otpError = readable.toLowerCase().contains('otp')
+              ? readable
+              : 'Invalid or expired OTP. Please try again.';
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _otpFocusNode.requestFocus();
         });
       }
     }
@@ -1089,6 +1133,49 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
                   ),
                 ),
               ),
+              if (_quickRedeemAmounts.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final amount in _quickRedeemAmounts)
+                      InkWell(
+                        onTap: () => setState(() {
+                          _userAdjustedRedeemAmount = true;
+                          _redeemAmount = amount;
+                        }),
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: (_redeemAmount - amount).abs() < 0.01
+                                ? _primaryGreen
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: (_redeemAmount - amount).abs() < 0.01
+                                  ? _primaryGreen
+                                  : const Color(0xFFCBD5E1),
+                            ),
+                          ),
+                          child: Text(
+                            (amount - _maxRedeemable).abs() < 0.01
+                                ? 'Max (₹${amount.toStringAsFixed(amount == amount.truncateToDouble() ? 0 : 2)})'
+                                : '₹${amount.toStringAsFixed(0)}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: (_redeemAmount - amount).abs() < 0.01
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
 
               // "You Get" Banner
@@ -1471,9 +1558,16 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
         const SizedBox(height: 6),
         TextField(
           controller: _otpController,
+          focusNode: _otpFocusNode,
           autofocus: true,
           scrollPadding: const EdgeInsets.only(bottom: 90),
           keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.done,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(4),
+          ],
           maxLength: 4,
           style: const TextStyle(
             color: Color(0xFF0F172A),
@@ -1483,9 +1577,24 @@ class _LoyaltyRedemptionDialogState extends State<LoyaltyRedemptionDialog> {
           ),
           textAlign: TextAlign.center,
           cursorColor: _primaryGreen,
+          onChanged: (value) {
+            if (_otpError != null) {
+              setState(() => _otpError = null);
+            }
+            final digits = value.replaceAll(RegExp(r'\D'), '');
+            if (digits.length == 4 && !_isVerifyingOtp) {
+              _handleVerifyOtp();
+            }
+          },
+          onSubmitted: (_) => _handleVerifyOtp(),
           decoration: InputDecoration(
             counterText: '',
             errorText: _otpError,
+            hintText: '••••',
+            hintStyle: const TextStyle(
+              color: Color(0xFFCBD5E1),
+              letterSpacing: 10,
+            ),
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             filled: true,
             fillColor: const Color(0xFFF8FAFC),

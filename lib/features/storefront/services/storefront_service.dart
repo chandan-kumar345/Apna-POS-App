@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/database/database_service.dart';
+import '../../../core/models/coupon_model.dart';
 import '../../../core/models/restaurant_model.dart';
 import '../../../core/models/menu_item_model.dart';
 import '../../../core/models/extra_model.dart';
@@ -32,12 +35,160 @@ class StorefrontService {
   final Map<String, StorefrontData> _brandCache = {};
   final Map<(String, String, String), StorefrontTableInfo> _verifiedTables = {};
 
+  static const Duration _diskSnapshotTtl = Duration(hours: 24);
+  static const int _maxDiskSnapshotChars = 512000;
+
   String _brandCacheKey(String slug, {required bool isTableQr}) =>
       '${slug.trim().toLowerCase()}::${isTableQr ? 'table_qr' : 'online'}';
+
+  String _diskSnapshotKey(String slug, {required bool isTableQr}) =>
+      'sf_snapshot_v1_${slug.trim().toLowerCase()}_${isTableQr ? 'table_qr' : 'online'}';
 
   StorefrontData? cachedStorefront(String slug, {bool isTableQr = false}) =>
       _brandCache[_brandCacheKey(slug, isTableQr: isTableQr)] ??
       _brandCache[_brandCacheKey(slug, isTableQr: !isTableQr)];
+
+  /// Loads a cached storefront snapshot from local disk for instant warm-start rendering.
+  /// Never restores stale table validation across scans.
+  Future<StorefrontData?> loadPersistentSnapshot(
+    String slug, {
+    bool isTableQr = false,
+  }) async {
+    final cleanSlug = slug.trim().toLowerCase();
+    if (cleanSlug.isEmpty || cleanSlug == 'preview') return null;
+
+    final inMemory = cachedStorefront(cleanSlug, isTableQr: isTableQr);
+    if (inMemory != null) return inMemory;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_diskSnapshotKey(cleanSlug, isTableQr: isTableQr)) ??
+          prefs.getString(_diskSnapshotKey(cleanSlug, isTableQr: !isTableQr));
+      if (raw == null || raw.isEmpty) return null;
+
+      final wrapper = jsonDecode(raw);
+      if (wrapper is! Map) return null;
+      final savedAtMs = (wrapper['savedAtMs'] as num?)?.toInt() ?? 0;
+      if (savedAtMs <= 0 ||
+          DateTime.now().millisecondsSinceEpoch - savedAtMs >
+              _diskSnapshotTtl.inMilliseconds) {
+        return null;
+      }
+      final payload = wrapper['payload'];
+      if (payload is! Map) return null;
+
+      final parsed = _parseStorefrontPayload(
+        Map<String, dynamic>.from(payload),
+        isTableQr: isTableQr,
+        includeTableInfo: false,
+      );
+      _cacheStorefrontData(cleanSlug, parsed, isTableQr: isTableQr);
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _cacheStorefrontData(
+    String cleanSlug,
+    StorefrontData data, {
+    required bool isTableQr,
+  }) {
+    final key = _brandCacheKey(cleanSlug, isTableQr: isTableQr);
+    _brandCache[key] = data.copyWith(clearTable: true);
+    if (_brandCache.length > 16) _brandCache.remove(_brandCache.keys.first);
+  }
+
+  Future<void> _persistDiskSnapshot(
+    String cleanSlug,
+    Map<String, dynamic> payload, {
+    required bool isTableQr,
+  }) async {
+    if (cleanSlug.isEmpty || cleanSlug == 'preview') return;
+    try {
+      final sanitized = Map<String, dynamic>.from(payload)..remove('table');
+      final encoded = jsonEncode({
+        'savedAtMs': DateTime.now().millisecondsSinceEpoch,
+        'payload': sanitized,
+      });
+      if (encoded.length > _maxDiskSnapshotChars) return;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _diskSnapshotKey(cleanSlug, isTableQr: isTableQr),
+        encoded,
+      );
+    } catch (_) {}
+  }
+
+  StorefrontData _parseStorefrontPayload(
+    Map<String, dynamic> json, {
+    required bool isTableQr,
+    bool includeTableInfo = true,
+  }) {
+    if (json['restaurant'] is! Map) {
+      throw StateError('Restaurant profile is missing.');
+    }
+    final profile = Map<String, dynamic>.from(json['restaurant'] as Map);
+    profile['openingTime'] ??= '';
+    profile['closingTime'] ??= '';
+    profile['likesCount'] ??= 0;
+    final restaurant = RestaurantModel.fromJson(profile);
+    final items = (json['products'] as List? ?? [])
+        .whereType<Map>()
+        .map(
+          (item) => MenuItemModel.fromJson({
+            ...Map<String, dynamic>.from(item),
+            'rating': item['rating'] ?? 0,
+          }),
+        )
+        .toList();
+    final categories = (json['categories'] as List? ?? [])
+        .map((c) => c.toString())
+        .where((c) => c.trim().isNotEmpty && c != 'All')
+        .toSet();
+    categories.addAll(
+      items.map((item) => item.category).where((c) => c.trim().isNotEmpty),
+    );
+    final List<CouponModel>? parsedCoupons = json['coupons'] is List
+        ? (json['coupons'] as List)
+            .whereType<Map>()
+            .map((row) => CouponModel.fromJson(Map<String, dynamic>.from(row)))
+            .where((c) => c.showInProfile && c.isCurrentlyActive)
+            .toList()
+        : null;
+    return StorefrontData(
+      restaurant: restaurant,
+      categories: ['All', ...categories],
+      menuItems: items,
+      addOns: (json['addons'] as List? ?? [])
+          .whereType<Map>()
+          .map((a) => ExtraModel.fromJson(Map<String, dynamic>.from(a)))
+          .toList(),
+      banners: _filterBannersForChannel(
+        (json['banners'] as List? ?? [])
+            .whereType<Map>()
+            .map((b) => StorefrontBanner.fromJson(Map<String, dynamic>.from(b))),
+        isTableQr: isTableQr,
+      ),
+      isOnline: json['isOnline'] as bool? ?? restaurant.isStorefrontOnline,
+      themeColorHex:
+          (json['themeColorHex'] as num?)?.toInt() ??
+          restaurant.storefrontThemeColor,
+      themeColorEndHex:
+          (json['themeColorEndHex'] as num?)?.toInt() ??
+          restaurant.storefrontThemeColorEnd,
+      tableInfo: includeTableInfo && json['table'] is Map
+          ? StorefrontTableInfo.fromJson(
+              Map<String, dynamic>.from(json['table'] as Map),
+            )
+          : null,
+      rating: (profile['rating'] as num?)?.toDouble(),
+      reviewCount: profile['reviewCount']?.toString() ?? '',
+      deliveryEta: json['deliveryEta']?.toString() ?? '',
+      pickupEta: json['pickupEta']?.toString() ?? '',
+      coupons: parsedCoupons,
+    );
+  }
 
   List<StorefrontBanner> _filterBannersForChannel(
     Iterable<StorefrontBanner> banners, {
@@ -213,62 +364,10 @@ class StorefrontService {
         throw StateError('The restaurant menu is unavailable.');
       }
       final json = Map<String, dynamic>.from(response['data'] as Map);
-      if (json['restaurant'] is! Map) {
-        throw StateError('Restaurant profile is missing.');
-      }
-      final profile = Map<String, dynamic>.from(json['restaurant'] as Map);
-      profile['openingTime'] ??= '';
-      profile['closingTime'] ??= '';
-      profile['likesCount'] ??= 0;
-      final restaurant = RestaurantModel.fromJson(profile);
-      final items = (json['products'] as List? ?? [])
-          .whereType<Map>()
-          .map(
-            (item) => MenuItemModel.fromJson({
-              ...Map<String, dynamic>.from(item),
-              'rating': item['rating'] ?? 0,
-            }),
-          )
-          .toList();
-      final categories = (json['categories'] as List? ?? [])
-          .map((c) => c.toString())
-          .where((c) => c.trim().isNotEmpty && c != 'All')
-          .toSet();
-      categories.addAll(
-        items.map((item) => item.category).where((c) => c.trim().isNotEmpty),
-      );
-      final data = StorefrontData(
-        restaurant: restaurant,
-        categories: ['All', ...categories],
-        menuItems: items,
-        addOns: (json['addons'] as List? ?? [])
-            .whereType<Map>()
-            .map((a) => ExtraModel.fromJson(Map<String, dynamic>.from(a)))
-            .toList(),
-        banners: _filterBannersForChannel(
-          (json['banners'] as List? ?? [])
-              .whereType<Map>()
-              .map(
-                (b) => StorefrontBanner.fromJson(Map<String, dynamic>.from(b)),
-              ),
-          isTableQr: requestedTable.isNotEmpty,
-        ),
-        isOnline: json['isOnline'] as bool? ?? restaurant.isStorefrontOnline,
-        themeColorHex:
-            (json['themeColorHex'] as num?)?.toInt() ??
-            restaurant.storefrontThemeColor,
-        themeColorEndHex:
-            (json['themeColorEndHex'] as num?)?.toInt() ??
-            restaurant.storefrontThemeColorEnd,
-        tableInfo: json['table'] is Map
-            ? StorefrontTableInfo.fromJson(
-                Map<String, dynamic>.from(json['table'] as Map),
-              )
-            : null,
-        rating: (profile['rating'] as num?)?.toDouble(),
-        reviewCount: profile['reviewCount']?.toString() ?? '',
-        deliveryEta: json['deliveryEta']?.toString() ?? '',
-        pickupEta: json['pickupEta']?.toString() ?? '',
+      final data = _parseStorefrontPayload(
+        json,
+        isTableQr: requestedTable.isNotEmpty,
+        includeTableInfo: true,
       );
       if (requestedTable.isNotEmpty) {
         _verifiedTables.remove(tableKey);
@@ -279,13 +378,19 @@ class StorefrontService {
           }
         }
       }
-      final channelCacheKey = _brandCacheKey(
+      _cacheStorefrontData(
         cleanSlug,
+        data,
         isTableQr: requestedTable.isNotEmpty,
       );
-      _brandCache[channelCacheKey] = data.copyWith(clearTable: true);
-      if (_brandCache.length > 16) _brandCache.remove(_brandCache.keys.first);
-      cacheCategory(cleanSlug, restaurant.cuisineType);
+      unawaited(
+        _persistDiskSnapshot(
+          cleanSlug,
+          json,
+          isTableQr: requestedTable.isNotEmpty,
+        ),
+      );
+      cacheCategory(cleanSlug, data.restaurant.cuisineType);
       return data;
     } catch (apiError) {
       debugPrint('[StorefrontService] Primary API error: $apiError');
@@ -323,7 +428,18 @@ class StorefrontService {
           reviewCount: cached.reviewCount,
           deliveryEta: cached.deliveryEta,
           pickupEta: cached.pickupEta,
+          coupons: cached.coupons,
         );
+      }
+
+      // Fallback 1b: Persistent disk snapshot when offline/transient network failure on repeat visit
+      final diskSnapshot = await loadPersistentSnapshot(
+        cleanSlug,
+        isTableQr: requestedTable.isNotEmpty,
+      );
+      if (diskSnapshot != null) {
+        debugPrint('[StorefrontService] Serving from disk snapshot for $cleanSlug');
+        return diskSnapshot.copyWith(tableInfo: fallbackTable());
       }
 
       // Fallback 2: Local POS database

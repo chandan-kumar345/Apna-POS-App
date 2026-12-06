@@ -36,8 +36,18 @@ class SpeechRecognitionService extends ChangeNotifier {
   Timer? _silenceTimer;
   Timer? _speechTimeoutTimer;
   Timer? _nativeFinalTimer;
+  Timer? _retryListenTimer;
   int _generation = 0;
   bool _starting = false;
+  DateTime? _sessionStartedAt;
+  int _emptyRetryCount = 0;
+  bool _localeFallbackUsed = false;
+  bool _mobileSessionNeedsCancel = false;
+  List<stt.LocaleName>? _cachedLocales;
+
+  /// Enables platform SpeechToText callbacks inside headless unit tests.
+  @visibleForTesting
+  bool allowPlatformSpeechInTests = false;
 
   void setLocale(String locale) {
     _currentLocale = locale;
@@ -65,55 +75,62 @@ class SpeechRecognitionService extends ChangeNotifier {
   /// Start listening for voice input from default microphone
   Future<void> startListening({
     String? initialText,
-    Duration timeout = const Duration(seconds: 16),
+    Duration timeout = const Duration(seconds: 22),
   }) async {
     if (_starting) return;
-    // Stop any existing session
+    // Stop any existing session before starting a fresh listening cycle.
     final generation = ++_generation;
     _starting = true;
+    _retryListenTimer?.cancel();
     _silenceTimer?.cancel();
     _speechTimeoutTimer?.cancel();
     _nativeFinalTimer?.cancel();
-    _cleanupProcess();
+    _cleanupProcess(stopMobile: false);
+    _sessionStartedAt = DateTime.now();
+    _emptyRetryCount = 0;
+    _localeFallbackUsed = false;
     _status = SpeechStatus.idle;
     _liveTranscription = '';
 
-    // 1. Ensure microphone permission is granted on mobile devices
-    final hasPermission = await requestMicrophonePermission();
-    if (generation != _generation) return;
-    if (!hasPermission) {
-      _starting = false;
-      setError('Microphone access is off. Enable it in phone settings or type your order.');
-      return;
-    }
-
-    _status = SpeechStatus.listening;
-    _liveTranscription = initialText ?? '';
-    _audioLevel = 0.0;
-    _errorMessage = '';
-    notifyListeners();
-
-    if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
-      _starting = false;
-      return;
-    }
-
-    if (kIsWeb || defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
-      // Use on-device Android/iOS Speech-to-Text plugin
-      await _startMobileSpeechRecognition(generation);
-    } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
-      // Use Python Voice Engine with native PowerShell fallback on Windows
-      final pythonSuccess = await _tryStartPythonVoiceEngine();
-      if (!pythonSuccess) {
-        _cleanupProcess();
-        await _startWindowsNativeMicrophoneListener();
+    try {
+      // 1. Ensure microphone permission is granted on mobile devices
+      final hasPermission = await requestMicrophonePermission();
+      if (generation != _generation) return;
+      if (!hasPermission) {
+        setError('Microphone access is off. Enable it in phone settings or type your order.');
+        return;
       }
-    } else {
-      setError('Voice recognition is unavailable on this platform. Type your order instead.');
-    }
-    _starting = false;
-    if (generation == _generation && _status == SpeechStatus.listening) {
-      _speechTimeoutTimer = Timer(timeout, stopListening);
+
+      _status = SpeechStatus.listening;
+      _liveTranscription = initialText ?? '';
+      _audioLevel = 0.0;
+      _errorMessage = '';
+      notifyListeners();
+
+      if (!kIsWeb && !allowPlatformSpeechInTests && Platform.environment.containsKey('FLUTTER_TEST')) {
+        return;
+      }
+
+      if (kIsWeb || defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
+        // Use on-device Android/iOS Speech-to-Text plugin
+        await _startMobileSpeechRecognition(generation);
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+        // Use Python Voice Engine with native PowerShell fallback on Windows
+        final pythonSuccess = await _tryStartPythonVoiceEngine();
+        if (!pythonSuccess) {
+          _cleanupProcess(stopMobile: false);
+          await _startWindowsNativeMicrophoneListener();
+        }
+      } else {
+        setError('Voice recognition is unavailable on this platform. Type your order instead.');
+      }
+      if (generation == _generation && _status == SpeechStatus.listening) {
+        _speechTimeoutTimer = Timer(timeout, stopListening);
+      }
+    } finally {
+      if (generation == _generation) {
+        _starting = false;
+      }
     }
   }
 
@@ -126,32 +143,48 @@ class SpeechRecognitionService extends ChangeNotifier {
             debugPrint('[SpeechRecognitionService:Mobile] Status: $status');
             if (status == 'done' || status == 'notListening') {
               if (_starting || _status != SpeechStatus.listening) return;
-              // Some recognizers send notListening before their final result.
+              // Some recognizers send notListening before delivering their final result
+              // or immediately on quiet breath before the user starts speaking.
               final activeGeneration = _generation;
               _nativeFinalTimer?.cancel();
-              _nativeFinalTimer = Timer(const Duration(milliseconds: 120), () {
+              _nativeFinalTimer = Timer(const Duration(milliseconds: 450), () {
                 if (activeGeneration != _generation || !isListening) return;
                 if (_liveTranscription.trim().isNotEmpty) {
                   _onSpeechCompleted();
                 } else {
-                  _status = SpeechStatus.idle;
-                  _audioLevel = 0.0;
-                  notifyListeners();
+                  unawaited(_recoverOrFinishEmptyMobileSession(activeGeneration));
                 }
               });
             }
           },
           onError: (err) {
             if (_status != SpeechStatus.listening) return;
-            debugPrint('[SpeechRecognitionService:Mobile] Error: ${err.errorMsg}');
-            if (err.errorMsg == 'error_no_match' || err.errorMsg == 'error_speech_timeout') {
-              if (_liveTranscription.trim().isNotEmpty) {
-                _onSpeechCompleted();
-              } else {
-                setError('No speech detected. Tap the microphone to retry or type your order.');
-              }
+            final activeGeneration = _generation;
+            final msg = err.errorMsg;
+            debugPrint('[SpeechRecognitionService:Mobile] Error: $msg');
+            if (_liveTranscription.trim().isNotEmpty) {
+              _onSpeechCompleted();
+              return;
+            }
+            if ((msg == 'error_language_unavailable' || msg == 'error_language_not_supported') &&
+                !_localeFallbackUsed) {
+              _localeFallbackUsed = true;
+              unawaited(_relistenMobile(activeGeneration, forceSystemLocale: true));
+              return;
+            }
+            if (msg == 'error_no_match' ||
+                msg == 'error_speech_timeout' ||
+                msg == 'error_busy' ||
+                msg == 'error_recognizer_busy' ||
+                msg == 'error_client') {
+              unawaited(_recoverOrFinishEmptyMobileSession(
+                activeGeneration,
+                errorFallbackMessage: (msg == 'error_no_match' || msg == 'error_speech_timeout')
+                    ? 'No speech detected. Tap the microphone to retry or type your order.'
+                    : 'Voice recognition notice: $msg',
+              ));
             } else {
-              setError('Voice recognition notice: ${err.errorMsg}');
+              setError('Voice recognition notice: $msg');
             }
           },
         );
@@ -163,58 +196,136 @@ class SpeechRecognitionService extends ChangeNotifier {
       }
 
       if (_isSttInitialized) {
-        if (generation != _generation) return;
-        String? targetLocaleId;
-        try {
-          final locales = await _speechToText.locales();
-          if (_currentLocale == 'hi_IN' || _currentLocale == 'hinglish') {
-            final hiLocale = locales.where((l) => l.localeId.toLowerCase().startsWith('hi')).firstOrNull;
-            if (hiLocale != null) {
-              targetLocaleId = hiLocale.localeId;
-            } else {
-              final enInLocale = locales.where((l) => l.localeId.toLowerCase().replaceAll('-', '_') == 'en_in').firstOrNull;
-              targetLocaleId = enInLocale?.localeId;
-            }
-          } else if (_currentLocale == 'en_IN') {
-            final enInLocale = locales.where((l) => l.localeId.toLowerCase().replaceAll('-', '_') == 'en_in').firstOrNull;
-            targetLocaleId = enInLocale?.localeId;
-          }
-        } catch (e) {
-          debugPrint('[SpeechRecognitionService:Mobile] Locale check: $e');
-        }
-
-        await _speechToText.listen(
-          onResult: (result) {
-            if (generation != _generation || _status != SpeechStatus.listening) return;
-            final words = result.recognizedWords.trim();
-            if (words.isNotEmpty) {
-              _liveTranscription = words;
-              _audioLevel = 0.85;
-              notifyListeners();
-
-              if (result.finalResult) {
-                _onSpeechCompleted();
-              }
-            }
-          },
-          onSoundLevelChange: (level) {
-            if (generation != _generation || !isListening) return;
-            _audioLevel = ((level + 2) / 12).clamp(0.0, 1.0);
-            notifyListeners();
-          },
-          listenOptions: stt.SpeechListenOptions(
-            localeId: targetLocaleId,
-            listenMode: stt.ListenMode.dictation,
-            cancelOnError: false,
-            partialResults: true,
-            pauseFor: const Duration(milliseconds: 1150),
-            listenFor: const Duration(seconds: 30),
-          ),
-        ).timeout(const Duration(seconds: 12));
+        await _beginMobileListen(generation);
       }
     } catch (e) {
       debugPrint('[SpeechRecognitionService:Mobile] STT start failed: $e');
-      setError('Voice recognition could not start: $e');
+      if (generation == _generation) {
+        setError('Voice recognition could not start: $e');
+      }
+    }
+  }
+
+  Future<String?> _resolveMobileLocaleId() async {
+    try {
+      final locales = _cachedLocales ??= await _speechToText.locales();
+      if (_currentLocale == 'hi_IN') {
+        final hiLocale = locales.where((l) => l.localeId.toLowerCase().startsWith('hi')).firstOrNull;
+        if (hiLocale != null) return hiLocale.localeId;
+      }
+      if (_currentLocale == 'hinglish' || _currentLocale == 'en_IN' || _currentLocale == 'hi_IN') {
+        final enInLocale = locales.where((l) => l.localeId.toLowerCase().replaceAll('-', '_') == 'en_in').firstOrNull;
+        if (enInLocale != null) return enInLocale.localeId;
+        final hiLocale = locales.where((l) => l.localeId.toLowerCase().startsWith('hi')).firstOrNull;
+        if (_currentLocale == 'hinglish' && hiLocale != null) return hiLocale.localeId;
+      }
+    } catch (e) {
+      debugPrint('[SpeechRecognitionService:Mobile] Locale check: $e');
+    }
+    return null;
+  }
+
+  Future<void> _beginMobileListen(int generation, {bool forceSystemLocale = false}) async {
+    if (generation != _generation || _status != SpeechStatus.listening) return;
+    // Always cancel any prior speech_to_text listen cycle (even if native status
+    // already flipped to notListening) so its internal pause timer cannot fire late.
+    if (_mobileSessionNeedsCancel && _isSttInitialized) {
+      _mobileSessionNeedsCancel = false;
+      try {
+        await _speechToText.cancel().timeout(const Duration(milliseconds: 500), onTimeout: () {});
+      } catch (_) {}
+    }
+    if (generation != _generation || _status != SpeechStatus.listening) return;
+
+    final targetLocaleId = forceSystemLocale ? null : await _resolveMobileLocaleId();
+    if (generation != _generation || _status != SpeechStatus.listening) return;
+
+    _mobileSessionNeedsCancel = true;
+    var adjustedPauseForSpeech = false;
+    await _speechToText.listen(
+      onResult: (result) {
+        if (generation != _generation || _status != SpeechStatus.listening) return;
+        final words = result.recognizedWords.trim();
+        if (words.isNotEmpty) {
+          _nativeFinalTimer?.cancel();
+          _liveTranscription = words;
+          _audioLevel = 0.85;
+          notifyListeners();
+
+          if (!adjustedPauseForSpeech && !result.finalResult) {
+            adjustedPauseForSpeech = true;
+            try {
+              if (_speechToText.isListening) {
+                _speechToText.changePauseFor(const Duration(milliseconds: 2300));
+              }
+            } catch (_) {}
+          }
+
+          if (result.finalResult) {
+            _onSpeechCompleted();
+          }
+        }
+      },
+      onSoundLevelChange: (level) {
+        if (generation != _generation || !isListening) return;
+        _audioLevel = ((level + 2) / 12).clamp(0.0, 1.0);
+        notifyListeners();
+      },
+      listenOptions: stt.SpeechListenOptions(
+        localeId: targetLocaleId,
+        listenMode: stt.ListenMode.dictation,
+        cancelOnError: false,
+        partialResults: true,
+        // Keep the initial speech window generous so the mic doesn't close before
+        // the user starts speaking; changePauseFor tightens it once words begin.
+        pauseFor: const Duration(seconds: 6),
+        listenFor: const Duration(seconds: 30),
+      ),
+    ).timeout(const Duration(seconds: 12));
+  }
+
+  Future<void> _relistenMobile(int generation, {bool forceSystemLocale = false}) async {
+    if (generation != _generation || _status != SpeechStatus.listening) return;
+    try {
+      await _beginMobileListen(generation, forceSystemLocale: forceSystemLocale);
+    } catch (e) {
+      debugPrint('[SpeechRecognitionService:Mobile] Relisten failed: $e');
+      if (generation == _generation && _status == SpeechStatus.listening) {
+        setError('Voice recognition could not continue: $e');
+      }
+    }
+  }
+
+  Future<void> _recoverOrFinishEmptyMobileSession(
+    int generation, {
+    String? errorFallbackMessage,
+  }) async {
+    if (generation != _generation || _status != SpeechStatus.listening) return;
+    if (_liveTranscription.trim().isNotEmpty) {
+      _onSpeechCompleted();
+      return;
+    }
+    final started = _sessionStartedAt;
+    final elapsedMs = started == null
+        ? 99999
+        : DateTime.now().difference(started).inMilliseconds;
+    if (elapsedMs < 7500 && _emptyRetryCount < 3) {
+      _emptyRetryCount++;
+      _retryListenTimer?.cancel();
+      _retryListenTimer = Timer(const Duration(milliseconds: 160), () {
+        if (generation != _generation || _status != SpeechStatus.listening) return;
+        unawaited(_relistenMobile(generation, forceSystemLocale: _localeFallbackUsed));
+      });
+      return;
+    }
+    if (errorFallbackMessage != null) {
+      setError(errorFallbackMessage);
+    } else {
+      _speechTimeoutTimer?.cancel();
+      _cleanupProcess();
+      _status = SpeechStatus.idle;
+      _audioLevel = 0.0;
+      notifyListeners();
     }
   }
 
@@ -316,9 +427,9 @@ try {
   exit 0;
 }
 
-$engine.InitialSilenceTimeout = [TimeSpan]::FromSeconds(5);
-$engine.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(700);
-$engine.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromMilliseconds(700);
+$engine.InitialSilenceTimeout = [TimeSpan]::FromSeconds(8);
+$engine.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(1100);
+$engine.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromMilliseconds(1100);
 $engine.BabbleTimeout = [TimeSpan]::FromMilliseconds(0);
 
 $grammar = New-Object System.Speech.Recognition.DictationGrammar;
@@ -406,6 +517,7 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
   /// Automatically triggered when speech recognition finishes or silence is detected (Google Voice Search style)
   void _onSpeechCompleted() {
     _nativeFinalTimer?.cancel();
+    _retryListenTimer?.cancel();
     _silenceTimer?.cancel();
     _speechTimeoutTimer?.cancel();
     _cleanupProcess();
@@ -417,10 +529,10 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
     }
   }
 
-  /// Restarts silence debounce timer: triggers execution 1150ms after user stops speaking
+  /// Restarts silence debounce timer: triggers execution 1400ms after user stops speaking
   void _restartSilenceTimer() {
     _silenceTimer?.cancel();
-    _silenceTimer = Timer(const Duration(milliseconds: 1150), () {
+    _silenceTimer = Timer(const Duration(milliseconds: 1400), () {
       if (_status == SpeechStatus.listening && _liveTranscription.isNotEmpty) {
         _onSpeechCompleted();
       }
@@ -438,15 +550,12 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
   /// Stop listening and finalize captured speech
   void stopListening() {
     _nativeFinalTimer?.cancel();
+    _retryListenTimer?.cancel();
     _generation++;
     _starting = false;
     _silenceTimer?.cancel();
     _speechTimeoutTimer?.cancel();
     _cleanupProcess();
-
-    if (_speechToText.isListening) {
-      _speechToText.stop();
-    }
 
     if (_status == SpeechStatus.listening) {
       _audioLevel = 0.0;
@@ -455,10 +564,13 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
     }
   }
 
-  void _cleanupProcess() {
+  void _cleanupProcess({bool stopMobile = true}) {
     try {
-      if (_speechToText.isListening) {
-        _speechToText.stop();
+      if (stopMobile && _mobileSessionNeedsCancel && _isSttInitialized) {
+        _mobileSessionNeedsCancel = false;
+        // cancel() always tears down speech_to_text's internal pause/final timers,
+        // even when native recognition has already transitioned out of isListening.
+        unawaited(_speechToText.cancel().catchError((_) {}));
       }
       _stdoutSub?.cancel();
       _activeProcess?.kill();
@@ -467,9 +579,18 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
     _activeProcess = null;
   }
 
+  /// Resets cached plugin state between headless Flutter tests.
+  @visibleForTesting
+  void resetPluginStateForTesting() {
+    _isSttInitialized = false;
+    _mobileSessionNeedsCancel = false;
+    _cachedLocales = null;
+  }
+
   /// Reset speech state
   void reset() {
     _nativeFinalTimer?.cancel();
+    _retryListenTimer?.cancel();
     _generation++;
     _starting = false;
     _silenceTimer?.cancel();
@@ -485,6 +606,8 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
 
   /// Set error
   void setError(String error) {
+    _nativeFinalTimer?.cancel();
+    _retryListenTimer?.cancel();
     _silenceTimer?.cancel();
     _speechTimeoutTimer?.cancel();
     _cleanupProcess();
@@ -497,6 +620,8 @@ if ($res -ne $null -and $res.Confidence -ge 0.18 -and $res.Text.Trim().Length -g
 
   @override
   void dispose() {
+    _nativeFinalTimer?.cancel();
+    _retryListenTimer?.cancel();
     _silenceTimer?.cancel();
     _speechTimeoutTimer?.cancel();
     _cleanupProcess();

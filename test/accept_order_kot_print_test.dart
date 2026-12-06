@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/core/models/menu_item_model.dart';
@@ -216,6 +217,37 @@ void main() {
       expect(result, isFalse);
       expect(printCalls, 0);
       expect(order.items.first.kotQuantity, 0);
+    });
+
+    test('deduplicates concurrent printKotIfConnected calls for the same order', () async {
+      final gate = Completer<void>();
+      int printCalls = 0;
+      printer.testAutoPrintIsConnected = () async => true;
+      printer.testAutoPrintKot = (order, restaurant, kotNumber) async {
+        printCalls++;
+        await gate.future;
+        return true;
+      };
+
+      final order = _sampleOrder(
+        id: 'sf_concurrent',
+        orderNumber: 'SF-303',
+        orderSource: 'storefront',
+      ).copyWith(status: OrderStatus.preparing);
+
+      final firstFuture = printer.printKotIfConnected(
+        order: order,
+        restaurant: db.restaurant,
+      );
+      final secondResult = await printer.printKotIfConnected(
+        order: order,
+        restaurant: db.restaurant,
+      );
+      expect(secondResult, isFalse);
+
+      gate.complete();
+      expect(await firstFuture, isTrue);
+      expect(printCalls, 1);
     });
   });
 

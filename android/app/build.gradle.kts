@@ -1,9 +1,18 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
+}
+
+val uploadKeyProperties = rootProject.file("key.properties").takeIf { it.isFile }
+    ?: File(System.getProperty("user.home"), ".android/apnapos-upload/signing.properties")
+val uploadSigning = Properties().apply {
+    if (uploadKeyProperties.isFile) uploadKeyProperties.inputStream().use { load(it) }
 }
 
 android {
@@ -31,11 +40,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (uploadKeyProperties.isFile) {
+            create("upload") {
+                storeFile = file(uploadSigning.getProperty("storeFile"))
+                storePassword = uploadSigning.getProperty("storePassword")
+                keyAlias = uploadSigning.getProperty("keyAlias")
+                keyPassword = uploadSigning.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (uploadKeyProperties.isFile) "upload" else "debug")
         }
     }
 }

@@ -29,6 +29,22 @@ import 'features/super_admin/widgets/super_admin_layout.dart';
 import 'features/storefront/screens/customer_storefront_screen.dart';
 import 'features/pos/widgets/chotu_assistant_overlay_screen.dart';
 
+/// Resolve API base URL immediately and warm Firebase in background so public
+/// Online Storefront and Table QR links render and fetch on frame 1.
+Future<void> _initializePublicStorefrontServices() async {
+  await ApiEndpoints.initialize().catchError((Object e) {
+    debugPrint('Storefront ApiEndpoints init error: $e');
+  });
+  unawaited(
+    Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    ).catchError((Object e) {
+      debugPrint('Storefront background Firebase init info: $e');
+      return Firebase.app();
+    }),
+  );
+}
+
 /// Restore the local session behind the already visible splash. Server probing,
 /// audio and notifications do not hold up entry into an offline-ready POS.
 Future<void> _initializeAppServices({bool waitForEndpoint = false}) async {
@@ -162,7 +178,7 @@ void main() async {
   Uri? merchantWebLocation;
   Widget initialHome;
     if (kIsWeb && webStoreParams != null && webStoreParams.slug.isNotEmpty) {
-      await _initializeAppServices(waitForEndpoint: true);
+      await _initializePublicStorefrontServices();
       initialHome = CustomerStorefrontScreen(
         slug: webStoreParams.slug,
         tableCode: webStoreParams.tableCode,

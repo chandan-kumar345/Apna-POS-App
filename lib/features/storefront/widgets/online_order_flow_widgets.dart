@@ -1250,7 +1250,10 @@ class _OnlineLoginModalSheetState extends State<OnlineLoginModalSheet> {
                   ),
                   child: TextField(
                     controller: _otpController,
+                    autofocus: true,
                     keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    textInputAction: TextInputAction.next,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
                       LengthLimitingTextInputFormatter(6),

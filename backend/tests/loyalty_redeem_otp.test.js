@@ -253,4 +253,67 @@ describe('Loyalty Redeem OTP Meta Dispatch, Failure Propagation & Webhook Tracki
     expect(notif.metadata.whatsappErrorCode).toBe('130429');
     expect(notif.metadata.whatsappError).toContain('too many messages sent');
   });
+
+  test('5. Fast lean verify-otp validates sent OTP, /redeem clears activeOtp atomically, and blocks replay', async () => {
+    process.env.NODE_ENV = 'production';
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        messaging_product: 'whatsapp',
+        messages: [{ id: 'wamid.otp_verify_fast_1' }],
+      }),
+    });
+
+    const sendRes = await request(app)
+      .post('/api/v1/loyalty/send-otp')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        phone: '+91 9876501234',
+        stageId: 'cashback_custom',
+        amountToRedeem: 50,
+      });
+
+    expect(sendRes.status).toBe(200);
+    const [, reqInit] = global.fetch.mock.calls[0];
+    const body = JSON.parse(reqInit.body);
+    const sentOtp = body.template.components[0].parameters[0].text;
+    expect(sentOtp).toMatch(/^\d{4}$/);
+
+    const badVerifyRes = await request(app)
+      .post('/api/v1/loyalty/verify-otp')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ phone: '+91 9876501234', otp: '0000' });
+    expect(badVerifyRes.status).toBe(400);
+
+    const verifyRes = await request(app)
+      .post('/api/v1/loyalty/verify-otp')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ phone: '+91 9876501234', otp: sentOtp });
+
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.data.verified).toBe(true);
+    expect(verifyRes.body.data.discountAmount).toBe(50);
+
+    const redeemRes = await request(app)
+      .post('/api/v1/loyalty/redeem')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        phone: '+91 9876501234',
+        orderId: `ord_verify_fast_${Date.now()}`,
+        stageId: 'cashback_custom',
+        discountAmount: 50,
+        pointsToRedeem: 50,
+      });
+    expect(redeemRes.status).toBe(200);
+
+    const profile = await CustomerLoyalty.findOne({ businessId, customerPhone: '9876501234' }).lean();
+    expect(profile.activeOtp).toBeNull();
+
+    const replayRes = await request(app)
+      .post('/api/v1/loyalty/verify-otp')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ phone: '+91 9876501234', otp: sentOtp });
+    expect(replayRes.status).toBe(400);
+  });
 });

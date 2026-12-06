@@ -64,6 +64,8 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
   final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
   int _resendTimerSeconds = 60;
   Timer? _countdownTimer;
+  bool _isSendingOtp = false;
+  bool _isVerifyingOtp = false;
 
   // Step 8 & 9 Inputs
   final TextEditingController _deliveryInstructionsController = TextEditingController();
@@ -301,40 +303,69 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
   }
 
   Future<void> _handleSendOtp() async {
+    if (_isSendingOtp) return;
     final phone = _phoneController.text.trim();
     if (phone.length < 10) {
       _showSnackbar('Please enter a valid 10-digit mobile number');
       return;
     }
+    setState(() => _isSendingOtp = true);
     try {
       await _customerService.sendOtp(phone, restaurantId: widget.restaurant.id);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
+        setState(() => _isSendingOtp = false);
         _showSnackbar('WhatsApp could not send the code. Please retry later.');
+      }
       return;
     }
     if (!mounted) return;
+    for (final c in _otpControllers) {
+      c.clear();
+    }
+    setState(() => _isSendingOtp = false);
     _startOtpTimer();
     _navigateToStep(6); // Enter OTP
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _otpFocusNodes.isNotEmpty) {
+        _otpFocusNodes[0].requestFocus();
+      }
+    });
   }
 
   Future<void> _handleVerifyOtp() async {
+    if (_isVerifyingOtp) return;
     final otp = _otpControllers.map((c) => c.text.trim()).join();
     if (otp.length < 6) {
       _showSnackbar('Please enter the 6-digit verification code');
       return;
     }
-    final customer = await _customerService.verifyOtp(_phoneController.text.trim(), otp, restaurantId: widget.restaurant.id);
-    if (customer != null && mounted) {
-      setState(() {
-        _currentCustomer = customer;
-        if (customer.addresses.isNotEmpty) {
-          _selectedAddress = customer.addresses.first;
-        }
-      });
-      _navigateToStep(7); // User Profile Created
-    } else {
-      _showSnackbar('Code incorrect or expired. Check WhatsApp or request a new code.');
+    setState(() => _isVerifyingOtp = true);
+    try {
+      final customer = await _customerService.verifyOtp(
+        _phoneController.text.trim(),
+        otp,
+        restaurantId: widget.restaurant.id,
+      );
+      if (!mounted) return;
+      if (customer != null) {
+        setState(() {
+          _isVerifyingOtp = false;
+          _currentCustomer = customer;
+          if (customer.addresses.isNotEmpty) {
+            _selectedAddress = customer.addresses.first;
+          }
+        });
+        _navigateToStep(7); // User Profile Created
+      } else {
+        setState(() => _isVerifyingOtp = false);
+        _showSnackbar('Code incorrect or expired. Check WhatsApp or request a new code.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isVerifyingOtp = false);
+        _showSnackbar('Code incorrect or expired. Check WhatsApp or request a new code.');
+      }
     }
   }
 
@@ -2463,7 +2494,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: _handleSendOtp,
+              onPressed: _isSendingOtp ? null : _handleSendOtp,
               style: ElevatedButton.styleFrom(
                 backgroundColor: widget.themeColor,
                 foregroundColor: Colors.white,
@@ -2471,14 +2502,23 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
                 elevation: 3,
                 shadowColor: widget.themeColor.withValues(alpha: 0.4),
               ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('Send OTP', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
-                  SizedBox(width: 6),
-                  Icon(Icons.arrow_forward_rounded, size: 18),
-                ],
-              ),
+              child: _isSendingOtp
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text('Send OTP', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+                        SizedBox(width: 6),
+                        Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
+                    ),
             ),
           ),
 
@@ -2562,18 +2602,52 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
                   child: TextField(
                     controller: _otpControllers[idx],
                     focusNode: _otpFocusNodes[idx],
+                    autofocus: idx == 0,
                     keyboardType: TextInputType.number,
+                    autofillHints: idx == 0 ? const [AutofillHints.oneTimeCode] : null,
+                    textInputAction: idx < 5 ? TextInputAction.next : TextInputAction.done,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     textAlign: TextAlign.center,
-                    maxLength: 1,
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
                     decoration: const InputDecoration(counterText: '', border: InputBorder.none),
+                    onSubmitted: idx == 5 ? (_) => _handleVerifyOtp() : null,
                     onChanged: (val) {
-                      if (val.isNotEmpty && idx < 5) {
-                        _otpFocusNodes[idx + 1].requestFocus();
-                      } else if (val.isEmpty && idx > 0) {
+                      final digits = val.replaceAll(RegExp(r'\D'), '');
+                      if (digits.length > 1) {
+                        final startIdx = digits.length >= 6 ? 0 : idx;
+                        for (int offset = 0; offset < digits.length && (startIdx + offset) < 6; offset++) {
+                          final ch = digits[offset];
+                          _otpControllers[startIdx + offset].value = TextEditingValue(
+                            text: ch,
+                            selection: const TextSelection.collapsed(offset: 1),
+                          );
+                        }
+                        final nextIdx = startIdx + digits.length;
+                        if (nextIdx < 6) {
+                          _otpFocusNodes[nextIdx].requestFocus();
+                        } else {
+                          _otpFocusNodes[5].unfocus();
+                        }
+                      } else if (digits.length == 1) {
+                        if (_otpControllers[idx].text != digits) {
+                          _otpControllers[idx].value = TextEditingValue(
+                            text: digits,
+                            selection: const TextSelection.collapsed(offset: 1),
+                          );
+                        }
+                        if (idx < 5) {
+                          _otpFocusNodes[idx + 1].requestFocus();
+                        } else {
+                          _otpFocusNodes[5].unfocus();
+                        }
+                      } else if (idx > 0) {
                         _otpFocusNodes[idx - 1].requestFocus();
                       }
                       setState(() {});
+                      final fullOtp = _otpControllers.map((c) => c.text.trim()).join();
+                      if (fullOtp.length == 6 && !_isVerifyingOtp) {
+                        _handleVerifyOtp();
+                      }
                     },
                   ),
                 ),
@@ -2590,7 +2664,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
                   style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
                 )
               : TextButton(
-                  onPressed: _handleSendOtp,
+                  onPressed: _isSendingOtp ? null : _handleSendOtp,
                   child: Text(
                     'Resend OTP',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: widget.themeColor),
@@ -2604,7 +2678,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: _handleVerifyOtp,
+              onPressed: _isVerifyingOtp ? null : _handleVerifyOtp,
               style: ElevatedButton.styleFrom(
                 backgroundColor: widget.themeColor,
                 foregroundColor: Colors.white,
@@ -2612,7 +2686,16 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
                 elevation: 3,
                 shadowColor: widget.themeColor.withValues(alpha: 0.4),
               ),
-              child: const Text('Verify & Login', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+              child: _isVerifyingOtp
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Text('Verify & Login', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
             ),
           ),
         ],

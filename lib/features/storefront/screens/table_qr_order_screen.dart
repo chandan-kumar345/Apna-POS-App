@@ -781,8 +781,10 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                       key: const ValueKey('table-otp'),
                       controller: _code,
                       enabled: !working,
+                      autofocus: true,
                       keyboardType: TextInputType.number,
                       autofillHints: const [AutofillHints.oneTimeCode],
+                      textInputAction: TextInputAction.next,
                       inputFormatters: [
                         FilteringTextInputFormatter.digitsOnly,
                         LengthLimitingTextInputFormatter(6),
@@ -1270,6 +1272,7 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                     selectedColor: _blue,
                     labelStyle: TextStyle(
                       color: _category == category ? Colors.white : _ink,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                     ),
                     shape: const StadiumBorder(),

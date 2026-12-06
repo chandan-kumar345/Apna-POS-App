@@ -352,7 +352,8 @@ class StorefrontHomeCategoriesGrid extends StatelessWidget {
             const columns = 3;
             const spacing = 10.0;
             final cardWidth = (constraints.maxWidth - (spacing * 2)) / columns;
-            final cardHeight = (cardWidth * 1.06).clamp(108.0, 144.0);
+            final minCardHeight = (cardWidth * 0.98).clamp(96.0, 132.0);
+            final imageHeight = (cardWidth * 0.56).clamp(50.0, 72.0);
             final rowCount = (displayCategories.length / columns).ceil();
 
             return Column(
@@ -361,52 +362,56 @@ class StorefrontHomeCategoriesGrid extends StatelessWidget {
                   padding: EdgeInsets.only(
                     bottom: rowIndex < rowCount - 1 ? spacing : 0,
                   ),
-                  child: Row(
-                    children: List.generate(columns, (colIndex) {
-                      final itemIndex = rowIndex * columns + colIndex;
-                      final rightGap = colIndex < columns - 1 ? spacing : 0.0;
-                      if (itemIndex >= displayCategories.length) {
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: List.generate(columns, (colIndex) {
+                        final itemIndex = rowIndex * columns + colIndex;
+                        final rightGap = colIndex < columns - 1 ? spacing : 0.0;
+                        if (itemIndex >= displayCategories.length) {
+                          return Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(right: rightGap),
+                              child: const SizedBox.shrink(),
+                            ),
+                          );
+                        }
+
+                        final category = displayCategories[itemIndex];
+                        final isSelected =
+                            normalizedSelected.isNotEmpty &&
+                            normalizedSelected != 'all' &&
+                            normalizedSelected == category.trim().toLowerCase();
+                        final imageUrl = resolveStorefrontCategoryImageUrl(
+                          category,
+                          menuItems,
+                          seed: itemIndex,
+                        );
+                        final cutoutAsset = resolveStorefrontCategoryFallbackAsset(
+                          category,
+                          seed: itemIndex,
+                        );
+
                         return Expanded(
                           child: Padding(
                             padding: EdgeInsets.only(right: rightGap),
-                            child: const SizedBox.shrink(),
-                          ),
-                        );
-                      }
-
-                      final category = displayCategories[itemIndex];
-                      final isSelected =
-                          normalizedSelected.isNotEmpty &&
-                          normalizedSelected != 'all' &&
-                          normalizedSelected == category.trim().toLowerCase();
-                      final imageUrl = resolveStorefrontCategoryImageUrl(
-                        category,
-                        menuItems,
-                        seed: itemIndex,
-                      );
-                      final cutoutAsset = resolveStorefrontCategoryFallbackAsset(
-                        category,
-                        seed: itemIndex,
-                      );
-
-                      return Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(right: rightGap),
-                          child: SizedBox(
-                            height: cardHeight,
-                            child: _CategoryImageCard(
-                              key: ValueKey('home_category_card_$category'),
-                              label: category,
-                              imageUrl: imageUrl,
-                              cutoutAsset: cutoutAsset,
-                              isSelected: isSelected,
-                              accentColor: accentColor,
-                              onTap: () => onSelectCategory(category),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: minCardHeight),
+                              child: _CategoryImageCard(
+                                key: ValueKey('home_category_card_$category'),
+                                label: category,
+                                imageUrl: imageUrl,
+                                cutoutAsset: cutoutAsset,
+                                imageHeight: imageHeight,
+                                isSelected: isSelected,
+                                accentColor: accentColor,
+                                onTap: () => onSelectCategory(category),
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }),
+                        );
+                      }),
+                    ),
                   ),
                 );
               }),
@@ -422,6 +427,7 @@ class _CategoryImageCard extends StatelessWidget {
   final String label;
   final String imageUrl;
   final String cutoutAsset;
+  final double imageHeight;
   final bool isSelected;
   final Color accentColor;
   final VoidCallback onTap;
@@ -431,6 +437,7 @@ class _CategoryImageCard extends StatelessWidget {
     required this.label,
     required this.imageUrl,
     required this.cutoutAsset,
+    required this.imageHeight,
     required this.isSelected,
     required this.accentColor,
     required this.onTap,
@@ -477,10 +484,12 @@ class _CategoryImageCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(18),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(7, 8, 7, 9),
+            padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Expanded(
+                SizedBox(
+                  height: imageHeight,
                   child: Center(
                     child: _buildCategoryMedia(),
                   ),
@@ -488,12 +497,11 @@ class _CategoryImageCard extends StatelessWidget {
                 const SizedBox(height: 5),
                 Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                     color: isSelected ? accentColor : const Color(0xFF0F172A),
                     height: 1.15,
                   ),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:apna_pos/core/database/database_service.dart';
@@ -42,10 +43,17 @@ void main() {
     tearDown(() {
       ApiClient().dio.httpClientAdapter = oldAdapter;
       ApiClient().dio.interceptors.addAll(oldInterceptors);
+      speechService.allowPlatformSpeechInTests = false;
       speechService.reset();
+      speechService.resetPluginStateForTesting();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
             const MethodChannel('flutter.baseflow.com/permissions/methods'),
+            null,
+          );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugin.csdcorp.com/speech_to_text'),
             null,
           );
     });
@@ -65,6 +73,91 @@ void main() {
       expect(speechService.status, SpeechStatus.done);
       expect(speechService.isListening, false);
     });
+
+    testWidgets(
+      'Mobile STT uses 6s initial pauseFor, survives premature notListening, and captures delayed command',
+      (WidgetTester tester) async {
+        const sttChannel = MethodChannel('plugin.csdcorp.com/speech_to_text');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final listenCalls = <Map<String, dynamic>>[];
+
+        messenger.setMockMethodCallHandler(sttChannel, (call) async {
+          switch (call.method) {
+            case 'initialize':
+              return true;
+            case 'locales':
+              return ['en_IN:English (India)', 'hi_IN:Hindi (India)'];
+            case 'listen':
+              listenCalls.add(Map<String, dynamic>.from(call.arguments as Map));
+              return true;
+            case 'stop':
+            case 'cancel':
+              return true;
+            default:
+              return true;
+          }
+        });
+
+        Future<void> emitStt(String method, String arg) async {
+          final encoded = const StandardMethodCodec().encodeMethodCall(
+            MethodCall(method, arg),
+          );
+          await messenger.handlePlatformMessage(
+            sttChannel.name,
+            encoded,
+            (_) {},
+          );
+        }
+
+        speechService.allowPlatformSpeechInTests = true;
+        await speechService.startListening(timeout: const Duration(seconds: 25));
+
+        expect(speechService.isListening, isTrue);
+        expect(listenCalls, hasLength(1));
+        expect(listenCalls.first['pauseFor'], 6000);
+        expect(listenCalls.first['listenFor'], 30000);
+        expect(listenCalls.first['localeId'], 'en_IN');
+
+        // Simulate Android prematurely emitting notListening before user starts speaking
+        await emitStt('notifyStatus', 'notListening');
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // Mic MUST remain active and automatically re-arm listen() instead of shutting off!
+        expect(speechService.isListening, isTrue);
+        expect(listenCalls.length, greaterThanOrEqualTo(2));
+
+        // User starts speaking later (> 2s) and sends KOT command
+        await tester.pump(const Duration(seconds: 2));
+        expect(speechService.isListening, isTrue);
+
+        await emitStt(
+          'textRecognition',
+          jsonEncode({
+            'alternates': [
+              {'recognizedWords': 'kot', 'confidence': 0.9},
+            ],
+            'resultType': 0,
+          }),
+        );
+        expect(speechService.isListening, isTrue);
+        expect(speechService.liveTranscription, 'kot');
+
+        await emitStt(
+          'textRecognition',
+          jsonEncode({
+            'alternates': [
+              {'recognizedWords': 'kot nikal do', 'confidence': 0.95},
+            ],
+            'resultType': 2,
+          }),
+        );
+        expect(speechService.status, SpeechStatus.done);
+        expect(speechService.liveTranscription, 'kot nikal do');
+        await tester.pump();
+      },
+    );
 
     test(
       'restarting speech discards old words without submitting them again',

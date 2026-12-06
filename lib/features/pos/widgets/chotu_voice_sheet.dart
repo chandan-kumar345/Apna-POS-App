@@ -32,10 +32,10 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
   static const _muted = Color(0xFF64748B);
   static const _blue = Color(0xFF0B6BFF);
   static const _blueEnd = Color(0xFF2386FF);
-  static const _panelColor = Color(0xF5EFF5FD);
-  static const _insetBg = Color(0xFFE7EFFA);
-  static const _insetBorder = Color(0xFFD3E0F2);
-  static const _shadowDark = Color(0xFFA9BDD9);
+  static const _panelColor = Color(0xF6F3F7FD);
+  static const _insetBg = Color(0xFFEAF0F9);
+  static const _insetBorder = Color(0xFFD4E0F0);
+  static const _shadowDark = Color(0xFF9FB4CE);
   static const _emerald = Color(0xFF16A34A);
   static const _amber = Color(0xFFB45309);
 
@@ -47,7 +47,6 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
   bool _sending = false;
   bool _needsAttention = false;
   bool _appActive = true;
-  bool? _printerConnected;
   bool? _kotPrinted;
   bool _printerNotConnected = false;
   String? _lastTurnStatus;
@@ -59,29 +58,19 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
   bool get _ready => _chotu.availability == ChotuAvailability.ready;
   bool get _busy => _sending || _chotu.isProcessing;
 
-  List<BoxShadow> get _extrudedShadows => [
+  List<BoxShadow> get _panelShadows => [
         BoxShadow(
-          color: _shadowDark.withValues(alpha: 0.45),
-          blurRadius: 18,
-          offset: const Offset(5, 8),
-        ),
-        BoxShadow(
-          color: Colors.white.withValues(alpha: 0.96),
-          blurRadius: 12,
-          offset: const Offset(-4, -4),
+          color: const Color(0xFF0D172A).withValues(alpha: 0.11),
+          blurRadius: 10,
+          offset: const Offset(0, 4),
         ),
       ];
 
   List<BoxShadow> get _pillShadows => [
         BoxShadow(
-          color: _shadowDark.withValues(alpha: 0.36),
-          blurRadius: 8,
-          offset: const Offset(2, 3),
-        ),
-        BoxShadow(
-          color: Colors.white.withValues(alpha: 0.95),
-          blurRadius: 6,
-          offset: const Offset(-2, -2),
+          color: _shadowDark.withValues(alpha: 0.20),
+          blurRadius: 4,
+          offset: const Offset(0, 1.5),
         ),
       ];
 
@@ -139,11 +128,6 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
     }
   }
 
-  Future<void> _refreshPrinterStatus() async {
-    final connected = await _chotu.hasConnectedPrinter();
-    if (mounted) setState(() => _printerConnected = connected);
-  }
-
   Future<void> _connect({bool force = false}) async {
     setState(() {
       _checking = true;
@@ -166,7 +150,6 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
       return;
     }
     if (!mounted) return;
-    unawaited(_refreshPrinterStatus());
     await _chotu.checkBackendHealth(force: force);
     if (!mounted) return;
     setState(() => _checking = false);
@@ -190,7 +173,7 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
       _kotPrinted = null;
       _printerNotConnected = false;
     });
-    await _speech.startListening();
+    await _speech.startListening(timeout: const Duration(seconds: 25));
   }
 
   Future<void> _activationOption(String value) async {
@@ -259,11 +242,6 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
         _printerNotConnected = result?['printerNotConnected'] == true;
         _needsAttention = status != 'completed' && status != 'answered';
       });
-      if (_kotPrinted == true) {
-        _printerConnected = true;
-      } else if (_printerNotConnected) {
-        _printerConnected = false;
-      }
       if (status == 'completed' || status == 'answered') {
         widget.onTranscriptionUpdated?.call();
       }
@@ -389,70 +367,27 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
     );
   }
 
-  Widget _buildConfirmOrQuickStrip() {
-    if (!_ready || _checking || _startupError != null || _busy) {
+  Widget _buildConfirmationStrip() {
+    if (!_ready ||
+        _checking ||
+        _startupError != null ||
+        _busy ||
+        _lastTurnStatus != 'needs_confirmation') {
       return const SizedBox.shrink();
     }
-    if (_lastTurnStatus == 'needs_confirmation') {
-      if (_lastPending == 'clear') {
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildNeumorphicChip(
-                label: 'Confirm Clear',
-                icon: Icons.check_rounded,
-                accent: _amber,
-                filled: true,
-                onTap: () => unawaited(_send('confirm clear cart')),
-              ),
-              _buildNeumorphicChip(
-                label: 'Cancel',
-                icon: Icons.close_rounded,
-                accent: _muted,
-                onTap: () => unawaited(_send('cancel')),
-              ),
-            ],
-          ),
-        );
-      }
-      final askFinal =
-          (_reply ?? '').toLowerCase().contains('receive hua') ||
-          (_reply ?? '').toLowerCase().contains('haan confirm');
+    if (_lastPending == 'clear') {
       return Padding(
-        padding: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.only(top: 10),
         child: Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (askFinal)
-              _buildNeumorphicChip(
-                label: 'Confirm Payment',
-                icon: Icons.verified_rounded,
-                accent: _emerald,
-                filled: true,
-                onTap: () => unawaited(_send('haan confirm')),
-              ),
             _buildNeumorphicChip(
-              label: 'Cash Received',
-              icon: Icons.payments_rounded,
-              accent: _emerald,
-              filled: !askFinal,
-              onTap: () => unawaited(_send('Cash payment received, settle bill')),
-            ),
-            _buildNeumorphicChip(
-              label: 'UPI Received',
-              icon: Icons.qr_code_2_rounded,
-              accent: _blue,
-              onTap: () => unawaited(_send('UPI payment received, settle bill')),
-            ),
-            _buildNeumorphicChip(
-              label: 'Card Received',
-              icon: Icons.credit_card_rounded,
-              accent: _blue,
-              onTap: () => unawaited(_send('Card payment received, settle bill')),
+              label: 'Confirm Clear',
+              icon: Icons.check_rounded,
+              accent: _amber,
+              filled: true,
+              onTap: () => unawaited(_send('confirm clear cart')),
             ),
             _buildNeumorphicChip(
               label: 'Cancel',
@@ -464,39 +399,158 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
         ),
       );
     }
-
+    final askFinal =
+        (_reply ?? '').toLowerCase().contains('receive hua') ||
+        (_reply ?? '').toLowerCase().contains('haan confirm');
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 10),
       child: Wrap(
-        spacing: 7,
-        runSpacing: 7,
+        spacing: 8,
+        runSpacing: 8,
         children: [
+          if (askFinal)
+            _buildNeumorphicChip(
+              label: 'Confirm Payment',
+              icon: Icons.verified_rounded,
+              accent: _emerald,
+              filled: true,
+              onTap: () => unawaited(_send('haan confirm')),
+            ),
           _buildNeumorphicChip(
-            label: 'KOT Nikal Do',
-            icon: Icons.receipt_long_rounded,
-            accent: _blue,
-            onTap: () => unawaited(_send('kot nikal do')),
-          ),
-          _buildNeumorphicChip(
-            label: 'Bill Banao',
-            icon: Icons.request_quote_rounded,
-            accent: _blue,
-            onTap: () => unawaited(_send('bill bana do')),
-          ),
-          _buildNeumorphicChip(
-            label: 'Settle Cash',
+            label: 'Cash Received',
             icon: Icons.payments_rounded,
             accent: _emerald,
-            onTap: () => unawaited(_send('settle cash')),
+            filled: !askFinal,
+            onTap: () => unawaited(_send('Cash payment received, settle bill')),
           ),
           _buildNeumorphicChip(
-            label: 'Settle UPI',
+            label: 'UPI Received',
             icon: Icons.qr_code_2_rounded,
             accent: _blue,
-            onTap: () => unawaited(_send('settle upi')),
+            onTap: () => unawaited(_send('UPI payment received, settle bill')),
+          ),
+          _buildNeumorphicChip(
+            label: 'Card Received',
+            icon: Icons.credit_card_rounded,
+            accent: _blue,
+            onTap: () => unawaited(_send('Card payment received, settle bill')),
+          ),
+          _buildNeumorphicChip(
+            label: 'Cancel',
+            icon: Icons.close_rounded,
+            accent: _muted,
+            onTap: () => unawaited(_send('cancel')),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildCenteredMicControl() {
+    if (_checking || _busy) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 60,
+            height: 60,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white,
+              border: Border.all(color: _insetBorder, width: 1.2),
+              boxShadow: _pillShadows,
+            ),
+            child: const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                color: _blue,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _checking ? 'Starting…' : 'Executing…',
+            style: const TextStyle(
+              color: _muted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      );
+    }
+
+    final isListening = _speech.isListening;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: isListening ? 'Finish speaking' : 'Start listening',
+          child: AnimatedScale(
+            scale: isListening ? 1 + _speech.audioLevel * 0.04 : 1,
+            duration: const Duration(milliseconds: 110),
+            child: Container(
+              width: 62,
+              height: 62,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isListening
+                    ? const Color(0xFFE3EEFF)
+                    : const Color(0xFFEDF3FC),
+                border: Border.all(
+                  color: isListening
+                      ? _blue.withValues(alpha: 0.45)
+                      : _insetBorder,
+                  width: 1.2,
+                ),
+                boxShadow: _pillShadows,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isListening
+                        ? const [_blue, _blueEnd]
+                        : const [Color(0xFFFFFFFF), Color(0xFFF1F6FD)],
+                  ),
+                ),
+                child: IconButton(
+                  key: const ValueKey('chotu-microphone'),
+                  padding: EdgeInsets.zero,
+                  onPressed: !_ready || _startupError != null
+                      ? null
+                      : () {
+                          if (_speech.isListening) {
+                            _speech.stopListening();
+                          } else {
+                            unawaited(_listen());
+                          }
+                        },
+                  iconSize: 28,
+                  icon: Icon(
+                    isListening ? Icons.stop_rounded : Icons.mic_rounded,
+                    color: isListening ? Colors.white : _blue,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          isListening ? 'Tap to send or stop' : 'Tap mic to speak',
+          style: TextStyle(
+            color: isListening ? _blue : _muted,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 
@@ -504,13 +558,10 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
   Widget build(BuildContext context) {
     final table = (_chotu.currentTableContext ?? widget.tableNumber ?? '')
         .trim();
-    final tableLabel = table.isEmpty
+    final hasTable = table.isNotEmpty;
+    final tableLabel = !hasTable
         ? 'No table selected'
         : 'Table ${table.replaceFirst(RegExp(r'^(?:table\s*|t[-\s]*)', caseSensitive: false), '')}';
-    final printerText = _printerConnected == null
-        ? 'Voice POS Assistant'
-        : (_printerConnected! ? 'Printer Ready' : 'No Printer Connected');
-    final printerColor = _printerConnected == true ? _emerald : _amber;
     final inputEnabled =
         !_checking && !_busy && _ready && _startupError == null;
 
@@ -534,7 +585,7 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _close,
-              child: const ColoredBox(color: Color(0x2E0D172A)),
+              child: const ColoredBox(color: Color(0x1F0D172A)),
             ),
             Align(
               alignment: Alignment.bottomCenter,
@@ -553,26 +604,26 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
                           (MediaQuery.sizeOf(context).height -
                                   MediaQuery.viewInsetsOf(context).bottom -
                                   36)
-                              .clamp(160.0, 560.0),
+                              .clamp(160.0, 540.0),
                     ),
                     child: DecoratedBox(
                       key: const ValueKey('chotu-glass-panel'),
                       decoration: BoxDecoration(
                         color: _panelColor,
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(26),
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.92),
-                          width: 1.4,
+                          color: _insetBorder,
+                          width: 1.1,
                         ),
-                        boxShadow: _extrudedShadows,
+                        boxShadow: _panelShadows,
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(26),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () {},
                           child: SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -580,186 +631,57 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
                                 Row(
                                   children: [
                                     Container(
-                                      width: 38,
-                                      height: 38,
+                                      width: 34,
+                                      height: 34,
                                       decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(13),
-                                        gradient: const LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            Color(0xFFFFFFFF),
-                                            Color(0xFFE7EFFA),
-                                          ],
-                                        ),
-                                        boxShadow: _pillShadows,
+                                        borderRadius: BorderRadius.circular(11),
+                                        color: const Color(0xFFE7EFFA),
+                                        border: Border.all(color: _insetBorder),
                                       ),
                                       child: const Icon(
                                         Icons.graphic_eq_rounded,
                                         color: _blue,
-                                        size: 21,
+                                        size: 19,
                                       ),
                                     ),
-                                    const SizedBox(width: 11),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          const Text(
-                                            'Chotu AI',
-                                            style: TextStyle(
-                                              color: _ink,
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w800,
-                                              height: 1.15,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Row(
-                                            children: [
-                                              Container(
-                                                width: 7,
-                                                height: 7,
-                                                decoration: BoxDecoration(
-                                                  shape: BoxShape.circle,
-                                                  color: _printerConnected == null
-                                                      ? _blue
-                                                      : printerColor,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 5),
-                                              Flexible(
-                                                child: Text(
-                                                  printerText,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: _printerConnected == null
-                                                        ? _muted
-                                                        : printerColor,
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: const LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            Color(0xFFFFFFFF),
-                                            Color(0xFFEAF1FB),
-                                          ],
-                                        ),
-                                        boxShadow: _pillShadows,
-                                      ),
-                                      child: IconButton(
-                                        tooltip: 'Close Chotu',
-                                        padding: EdgeInsets.zero,
-                                        iconSize: 18,
-                                        onPressed: _close,
-                                        icon: const Icon(
-                                          Icons.close_rounded,
-                                          color: _muted,
+                                    const SizedBox(width: 10),
+                                    const Expanded(
+                                      child: Text(
+                                        'Chotu AI',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: _ink,
+                                          fontSize: 17.5,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.15,
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 6,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            color: const Color(0xFFE6F0FF),
-                                            border: Border.all(
-                                              color: const Color(0xFFCEE0FC),
-                                            ),
-                                            boxShadow: _pillShadows,
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(
-                                                Icons.table_restaurant_rounded,
-                                                size: 14,
-                                                color: _blue,
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Flexible(
-                                                child: Text(
-                                                  tableLabel,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .labelMedium
-                                                      ?.copyWith(
-                                                        color: _ink,
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                      ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 6,
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(12),
-                                        gradient: const LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            Color(0xFFFFFFFF),
-                                            Color(0xFFECF3FC),
-                                          ],
-                                        ),
-                                        boxShadow: _pillShadows,
+                                        borderRadius: BorderRadius.circular(11),
+                                        color: Colors.white,
+                                        border: Border.all(color: _insetBorder),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           SizedBox(
-                                            width: 28,
-                                            height: 28,
+                                            width: 26,
+                                            height: 26,
                                             child: PopupMenuButton<String>(
                                               enabled: _ready && !_busy,
                                               tooltip: 'Voice activation',
                                               padding: EdgeInsets.zero,
-                                              iconSize: 16,
+                                              iconSize: 15,
                                               icon: const Icon(
                                                 Icons.tune_rounded,
-                                                size: 16,
+                                                size: 15,
                                                 color: _muted,
                                               ),
                                               onSelected: (value) => unawaited(
@@ -793,7 +715,7 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
                                               value: _speech.currentLocale,
                                               isDense: true,
                                               dropdownColor: const Color(
-                                                0xFFF6F9FE,
+                                                0xFFF8FAFE,
                                               ),
                                               icon: const Icon(
                                                 Icons.expand_more_rounded,
@@ -834,50 +756,144 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
                                         ],
                                       ),
                                     ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      width: 32,
+                                      height: 32,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Colors.white,
+                                        border: Border.all(color: _insetBorder),
+                                      ),
+                                      child: IconButton(
+                                        tooltip: 'Close Chotu',
+                                        padding: EdgeInsets.zero,
+                                        iconSize: 17,
+                                        onPressed: _close,
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          color: _muted,
+                                        ),
+                                      ),
+                                    ),
                                   ],
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(11),
+                                            color: hasTable
+                                                ? const Color(0xFFE6F0FF)
+                                                : Colors.white,
+                                            border: Border.all(
+                                              color: hasTable
+                                                  ? const Color(0xFFCEE0FC)
+                                                  : _insetBorder,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.table_restaurant_rounded,
+                                                size: 13.5,
+                                                color: hasTable ? _blue : _muted,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Flexible(
+                                                child: Text(
+                                                  tableLabel,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelMedium
+                                                      ?.copyWith(
+                                                        color: hasTable
+                                                            ? _ink
+                                                            : _muted,
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    if (_speech.isListening || _busy) ...[
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            color: const Color(0xFFE8F1FF),
+                                            border: Border.all(
+                                              color: const Color(0xFFCEE0FC),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              _buildEqualizer(),
+                                              const SizedBox(width: 7),
+                                              Flexible(
+                                                child: Text(
+                                                  _busy ? 'Processing' : 'Live',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: _blue,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
                                 Container(
                                   padding: const EdgeInsets.all(14),
                                   decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(18),
+                                    borderRadius: BorderRadius.circular(16),
                                     gradient: const LinearGradient(
                                       begin: Alignment.topLeft,
                                       end: Alignment.bottomRight,
-                                      colors: [_insetBg, Color(0xFFF8FBFF)],
+                                      colors: [_insetBg, Color(0xFFF9FBFF)],
                                     ),
                                     border: Border.all(
                                       color: _insetBorder,
-                                      width: 1.1,
+                                      width: 1.0,
                                     ),
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      if (_speech.isListening || _busy) ...[
-                                        Row(
-                                          children: [
-                                            _buildEqualizer(),
-                                            const SizedBox(width: 10),
-                                            Flexible(
-                                              child: Text(
-                                                _busy
-                                                    ? 'Executing…'
-                                                    : 'Voice Active',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: _blue,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                      ],
                                       if (_query.isNotEmpty) ...[
                                         Container(
                                           padding: const EdgeInsets.symmetric(
@@ -885,11 +901,12 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
                                             vertical: 4,
                                           ),
                                           decoration: BoxDecoration(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.78,
-                                            ),
+                                            color: Colors.white,
                                             borderRadius: BorderRadius.circular(
                                               9,
+                                            ),
+                                            border: Border.all(
+                                              color: _insetBorder,
                                             ),
                                           ),
                                           child: Text(
@@ -919,7 +936,7 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
                                                 ? const Color(0xFF9A3412)
                                                 : _ink,
                                             height: 1.42,
-                                            fontSize: 14.5,
+                                            fontSize: 14,
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
@@ -996,186 +1013,60 @@ class _ChotuVoiceSheetState extends State<ChotuVoiceSheet>
                                     ],
                                   ),
                                 ),
-                                _buildConfirmOrQuickStrip(),
+                                _buildConfirmationStrip(),
                                 const SizedBox(height: 14),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
+                                Center(child: _buildCenteredMicControl()),
+                                const SizedBox(height: 12),
+                                Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(15),
+                                    color: Colors.white,
+                                    border: Border.all(color: _insetBorder),
+                                    boxShadow: _pillShadows,
+                                  ),
+                                  child: TextField(
+                                    key: const ValueKey('chotu-order-input'),
+                                    controller: _input,
+                                    enabled: inputEnabled,
+                                    textInputAction: TextInputAction.send,
+                                    style: const TextStyle(
+                                      color: _ink,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    onSubmitted: (value) =>
+                                        unawaited(_send(value)),
+                                    onTap: () {
+                                      _speech.reset();
+                                      _tts.stop();
+                                    },
+                                    decoration: InputDecoration(
+                                      hintText: 'Bol kar ya type karein…',
+                                      hintStyle: const TextStyle(
+                                        color: _muted,
+                                        fontSize: 13,
+                                      ),
+                                      border: InputBorder.none,
+                                      contentPadding:
+                                          const EdgeInsets.fromLTRB(
+                                            14,
+                                            11,
+                                            4,
+                                            11,
                                           ),
-                                          color: const Color(0xFFF6F9FE),
-                                          border: Border.all(
-                                            color: _insetBorder,
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: _shadowDark.withValues(
-                                                alpha: 0.2,
-                                              ),
-                                              blurRadius: 6,
-                                              offset: const Offset(0, 2),
-                                            ),
-                                          ],
+                                      suffixIcon: IconButton(
+                                        tooltip: 'Send order',
+                                        onPressed: !inputEnabled
+                                            ? null
+                                            : () =>
+                                                unawaited(_send(_input.text)),
+                                        icon: const Icon(
+                                          Icons.arrow_upward_rounded,
                                         ),
-                                        child: TextField(
-                                          key: const ValueKey(
-                                            'chotu-order-input',
-                                          ),
-                                          controller: _input,
-                                          enabled: inputEnabled,
-                                          textInputAction: TextInputAction.send,
-                                          style: const TextStyle(
-                                            color: _ink,
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                          onSubmitted: (value) =>
-                                              unawaited(_send(value)),
-                                          onTap: () {
-                                            _speech.reset();
-                                            _tts.stop();
-                                          },
-                                          decoration: InputDecoration(
-                                            hintText: 'Bol kar ya type karein…',
-                                            hintStyle: const TextStyle(
-                                              color: _muted,
-                                              fontSize: 13.5,
-                                            ),
-                                            border: InputBorder.none,
-                                            contentPadding:
-                                                const EdgeInsets.fromLTRB(
-                                                  14,
-                                                  12,
-                                                  4,
-                                                  12,
-                                                ),
-                                            suffixIcon: IconButton(
-                                              tooltip: 'Send order',
-                                              onPressed: !inputEnabled
-                                                  ? null
-                                                  : () => unawaited(
-                                                      _send(_input.text),
-                                                    ),
-                                              icon: const Icon(
-                                                Icons.arrow_upward_rounded,
-                                              ),
-                                              color: _blue,
-                                            ),
-                                          ),
-                                        ),
+                                        color: _blue,
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    if (_checking || _busy)
-                                      Container(
-                                        width: 48,
-                                        height: 48,
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          gradient: const LinearGradient(
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                            colors: [
-                                              Color(0xFFFFFFFF),
-                                              Color(0xFFE7EFFA),
-                                            ],
-                                          ),
-                                          boxShadow: _pillShadows,
-                                        ),
-                                        child: const SizedBox.square(
-                                          dimension: 22,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.2,
-                                            color: _blue,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Tooltip(
-                                        message: _speech.isListening
-                                            ? 'Finish speaking'
-                                            : 'Start listening',
-                                        child: AnimatedScale(
-                                          scale: _speech.isListening
-                                              ? 1 + _speech.audioLevel * 0.06
-                                              : 1,
-                                          duration: const Duration(
-                                            milliseconds: 110,
-                                          ),
-                                          child: Container(
-                                            width: 50,
-                                            height: 50,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              gradient: LinearGradient(
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                                colors: _speech.isListening
-                                                    ? const [_blue, _blueEnd]
-                                                    : const [
-                                                        Color(0xFFFFFFFF),
-                                                        Color(0xFFE7EFFA),
-                                                      ],
-                                              ),
-                                              boxShadow: _speech.isListening
-                                                  ? [
-                                                      BoxShadow(
-                                                        color: _blue.withValues(
-                                                          alpha: 0.42,
-                                                        ),
-                                                        blurRadius: 14,
-                                                        offset: const Offset(
-                                                          0,
-                                                          4,
-                                                        ),
-                                                      ),
-                                                      BoxShadow(
-                                                        color: Colors.white
-                                                            .withValues(
-                                                              alpha: 0.9,
-                                                            ),
-                                                        blurRadius: 6,
-                                                        offset: const Offset(
-                                                          -2,
-                                                          -2,
-                                                        ),
-                                                      ),
-                                                    ]
-                                                  : _pillShadows,
-                                            ),
-                                            child: IconButton(
-                                              key: const ValueKey(
-                                                'chotu-microphone',
-                                              ),
-                                              padding: EdgeInsets.zero,
-                                              onPressed: !_ready ||
-                                                      _startupError != null
-                                                  ? null
-                                                  : () {
-                                                      if (_speech.isListening) {
-                                                        _speech.stopListening();
-                                                      } else {
-                                                        unawaited(_listen());
-                                                      }
-                                                    },
-                                              iconSize: 25,
-                                              icon: Icon(
-                                                _speech.isListening
-                                                    ? Icons.stop_rounded
-                                                    : Icons.mic_rounded,
-                                                color: _speech.isListening
-                                                    ? Colors.white
-                                                    : _blue,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                                  ),
                                 ),
                               ],
                             ),

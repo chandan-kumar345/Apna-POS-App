@@ -347,17 +347,19 @@ class _PaymentModalState extends State<PaymentModal> {
       children: [
         // 1. FULL-SCREEN FROSTED GLASS BACKDROP BLUR
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              _stopUpiPolling();
-              _stopExpiryCountdown();
-              Navigator.pop(context, null);
-            },
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 8.0, sigmaY: 8.0),
-              child: Container(
-                color: Colors.black.withValues(alpha: 0.32),
+          child: RepaintBoundary(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _stopUpiPolling();
+                _stopExpiryCountdown();
+                Navigator.pop(context, null);
+              },
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 8.0, sigmaY: 8.0),
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.32),
+                ),
               ),
             ),
           ),
@@ -365,6 +367,7 @@ class _PaymentModalState extends State<PaymentModal> {
 
         // 2. COMPACT & ELEGANT PAYMENT MODAL
         SafeArea(
+          maintainBottomViewPadding: true,
           child: Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -372,23 +375,25 @@ class _PaymentModalState extends State<PaymentModal> {
                 constraints: const BoxConstraints(maxWidth: 450),
                 child: Material(
                   color: Colors.transparent,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.16),
-                          blurRadius: 28,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: SingleChildScrollView(
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.all(16),
+                  child: RepaintBoundary(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.16),
+                            blurRadius: 28,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: SingleChildScrollView(
+                          physics: const ClampingScrollPhysics(),
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.all(16),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1165,6 +1170,7 @@ class _PaymentModalState extends State<PaymentModal> {
                         ),
                       ),
                     ),
+                  ),
                   ),
                 ),
               ),

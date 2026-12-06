@@ -413,6 +413,7 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
     try {
       if (order.isWhatsAppOrder) {
         await OrderService().acceptWhatsAppOrder(order.id);
+        _db.updateOrderStatusLocally(order.id, OrderStatus.preparing);
       } else {
         await _db.updateOrderStatus(order.id, OrderStatus.preparing);
       }

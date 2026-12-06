@@ -37,26 +37,23 @@ const authMiddleware = async (req, res, next) => {
       );
     }
 
-    // Resolve or find linked staff details
+    // Resolve linked staff & business in parallel when user already holds businessId
     let staff = null;
-    if (user.staffId) {
-      staff = await Staff.findById(user.staffId);
-    } else if (user.businessId) {
-      staff = await Staff.findOne({ userId: user._id, businessId: user.businessId });
-    }
-
-    if (staff) {
-      if (staff.status === 'Inactive') {
-        throw ApiError.forbidden('Your staff account is currently inactive. Please contact your administrator.', 'ACCOUNT_INACTIVE');
-      }
-    }
-
-    // Resolve or find linked business for multi-tenant data scoping
     let business = null;
-    if (user.businessId) {
-      business = await Business.findById(user.businessId);
+    const staffPromise = user.staffId
+      ? Staff.findById(user.staffId)
+      : (user.businessId ? Staff.findOne({ userId: user._id, businessId: user.businessId }) : Promise.resolve(null));
+    const bizPromise = user.businessId
+      ? Business.findById(user.businessId)
+      : Business.findOne({ ownerId: user._id });
+
+    [staff, business] = await Promise.all([staffPromise, bizPromise]);
+
+    if (staff && staff.status === 'Inactive') {
+      throw ApiError.forbidden('Your staff account is currently inactive. Please contact your administrator.', 'ACCOUNT_INACTIVE');
     }
-    if (!business) {
+
+    if (!business && user.businessId) {
       business = await Business.findOne({ ownerId: user._id });
     }
     if (!business && user.role === 'owner') {

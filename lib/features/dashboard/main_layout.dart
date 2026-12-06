@@ -41,6 +41,7 @@ import '../staff/screens/staff_profile_screen.dart';
 import '../../core/services/sound_service.dart';
 import '../../core/services/wallet_service.dart';
 import '../../core/services/local_notification_service.dart';
+import '../../core/services/printer_settings_service.dart';
 import '../../core/widgets/chotu_activation_host.dart';
 
 
@@ -681,6 +682,14 @@ class _MainLayoutState extends State<MainLayout>
 
     // Fetch latest subscription status from backend
     SubscriptionService().getStatus().catchError((_) => <String, dynamic>{});
+
+    // Hydrate saved printer configs & KOT/Bill role routes immediately on launch
+    unawaited(
+      PrinterSettingsService().ensureInitialized(
+        startBackgroundTimer: true,
+        syncRemote: true,
+      ),
+    );
 
     // Ensure socket connection & rooms are active for real-time order alerts & notifications
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1911,9 +1920,10 @@ class _MainLayoutState extends State<MainLayout>
               statusBarIconBrightness: Brightness.dark,
               statusBarBrightness: Brightness.light,
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-              final isSmallScreen = constraints.maxWidth < 900;
+            child: Builder(
+              builder: (context) {
+              final double layoutWidth = MediaQuery.sizeOf(context).width;
+              final isSmallScreen = layoutWidth < 900;
 
               return Stack(
                 clipBehavior: Clip.none,
@@ -1963,21 +1973,20 @@ class _MainLayoutState extends State<MainLayout>
                       child: Stack(
                         children: [
                             // ACTIVE SCREEN WORKSPACE (Unified light neumorphic surface below header)
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 250),
-                              curve: Curves.easeInOutCubic,
-                              width: double.infinity,
-                              decoration: const BoxDecoration(
-                                color: NeumorphicHeaderColors.pageBackground,
-                                borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(24),
+                            RepaintBoundary(
+                              child: Container(
+                                width: double.infinity,
+                                decoration: const BoxDecoration(
+                                  color: NeumorphicHeaderColors.pageBackground,
+                                  borderRadius: BorderRadius.vertical(
+                                    top: Radius.circular(24),
+                                  ),
                                 ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(24),
-                                ),
-                              child: Row(
+                                child: ClipRRect(
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(24),
+                                  ),
+                                child: Row(
                                 children: [
                                   // DESKTOP ANIMATED SLIDING & SCALING SIDEBAR (Collapsed Icon Rail by default, Extended on Hamburger Click)
                                   if (!isSmallScreen)
@@ -2125,6 +2134,7 @@ class _MainLayoutState extends State<MainLayout>
                               ],
                             ),
                             ),
+                            ),
                           ),
                         ],
                       ),
@@ -2161,7 +2171,7 @@ class _MainLayoutState extends State<MainLayout>
                         if (_sidebarController.value <= 0.001 && !_isSidebarOpen) {
                           return const SizedBox.shrink();
                         }
-                        final double mobileDrawerWidth = (constraints.maxWidth * 0.78).clamp(272.0, 308.0);
+                        final double mobileDrawerWidth = (layoutWidth * 0.78).clamp(272.0, 308.0);
                         final double animVal = _sidebarController.value;
 
                         return Stack(
