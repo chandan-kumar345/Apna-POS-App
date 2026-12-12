@@ -214,6 +214,14 @@ async function fetchPublicStorefrontCoupons(businessId) {
     businessId,
     isActive: true,
     showInProfile: { $ne: false },
+    feedbackOnly: { $ne: true },
+    rewardSource: { $nin: ['feedback', 'google_review'] },
+    $nor: [
+      {
+        title: { $in: ['Customer Feedback Reward', 'Google Review Bonus'] },
+        code: /^(FB|GR)-/,
+      },
+    ],
     campaignId: { $in: [null, ...visible] },
     $and: [
       { $or: [{ startDate: null }, { startDate: { $lte: now } }] },

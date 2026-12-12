@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:apna_pos/core/models/coupon_model.dart';
 import 'package:apna_pos/core/navigation/storefront_route.dart';
 import 'package:apna_pos/features/campaign/mobile/mobile_campaign_dashboard.dart';
 import 'package:apna_pos/features/campaign/mobile/mobile_campaign_data.dart';
@@ -15,13 +16,16 @@ import 'support/campaign_test_fonts.dart';
 
 class _FakeFeedbackApiService extends FeedbackApiService {
   FeedbackCampaignModel campaign;
+  bool hasCampaigns;
   int saveCalls = 0;
   int submitTemplateCalls = 0;
   int googleClaimCalls = 0;
   String lastSentimentRequested = 'all';
 
-  _FakeFeedbackApiService({FeedbackCampaignModel? initialCampaign})
-      : campaign = initialCampaign ??
+  _FakeFeedbackApiService({
+    FeedbackCampaignModel? initialCampaign,
+    this.hasCampaigns = true,
+  }) : campaign = initialCampaign ??
             FeedbackCampaignModel(
               id: 'fb_camp_1',
               campaignName: 'Dine-in Feedback',
@@ -45,8 +49,8 @@ class _FakeFeedbackApiService extends FeedbackApiService {
     return FeedbackOverviewData(
       businessName: 'Pizza Da Dabha',
       currencySymbol: '₹',
-      activeCampaign: campaign,
-      campaigns: [campaign],
+      activeCampaign: hasCampaigns ? campaign : null,
+      campaigns: hasCampaigns ? [campaign] : const [],
       channels: const [
         {
           'id': 'softcode_shared',
@@ -342,6 +346,20 @@ void main() {
     );
     expect(
       parseFeedbackRouteToken(
+        Uri.parse('https://apnaposs.vercel.app/feedback'),
+        isWeb: true,
+      ),
+      'demo-feedback-token',
+    );
+    expect(
+      parseFeedbackRouteToken(
+        Uri.parse('https://apnaposs.vercel.app/#/feedback/fb_hash9'),
+        isWeb: true,
+      ),
+      'fb_hash9',
+    );
+    expect(
+      parseFeedbackRouteToken(
         Uri.parse('https://apnaposs.vercel.app/?feedbackToken=fb_q99'),
         isWeb: true,
       ),
@@ -356,9 +374,10 @@ void main() {
     );
   });
 
-  testWidgets('FeedbackHubScreen renders hero, capability cards & Feedback nav',
+  testWidgets(
+      'FeedbackHubScreen shows 4 text-only cards without arrows before creation',
       (t) async {
-    final api = _FakeFeedbackApiService();
+    final api = _FakeFeedbackApiService(hasCampaigns: false);
     await pumpPhone(t, FeedbackHubScreen(api: api, showBottomNav: true));
 
     expect(find.text('Customer\nFeedback'), findsOneWidget);
@@ -366,7 +385,37 @@ void main() {
     expect(find.text('Give Rewards'), findsOneWidget);
     expect(find.text('Get Google Reviews'), findsOneWidget);
     expect(find.text('Automate via WhatsApp'), findsOneWidget);
+    expect(find.text('Send feedback instantly or on schedule'), findsOneWidget);
+    expect(find.text('+ Create Feedback Campaign'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+    expect(find.text('Feedback'), findsOneWidget);
+    expect(find.text('More'), findsNothing);
+
+    // Tapping an info text card must not navigate away.
+    await t.tap(find.text('Customize Feedback Form'));
+    await t.pumpAndSettle();
+    expect(find.text('+ Create Feedback Campaign'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+      'FeedbackHubScreen removes 4 info cards after campaign creation',
+      (t) async {
+    final api = _FakeFeedbackApiService(hasCampaigns: true);
+    await pumpPhone(t, FeedbackHubScreen(api: api, showBottomNav: true));
+
+    expect(find.text('Customer\nFeedback'), findsOneWidget);
+    expect(find.text('Customize Feedback Form'), findsNothing);
+    expect(find.text('Give Rewards'), findsNothing);
+    expect(find.text('Get Google Reviews'), findsNothing);
+    expect(find.text('Automate via WhatsApp'), findsNothing);
     expect(find.text('Dine-in Feedback'), findsOneWidget);
+    expect(find.text('Edit Flow'), findsOneWidget);
+    expect(find.text('Preview'), findsOneWidget);
+    expect(find.text('Performance'), findsOneWidget);
+    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('Responses'), findsOneWidget);
+    expect(find.text('+ Create New Feedback Campaign'), findsOneWidget);
     expect(find.text('Feedback'), findsOneWidget);
     expect(find.text('More'), findsNothing);
     expect(t.takeException(), isNull);
@@ -432,12 +481,23 @@ void main() {
       findsWidgets,
     );
 
-    // Toggle to Web Form preview
-    await t.tap(find.text('Web Form'));
+    // Clicking 'Share Feedback' button opens interactive Web Form preview
+    await t.tap(find.text('Share Feedback'));
     await t.pumpAndSettle();
     expect(find.text('Rate Key Highlights'), findsOneWidget);
 
-    // Switch back and Save & Activate Feedback
+    // Switch back to WhatsApp, then test top Form Page & Reward Page toggles and Save & Activate
+    await t.tap(find.text('WhatsApp'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Form Page'));
+    await t.pumpAndSettle();
+    expect(find.text('Rate Key Highlights'), findsOneWidget);
+
+    await t.tap(find.text('Reward Page'));
+    await t.pumpAndSettle();
+    expect(find.text('Review Us on Google'), findsOneWidget);
+    expect(find.text('Claim Your Bonus!'), findsOneWidget);
+
     await t.tap(find.text('WhatsApp'));
     await t.pumpAndSettle();
     await t.tap(find.text('Save & Activate Feedback'));
@@ -497,7 +557,7 @@ void main() {
   });
 
   testWidgets(
-      'CustomerFeedbackWebScreen submits rating & claims Google Review Bonus',
+      'CustomerFeedbackWebScreen submits rating, gates coupon until review, and reveals on scratch',
       (t) async {
     final api = _FakeFeedbackApiService();
     await pumpPhone(
@@ -507,7 +567,11 @@ void main() {
 
     expect(find.text('Pizza Da Dabha'), findsNWidgets(2));
     expect(
-      find.text('Hi ck hotel, how was your experience?'),
+      find.text('How was your overall experience at Pizza Da Dabha?'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Please share your feedback on the following:'),
       findsOneWidget,
     );
 
@@ -515,16 +579,59 @@ void main() {
     await t.tap(find.text('Submit Feedback & Claim Reward'));
     await t.pumpAndSettle();
 
-    expect(find.text('FB-WELCOME25'), findsOneWidget);
+    // Coupons stay hidden & locked until Google review + scratch completed
     expect(find.text('Thank You, ck hotel!'), findsOneWidget);
+    expect(find.text('Complete Google Review Above'), findsOneWidget);
+    expect(find.text('FB-WELCOME25'), findsNothing);
 
     await t.ensureVisible(find.text('Review on Google & Claim Bonus'));
     await t.tap(find.text('Review on Google & Claim Bonus'));
     await t.pumpAndSettle();
 
     expect(api.googleClaimCalls, 1);
-    expect(find.text('Bonus Unlocked: GR-BONUS10'), findsOneWidget);
+    expect(find.text('Complete Google Review Above'), findsNothing);
+    expect(find.text('Scratch Here'), findsOneWidget);
+
+    await t.ensureVisible(
+      find.byKey(const ValueKey('scratch_reward_gesture_area')),
+    );
+    await t.tap(find.byKey(const ValueKey('scratch_reward_gesture_area')));
+    await t.pumpAndSettle();
+
+    expect(find.text('GR-BONUS10'), findsOneWidget);
+    expect(
+      find.text('Feedback Reward Code: FB-WELCOME25 (Tap to copy)'),
+      findsOneWidget,
+    );
     expect(t.takeException(), isNull);
+  });
+
+  test('Feedback-exclusive CouponModel stays hidden from public storefront profile',
+      () {
+    final feedbackCoupon = CouponModel.fromJson({
+      'id': 'c_fb_1',
+      'code': 'FB-SECRET99',
+      'discountType': 'flat',
+      'discountValue': 50,
+      'showInProfile': true,
+      'feedbackOnly': true,
+      'rewardSource': 'feedback',
+      'isActive': true,
+    });
+    final publicCoupon = CouponModel.fromJson({
+      'id': 'c_pub_1',
+      'code': 'WELCOME10',
+      'discountType': 'percentage',
+      'discountValue': 10,
+      'showInProfile': true,
+      'isActive': true,
+    });
+
+    expect(feedbackCoupon.isFeedbackExclusive, isTrue);
+    expect(feedbackCoupon.showInProfile, isFalse);
+    expect(feedbackCoupon.isPublicProfileVisible, isFalse);
+    expect(publicCoupon.isFeedbackExclusive, isFalse);
+    expect(publicCoupon.isPublicProfileVisible, isTrue);
   });
 
   testWidgets(

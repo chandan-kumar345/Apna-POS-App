@@ -70,6 +70,7 @@ class FeedbackCampaignModel {
   String applyOn; // 'whole_bill' | 'chosen_categories' | 'chosen_products'
   bool minSpendEnabled;
   double minSpendAmount;
+  int validityDays;
   List<String> termsAndConditions;
 
   // Step 4: Schedule & WhatsApp Header
@@ -120,6 +121,7 @@ class FeedbackCampaignModel {
     this.applyOn = 'whole_bill',
     this.minSpendEnabled = true,
     this.minSpendAmount = 500,
+    this.validityDays = 30,
     List<String>? termsAndConditions,
     this.scheduleMode = 'instant',
     this.delayValue = 1,
@@ -205,6 +207,7 @@ class FeedbackCampaignModel {
       applyOn: (reward['applyOn'] ?? 'whole_bill').toString(),
       minSpendEnabled: reward['minSpendEnabled'] == true,
       minSpendAmount: (reward['minSpendAmount'] as num?)?.toDouble() ?? 0.0,
+      validityDays: (reward['validityDays'] as num?)?.toInt() ?? 30,
       termsAndConditions: List<String>.from(reward['termsAndConditions'] ??
           [
             'Valid only on your next visit.',
@@ -261,6 +264,7 @@ class FeedbackCampaignModel {
           'applyOn': applyOn,
           'minSpendEnabled': minSpendEnabled,
           'minSpendAmount': minSpendAmount,
+          'validityDays': validityDays,
           'termsAndConditions': termsAndConditions,
         },
         'schedule': {

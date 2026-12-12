@@ -82,6 +82,21 @@ const couponSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    feedbackOnly: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    rewardSource: {
+      type: String,
+      enum: ['manual', 'campaign', 'feedback', 'google_review'],
+      default: 'manual',
+    },
+    eligibleCustomerPhone: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     displayPosition: {
       type: String,
       enum: ['top_banner', 'offers_section'],

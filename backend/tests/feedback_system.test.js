@@ -199,6 +199,10 @@ describe('Customer Feedback End-to-End Flow, Utility WhatsApp & API', () => {
     expect(couponInDb).toBeTruthy();
     expect(couponInDb.discountValue).toBe(25);
     expect(couponInDb.minCartAmount).toBe(500);
+    expect(couponInDb.showInProfile).toBe(false);
+    expect(couponInDb.feedbackOnly).toBe(true);
+    expect(couponInDb.rewardSource).toBe('feedback');
+    expect(couponInDb.totalUsageLimit).toBe(1);
 
     // 6. Customer claims Google Review Bonus (idempotent)
     const claimRes = await request(app).post(
@@ -206,7 +210,44 @@ describe('Customer Feedback End-to-End Flow, Utility WhatsApp & API', () => {
     );
     expect(claimRes.status).toBe(200);
     expect(claimRes.body.data.bonusCoupon.issued).toBe(true);
-    expect(claimRes.body.data.bonusCoupon.couponCode).toMatch(/^GR-/);
+    const grCouponCode = claimRes.body.data.bonusCoupon.couponCode;
+    expect(grCouponCode).toMatch(/^GR-/);
+
+    const grCouponInDb = await Coupon.findOne({ businessId, code: grCouponCode }).lean();
+    expect(grCouponInDb).toBeTruthy();
+    expect(grCouponInDb.showInProfile).toBe(false);
+    expect(grCouponInDb.feedbackOnly).toBe(true);
+    expect(grCouponInDb.rewardSource).toBe('google_review');
+
+    // Feedback & review reward coupons NEVER appear in public storefront coupon listings
+    const storefrontCouponsRes = await request(app).get(
+      `/api/v1/storefront/${businessId}/coupons`
+    );
+    expect(storefrontCouponsRes.status).toBe(200);
+    const publicCodes = (storefrontCouponsRes.body.data || []).map((c) => c.code);
+    expect(publicCodes).not.toContain(fbCouponCode);
+    expect(publicCodes).not.toContain(grCouponCode);
+
+    // Another customer's phone cannot redeem a feedback-exclusive coupon
+    const wrongPhoneValidate = await request(app)
+      .post('/api/v1/coupons/validate')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        code: fbCouponCode,
+        subtotal: 650,
+        customerPhone: '9999999999',
+      });
+    expect(wrongPhoneValidate.body.data.valid).toBe(false);
+
+    const eligiblePhoneValidate = await request(app)
+      .post('/api/v1/coupons/validate')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({
+        code: fbCouponCode,
+        subtotal: 650,
+        customerPhone: '9876543210',
+      });
+    expect(eligiblePhoneValidate.body.data.valid).toBe(true);
 
     const claimAgain = await request(app).post(
       `/api/v1/feedback/public/${dispatchToken}/google-claim`

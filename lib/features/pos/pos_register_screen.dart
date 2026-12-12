@@ -6065,7 +6065,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     final currency = db.restaurant?.currencySymbol ?? '₹';
     final initialActiveCoupons = CouponService()
         .cachedCoupons
-        .where((c) => c.isCurrentlyActive && c.allowPosOrders)
+        .where((c) => c.isCurrentlyActive && c.allowPosOrders && !c.isFeedbackExclusive)
         .toList();
     final couponsFuture = () async {
       await CouponService().initCache();
@@ -7146,7 +7146,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                   ),
                                   builder: (context, snapshot) {
                                     final rawList = snapshot.data?.coupons
-                                            .where((c) => c.isCurrentlyActive && c.allowPosOrders)
+                                            .where((c) => c.isCurrentlyActive && c.allowPosOrders && !c.isFeedbackExclusive)
                                             .toList() ??
                                         [];
                                     if (rawList.isEmpty) return const SizedBox.shrink();

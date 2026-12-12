@@ -944,6 +944,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
     let suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
     const code = `${codePrefix}-${suffix}`;
+    const cleanPhone = String(customerPhone || '').replace(/\D/g, '').slice(-10);
 
     const coupon = await Coupon.create({
       businessId: this._toObjectId(businessId),
@@ -962,10 +963,17 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       discountValue: discountType === 'free_gift' || discountType === 'bogo' ? 0 : val,
       maxDiscountAmount: rewardConfig.maxDiscountCap || null,
       minCartAmount: minSpend,
-      usageLimit: 1,
-      perCustomerLimit: 1,
-      validFrom: new Date(),
-      expiryDate,
+      totalUsageLimit: 1,
+      usageLimitPerCustomer: 1,
+      startDate: new Date(),
+      endDate: expiryDate,
+      showInProfile: false,
+      feedbackOnly: true,
+      rewardSource: codePrefix === 'GR' ? 'google_review' : 'feedback',
+      eligibleCustomerPhone: cleanPhone || String(customerPhone || '').trim(),
+      termsAndConditions: Array.isArray(rewardConfig.termsAndConditions)
+        ? rewardConfig.termsAndConditions
+        : [],
       isActive: true,
       allowOnlineOrders: true,
       allowTableQrOrders: true,
@@ -1000,7 +1008,61 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
     if (!clean) throw ApiError.badRequest('Feedback token is required');
 
     const dispatch = await FeedbackDispatch.findOne({ token: clean }).lean();
-    if (!dispatch) throw ApiError.notFound('Feedback link is invalid or expired');
+    if (!dispatch) {
+      if (['demo', 'demo-feedback-token', 'preview'].includes(clean.toLowerCase())) {
+        const activeCampaign = await FeedbackCampaign.findOne({ isActive: true })
+          .sort({ updatedAt: -1 })
+          .lean();
+        const biz = activeCampaign
+          ? await Business.findById(activeCampaign.businessId)
+              .select('name profile.companyName profile.currencySymbol')
+              .lean()
+          : null;
+        return {
+          token: clean,
+          orderNumber: 'ORD-DEMO',
+          customerFirstName: 'Guest',
+          restaurantName:
+            biz?.profile?.companyName?.trim() ||
+            biz?.name?.trim() ||
+            'Apna POS Outlet',
+          currencySymbol: biz?.profile?.currencySymbol || '₹',
+          rewardSummaryText: activeCampaign
+            ? this.buildRewardBenefitSummary(
+                activeCampaign,
+                biz?.profile?.currencySymbol || '₹'
+              )
+            : '₹25 off',
+          alreadySubmitted: false,
+          existingResponse: null,
+          isDemo: true,
+          campaign: activeCampaign || {
+            campaignName: 'Customer Feedback',
+            branding: {
+              bannerHeadline: 'Share Your Experience',
+              themeColorHex: '#0A66FF',
+              textColorHex: '#0D172A',
+              reviewStyle: 'stars',
+            },
+            questions: DEFAULT_QUESTIONS,
+            categories: DEFAULT_CATEGORIES,
+            discoveryOptions: ALL_DISCOVERY_OPTIONS,
+            reward: {
+              enabled: true,
+              rewardType: 'flat_discount',
+              discountValue: 25,
+            },
+            googleReview: { enabled: true },
+            googleReviewBonus: {
+              enabled: true,
+              rewardType: 'percentage',
+              discountValue: 10,
+            },
+          },
+        };
+      }
+      throw ApiError.notFound('Feedback link is invalid or expired');
+    }
 
     const [campaign, biz, existingResponse] = await Promise.all([
       FeedbackCampaign.findOne({
@@ -1015,6 +1077,22 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
     if (!campaign) throw ApiError.notFound('Feedback campaign no longer exists');
 
+    const reviewUnlockPending = Boolean(
+      existingResponse &&
+        campaign.googleReview?.enabled &&
+        !existingResponse.googleReviewClaimed
+    );
+
+    const safeRewardIssued = existingResponse?.rewardIssued
+      ? reviewUnlockPending
+        ? {
+            ...existingResponse.rewardIssued,
+            couponCode: null,
+            lockedUntilReview: true,
+          }
+        : existingResponse.rewardIssued
+      : null;
+
     return {
       token: dispatch.token,
       orderNumber: dispatch.orderNumber,
@@ -1025,12 +1103,14 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       currencySymbol: dispatch.currencySymbol || biz?.profile?.currencySymbol || '₹',
       rewardSummaryText: dispatch.rewardSummaryText,
       alreadySubmitted: Boolean(existingResponse),
+      requiresReviewUnlock: Boolean(campaign.googleReview?.enabled),
+      reviewCompleted: Boolean(existingResponse?.googleReviewClaimed),
       existingResponse: existingResponse
         ? {
             normalizedRating: existingResponse.normalizedRating,
             sentiment: existingResponse.sentiment,
             aiSuggestedReply: existingResponse.aiSuggestedReply,
-            rewardIssued: existingResponse.rewardIssued,
+            rewardIssued: safeRewardIssued,
             googleReviewClaimed: existingResponse.googleReviewClaimed,
             googleBonusIssued: existingResponse.googleBonusIssued,
           }
@@ -1055,7 +1135,29 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
     if (!clean) throw ApiError.badRequest('Feedback token is required');
 
     const dispatch = await FeedbackDispatch.findOne({ token: clean });
-    if (!dispatch) throw ApiError.notFound('Feedback link is invalid or expired');
+    if (!dispatch) {
+      if (['demo', 'demo-feedback-token', 'preview'].includes(clean.toLowerCase())) {
+        return {
+          alreadySubmitted: false,
+          isDemo: true,
+          response: {
+            normalizedRating: this.normalizeRatingScore(
+              payload.reviewStyle || 'stars',
+              payload.rating ?? 5,
+              payload.questionResponses || []
+            ),
+            sentiment: 'Positive',
+            aiSuggestedReply:
+              'Thank you for sharing your feedback! After live customer bills, a real single-use coupon code unlocks automatically.',
+          },
+          rewardCoupon: {
+            issued: true,
+            couponCode: 'FB-DEMO25',
+          },
+        };
+      }
+      throw ApiError.notFound('Feedback link is invalid or expired');
+    }
 
     const existing = await FeedbackResponse.findOne({ dispatchId: dispatch._id }).lean();
     if (existing) {
@@ -1179,6 +1281,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
     return {
       alreadySubmitted: false,
+      requiresReviewUnlock: Boolean(campaign.googleReview?.enabled),
       response: responseDoc.toObject(),
       rewardCoupon: rewardIssued,
       googleReview: campaign.googleReview,
@@ -1189,7 +1292,19 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
   async claimGoogleReviewBonus(token) {
     const clean = String(token || '').trim();
     const dispatch = await FeedbackDispatch.findOne({ token: clean }).lean();
-    if (!dispatch) throw ApiError.notFound('Feedback link is invalid');
+    if (!dispatch) {
+      if (['demo', 'demo-feedback-token', 'preview'].includes(clean.toLowerCase())) {
+        return {
+          alreadyClaimed: false,
+          isDemo: true,
+          bonusCoupon: {
+            issued: true,
+            couponCode: 'GR-DEMO10',
+          },
+        };
+      }
+      throw ApiError.notFound('Feedback link is invalid');
+    }
 
     const response = await FeedbackResponse.findOne({ dispatchId: dispatch._id });
     if (!response) {
@@ -1200,6 +1315,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       return {
         alreadyClaimed: true,
         bonusCoupon: response.googleBonusIssued,
+        unlockedFeedbackReward: response.rewardIssued,
       };
     }
 
@@ -1207,8 +1323,19 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       _id: dispatch.campaignId,
       businessId: dispatch.businessId,
     }).lean();
-    if (!campaign?.googleReview?.enabled || !campaign?.googleReviewBonus?.enabled) {
-      throw ApiError.badRequest('Google Review Bonus is not active on this campaign');
+    if (!campaign?.googleReview?.enabled) {
+      throw ApiError.badRequest('Google Review step is not active on this campaign');
+    }
+
+    if (!campaign?.googleReviewBonus?.enabled) {
+      response.googleReviewClaimed = true;
+      await response.save();
+      return {
+        alreadyClaimed: false,
+        bonusCoupon: response.rewardIssued,
+        unlockedFeedbackReward: response.rewardIssued,
+        reviewUrl: campaign.googleReview.reviewUrl || '',
+      };
     }
 
     const bonusCoupon = await this._createRewardCoupon({
@@ -1236,6 +1363,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
     return {
       alreadyClaimed: false,
       bonusCoupon,
+      unlockedFeedbackReward: response.rewardIssued,
       reviewUrl: campaign.googleReview.reviewUrl || '',
     };
   }

@@ -116,7 +116,14 @@ class CouponService {
       validDays: Array.isArray(data.validDays) && data.validDays.length > 0 ? data.validDays : [0, 1, 2, 3, 4, 5, 6],
       timeSlots: Array.isArray(data.timeSlots) ? data.timeSlots : [],
       termsAndConditions: Array.isArray(data.termsAndConditions) ? data.termsAndConditions : [],
-      showInProfile: data.showInProfile !== undefined ? Boolean(data.showInProfile) : true,
+      showInProfile: Boolean(data.feedbackOnly)
+        ? false
+        : (data.showInProfile !== undefined ? Boolean(data.showInProfile) : true),
+      feedbackOnly: Boolean(data.feedbackOnly),
+      rewardSource: ['manual', 'campaign', 'feedback', 'google_review'].includes(data.rewardSource)
+        ? data.rewardSource
+        : (Boolean(data.feedbackOnly) ? 'feedback' : 'manual'),
+      eligibleCustomerPhone: (data.eligibleCustomerPhone || '').toString().trim(),
       displayPosition: data.displayPosition === 'top_banner' ? 'top_banner' : 'offers_section',
       allowOnlineOrders: data.allowOnlineOrders !== undefined ? Boolean(data.allowOnlineOrders) : true,
       allowTableQrOrders: data.allowTableQrOrders !== undefined ? Boolean(data.allowTableQrOrders) : true,
@@ -147,8 +154,15 @@ class CouponService {
    * Fetch all coupons for the business with filtering and pagination
    */
   async getCoupons(businessId, query = {}) {
-    const { page = 1, limit = 50, search, status } = query;
+    const { page = 1, limit = 50, search, status, excludeFeedbackOnly } = query;
     const andConditions = [{ businessId }];
+
+    if (excludeFeedbackOnly === true || excludeFeedbackOnly === 'true') {
+      andConditions.push({
+        feedbackOnly: { $ne: true },
+        rewardSource: { $nin: ['feedback', 'google_review'] },
+      });
+    }
 
     if (search && search.trim()) {
       const regex = new RegExp(search.trim(), 'i');
@@ -306,7 +320,21 @@ class CouponService {
     if (Array.isArray(data.timeSlots)) coupon.timeSlots = data.timeSlots;
     if (Array.isArray(data.termsAndConditions)) coupon.termsAndConditions = data.termsAndConditions;
 
-    if (data.showInProfile !== undefined) coupon.showInProfile = Boolean(data.showInProfile);
+    if (data.feedbackOnly !== undefined) {
+      coupon.feedbackOnly = Boolean(data.feedbackOnly);
+      if (coupon.feedbackOnly) {
+        coupon.showInProfile = false;
+      }
+    }
+    if (data.showInProfile !== undefined && !coupon.feedbackOnly) {
+      coupon.showInProfile = Boolean(data.showInProfile);
+    }
+    if (data.rewardSource !== undefined && ['manual', 'campaign', 'feedback', 'google_review'].includes(data.rewardSource)) {
+      coupon.rewardSource = data.rewardSource;
+    }
+    if (data.eligibleCustomerPhone !== undefined) {
+      coupon.eligibleCustomerPhone = (data.eligibleCustomerPhone || '').toString().trim();
+    }
     if (data.displayPosition !== undefined) {
       coupon.displayPosition = data.displayPosition === 'top_banner' ? 'top_banner' : 'offers_section';
     }
@@ -466,6 +494,17 @@ class CouponService {
     }
 
     // 6. Customer is eligible & 7. Customer has not exceeded redemption limits
+    if (coupon.feedbackOnly && coupon.eligibleCustomerPhone && cleanPhone) {
+      const normEligible = String(coupon.eligibleCustomerPhone).replace(/\D/g, '').slice(-10);
+      const normCaller = String(cleanPhone).replace(/\D/g, '').slice(-10);
+      if (normEligible && normCaller && normEligible !== normCaller) {
+        return {
+          valid: false,
+          message: `Coupon "${cleanCode}" is exclusive to the customer who submitted verified feedback & review.`,
+        };
+      }
+    }
+
     if (cleanPhone) {
       // Check customer order history if eligibility requires it
       if (coupon.customerEligibility === 'new') {

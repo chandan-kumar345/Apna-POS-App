@@ -239,7 +239,7 @@ describe('Coupons Management & Validation APIs (/api/v1/coupons)', () => {
     expect(tier2Val.body.data.valid).toBe(true);
     expect(tier2Val.body.data.discountAmount).toBe(240);
 
-    // 3. Storefront public coupons respect showInProfile
+    // 3. Storefront public coupons respect showInProfile and feedbackOnly gating
     await request(app)
       .post('/api/v1/coupons')
       .set('Authorization', `Bearer ${token}`)
@@ -250,9 +250,21 @@ describe('Coupons Management & Validation APIs (/api/v1/coupons)', () => {
         showInProfile: false,
       });
 
+    await request(app)
+      .post('/api/v1/coupons')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        code: 'FEEDBACKONLY50',
+        discountType: 'flat',
+        discountValue: 50,
+        showInProfile: true,
+        feedbackOnly: true,
+      });
+
     const sfCoupons = await request(app).get(`/api/v1/storefront/${businessId}/coupons`);
     expect(sfCoupons.status).toBe(200);
     expect(sfCoupons.body.data.some((c) => c.code === 'BOGOPIZZA')).toBe(true);
     expect(sfCoupons.body.data.some((c) => c.code === 'HIDDENPOS')).toBe(false);
+    expect(sfCoupons.body.data.some((c) => c.code === 'FEEDBACKONLY50')).toBe(false);
   });
 });

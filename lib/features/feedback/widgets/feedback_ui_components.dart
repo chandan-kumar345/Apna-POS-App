@@ -153,72 +153,98 @@ class FeedbackScaffold extends StatelessWidget {
 class FeedbackTopBar extends StatelessWidget {
   final String title;
   final IconData? leadingIcon;
+  final Widget? leadingWidget;
   final VoidCallback? onBack;
   final Widget? trailing;
+  final bool showBack;
+  final bool centerTitle;
 
   const FeedbackTopBar({
     super.key,
     required this.title,
     this.leadingIcon,
+    this.leadingWidget,
     this.onBack,
     this.trailing,
+    this.showBack = true,
+    this.centerTitle = false,
   });
+
+  Widget? _buildTitleIcon() {
+    if (leadingWidget != null) return leadingWidget!;
+    if (leadingIcon == null) return null;
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: FeedbackTheme.cobaltSoft,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: FeedbackTheme.cobaltBorder),
+      ),
+      child: Icon(leadingIcon, color: FeedbackTheme.cobalt, size: 17),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final titleIcon = _buildTitleIcon();
+    final titleContent = Row(
+      mainAxisSize: centerTitle ? MainAxisSize.min : MainAxisSize.max,
+      children: [
+        if (titleIcon != null) ...[
+          titleIcon,
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: FeedbackTheme.ink,
+              letterSpacing: -0.3,
+            ),
+          ),
+        ),
+      ],
+    );
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
       child: Row(
         children: [
-          InkWell(
-            onTap: onBack ?? () => Navigator.maybePop(context),
-            borderRadius: BorderRadius.circular(20),
-            child: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                border: Border.all(color: FeedbackTheme.cardBorder),
-                boxShadow: FeedbackTheme.controlShadows,
-              ),
-              child: const Icon(
-                Icons.arrow_back_rounded,
-                color: FeedbackTheme.ink,
-                size: 19,
+          if (showBack) ...[
+            InkWell(
+              onTap: onBack ?? () => Navigator.maybePop(context),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: FeedbackTheme.cardBorder),
+                  boxShadow: FeedbackTheme.controlShadows,
+                ),
+                child: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: FeedbackTheme.ink,
+                  size: 19,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          if (leadingIcon != null) ...[
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: FeedbackTheme.cobaltSoft,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: FeedbackTheme.cobaltBorder),
-              ),
-              child: Icon(leadingIcon, color: FeedbackTheme.cobalt, size: 17),
-            ),
-            const SizedBox(width: 9),
+            const SizedBox(width: 12),
           ],
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: FeedbackTheme.ink,
-                letterSpacing: -0.3,
-              ),
-            ),
+            child: centerTitle ? Center(child: titleContent) : titleContent,
           ),
           if (trailing != null) ...[
             const SizedBox(width: 8),
             trailing!,
+          ] else if (centerTitle && showBack) ...[
+            const SizedBox(width: 50),
           ],
         ],
       ),
@@ -811,6 +837,8 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
   final String storeName;
   final double height;
   final bool showEditBadge;
+  final bool compactMode;
+  final BorderRadius? borderRadius;
 
   const FeedbackShareExperienceBanner({
     super.key,
@@ -818,26 +846,28 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
     this.storeName = 'Pizza Da Dabha',
     this.height = 96,
     this.showEditBadge = false,
+    this.compactMode = false,
+    this.borderRadius,
   });
 
   @override
   Widget build(BuildContext context) {
     final headline = campaign.bannerHeadline.trim().isNotEmpty
         ? campaign.bannerHeadline.trim()
-        : 'Share Your Experience';
+        : 'Share Your Experience with Us!';
     final hasCustomBanner = campaign.bannerUrl.trim().isNotEmpty;
 
     return Container(
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        color: const Color(0xFF450A0A),
+        borderRadius: borderRadius ?? BorderRadius.circular(18),
+        color: const Color(0xFF0B2242),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x22000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
+            color: Color(0x280A49B8),
+            blurRadius: 14,
+            offset: Offset(0, 6),
           ),
         ],
       ),
@@ -872,10 +902,10 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
                 end: Alignment.centerRight,
                 stops: const [0.0, 0.56, 1.0],
                 colors: [
-                  const Color(0xEB6B1111),
+                  const Color(0xF00B2242),
                   campaign.themeColorHex.toUpperCase() == '#0A66FF'
-                      ? const Color(0xCC500E14)
-                      : campaign.themeColor.withValues(alpha: 0.78),
+                      ? const Color(0xD90A66FF)
+                      : campaign.themeColor.withValues(alpha: 0.80),
                   Colors.transparent,
                 ],
               ),
@@ -884,34 +914,51 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
 
           // Foreground emblem + headline + 5 stars
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+            padding: EdgeInsets.symmetric(
+              horizontal: 13,
+              vertical: compactMode || height < 108 ? 7 : 10,
+            ),
             child: Row(
               children: [
                 ChefCrestLogo(
                   logoUrl: campaign.logoUrl,
                   storeName: storeName,
-                  size: height * 0.56,
+                  size: compactMode ? height * 0.56 : height * 0.50,
                 ),
-                const SizedBox(width: 9),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        headline,
-                        maxLines: 2,
+                        compactMode ? storeName : headline,
+                        maxLines: compactMode || height < 108 ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
-                          fontSize: 13.5,
+                          fontSize: compactMode ? 15.5 : (height < 108 ? 13.5 : 14.5),
                           height: 1.15,
-                          shadows: [
+                          shadows: const [
                             Shadow(color: Color(0x66000000), blurRadius: 4),
                           ],
                         ),
                       ),
+                      if (!compactMode && height >= 112) ...[
+                        const SizedBox(height: 3),
+                        const Text(
+                          'Your feedback helps us serve you better',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Color(0xFFDBEAFE),
+                            fontSize: 10.8,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 4),
                       Row(
                         children: List.generate(
@@ -921,7 +968,7 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
                             child: Icon(
                               Icons.star_rounded,
                               color: Color(0xFFFACC15),
-                              size: 14,
+                              size: 13.5,
                             ),
                           ),
                         ),
@@ -1141,6 +1188,7 @@ class WhatsAppUtilityFeedbackPreview extends StatelessWidget {
   final String storeName;
   final String customerName;
   final String currencySymbol;
+  final VoidCallback? onShareFeedbackTap;
 
   const WhatsAppUtilityFeedbackPreview({
     super.key,
@@ -1148,6 +1196,7 @@ class WhatsAppUtilityFeedbackPreview extends StatelessWidget {
     this.storeName = 'Pizza Da Dabha',
     this.customerName = 'Rahul',
     this.currencySymbol = '₹',
+    this.onShareFeedbackTap,
   });
 
   @override
@@ -1306,42 +1355,49 @@ class WhatsAppUtilityFeedbackPreview extends StatelessWidget {
                       ),
 
                       // Primary Blue Rounded Pill CTA Button matching Screen 7
-                      Container(
-                        height: 44,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              FeedbackTheme.cobaltStart,
-                              FeedbackTheme.cobaltEnd,
-                            ],
-                          ),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: onShareFeedbackTap,
                           borderRadius: BorderRadius.circular(22),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x330A66FF),
-                              blurRadius: 8,
-                              offset: Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.star_rounded,
-                              color: Color(0xFFFACC15),
-                              size: 18,
-                            ),
-                            SizedBox(width: 6),
-                            Text(
-                              'Share Feedback',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
+                          child: Ink(
+                            height: 44,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [
+                                  FeedbackTheme.cobaltStart,
+                                  FeedbackTheme.cobaltEnd,
+                                ],
                               ),
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x330A66FF),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 3),
+                                ),
+                              ],
                             ),
-                          ],
+                            child: const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.star_rounded,
+                                  color: Color(0xFFFACC15),
+                                  size: 18,
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Share Feedback',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
 

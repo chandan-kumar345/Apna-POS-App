@@ -1639,7 +1639,7 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
         for (final c in res['data'])
           CouponModel.fromJson(Map<String, dynamic>.from(c as Map))
       ].where((c) =>
-          c.showInProfile &&
+          c.isPublicProfileVisible &&
           c.isCurrentlyActive &&
           (channel == 'table_qr' ? c.allowTableQrOrders : c.allowOnlineOrders)).toList();
     } catch (e) {

@@ -763,6 +763,32 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
                         OfferStatusPill.fromCoupon(status),
                       ],
                     ),
+                    if (coupon.isFeedbackExclusive) ...[
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEAF2FF),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFF9AC5FF)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.verified_user_rounded, size: 10.5, color: _primaryBlue),
+                            SizedBox(width: 4),
+                            Text(
+                              'Feedback & Review Only',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: _primaryBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 2.5),
                     Text(
                       subtitleText,
@@ -1334,7 +1360,12 @@ class _CouponManagementScreenState extends State<CouponManagementScreen> {
                             Icons.calendar_today_rounded,
                             _formatDateRange(current.startDate, current.endDate),
                           ),
-                          if (current.showInProfile)
+                          if (current.isFeedbackExclusive)
+                            const _DetailBadge(
+                              Icons.verified_user_rounded,
+                              'Feedback & Review Only (Hidden Publicly)',
+                            )
+                          else if (current.showInProfile)
                             _DetailBadge(
                               Icons.visibility_rounded,
                               current.displayPosition == 'top_banner'

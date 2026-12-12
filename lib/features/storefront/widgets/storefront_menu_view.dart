@@ -185,7 +185,7 @@ class _StorefrontMenuViewState extends State<StorefrontMenuView> {
 
   List<CouponModel> _filterAndSortCoupons(List<CouponModel> coupons) {
     return coupons.where((c) {
-      if (!c.showInProfile || !c.isCurrentlyActive) return false;
+      if (!c.isPublicProfileVisible || !c.isCurrentlyActive) return false;
       if (widget.tableSession) return c.allowTableQrOrders;
       return c.allowOnlineOrders;
     }).toList()

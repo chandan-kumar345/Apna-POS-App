@@ -88,6 +88,8 @@ class CouponModel {
 
   // Profile & Channel Display Settings (Step 3)
   final bool showInProfile;
+  final bool feedbackOnly;
+  final String rewardSource; // 'manual' | 'campaign' | 'feedback' | 'google_review'
   final String displayPosition; // 'top_banner' | 'offers_section'
   final bool allowOnlineOrders;
   final bool allowTableQrOrders;
@@ -138,6 +140,8 @@ class CouponModel {
     this.timeSlots = const [],
     this.termsAndConditions = const [],
     this.showInProfile = true,
+    this.feedbackOnly = false,
+    this.rewardSource = 'manual',
     this.displayPosition = 'offers_section',
     this.allowOnlineOrders = true,
     this.allowTableQrOrders = true,
@@ -280,6 +284,13 @@ class CouponModel {
     }
   }
 
+  bool get isFeedbackExclusive =>
+      feedbackOnly ||
+      rewardSource == 'feedback' ||
+      rewardSource == 'google_review';
+
+  bool get isPublicProfileVisible => showInProfile && !isFeedbackExclusive;
+
   factory CouponModel.fromJson(Map<String, dynamic> json) {
     final orderTypes = (json['orderTypes'] as List<dynamic>?)
             ?.map((e) => e.toString())
@@ -318,7 +329,15 @@ class CouponModel {
               .toList() ??
           const [],
       termsAndConditions: (json['termsAndConditions'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? const [],
-      showInProfile: json['showInProfile'] is bool ? json['showInProfile'] as bool : true,
+      showInProfile: (json['feedbackOnly'] == true ||
+              json['rewardSource'] == 'feedback' ||
+              json['rewardSource'] == 'google_review')
+          ? false
+          : (json['showInProfile'] is bool ? json['showInProfile'] as bool : true),
+      feedbackOnly: json['feedbackOnly'] == true ||
+          json['rewardSource'] == 'feedback' ||
+          json['rewardSource'] == 'google_review',
+      rewardSource: (json['rewardSource'] ?? 'manual').toString(),
       displayPosition: (json['displayPosition'] ?? 'offers_section').toString(),
       allowOnlineOrders: json['allowOnlineOrders'] is bool
           ? json['allowOnlineOrders'] as bool
@@ -374,7 +393,9 @@ class CouponModel {
       'validDays': validDays,
       'timeSlots': timeSlots.map((e) => e.toJson()).toList(),
       'termsAndConditions': termsAndConditions,
-      'showInProfile': showInProfile,
+      'showInProfile': feedbackOnly ? false : showInProfile,
+      'feedbackOnly': feedbackOnly,
+      'rewardSource': feedbackOnly && rewardSource == 'manual' ? 'feedback' : rewardSource,
       'displayPosition': displayPosition,
       'allowOnlineOrders': allowOnlineOrders,
       'allowTableQrOrders': allowTableQrOrders,
@@ -425,6 +446,8 @@ class CouponModel {
     List<CouponTimeSlot>? timeSlots,
     List<String>? termsAndConditions,
     bool? showInProfile,
+    bool? feedbackOnly,
+    String? rewardSource,
     String? displayPosition,
     bool? allowOnlineOrders,
     bool? allowTableQrOrders,
@@ -469,7 +492,11 @@ class CouponModel {
       validDays: validDays ?? this.validDays,
       timeSlots: timeSlots ?? this.timeSlots,
       termsAndConditions: termsAndConditions ?? this.termsAndConditions,
-      showInProfile: showInProfile ?? this.showInProfile,
+      showInProfile: (feedbackOnly ?? this.feedbackOnly)
+          ? false
+          : (showInProfile ?? this.showInProfile),
+      feedbackOnly: feedbackOnly ?? this.feedbackOnly,
+      rewardSource: rewardSource ?? this.rewardSource,
       displayPosition: displayPosition ?? this.displayPosition,
       allowOnlineOrders: allowOnlineOrders ?? this.allowOnlineOrders,
       allowTableQrOrders: allowTableQrOrders ?? this.allowTableQrOrders,

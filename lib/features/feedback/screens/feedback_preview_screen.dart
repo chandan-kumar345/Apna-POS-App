@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/feedback_models.dart';
 import '../services/feedback_api_service.dart';
 import '../widgets/feedback_ui_components.dart';
@@ -26,7 +28,7 @@ class FeedbackPreviewScreen extends StatefulWidget {
 
 class _FeedbackPreviewScreenState extends State<FeedbackPreviewScreen> {
   late final FeedbackApiService _api = widget.api ?? FeedbackApiService();
-  int _tabIndex = 0; // 0 = WhatsApp, 1 = Web Form
+  int _tabIndex = 0; // 0 = WhatsApp, 1 = Form Page, 2 = Reward Page
   bool _publishing = false;
 
   Future<void> _publishCampaign() async {
@@ -80,7 +82,7 @@ class _FeedbackPreviewScreenState extends State<FeedbackPreviewScreen> {
       ),
       body: Column(
         children: [
-          // Top Segmented Switch: WhatsApp | Web Form
+          // Top Segmented Switch: WhatsApp | Form Page | Reward Page
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Container(
@@ -95,20 +97,31 @@ class _FeedbackPreviewScreenState extends State<FeedbackPreviewScreen> {
                 children: [
                   _segmentBtn(
                     label: 'WhatsApp',
-                    iconWidget: const WhatsAppLogoBadge(size: 16),
+                    iconWidget: const WhatsAppLogoBadge(size: 15),
                     selected: _tabIndex == 0,
                     onTap: () => setState(() => _tabIndex = 0),
                   ),
                   _segmentBtn(
-                    label: 'Web Form',
+                    label: 'Form Page',
                     iconWidget: Icon(
-                      Icons.web_asset_rounded,
-                      size: 16,
+                      Icons.rate_review_outlined,
+                      size: 15,
                       color:
                           _tabIndex == 1 ? Colors.white : FeedbackTheme.cobalt,
                     ),
                     selected: _tabIndex == 1,
                     onTap: () => setState(() => _tabIndex = 1),
+                  ),
+                  _segmentBtn(
+                    label: 'Reward Page',
+                    iconWidget: Icon(
+                      Icons.card_giftcard_rounded,
+                      size: 15,
+                      color:
+                          _tabIndex == 2 ? Colors.white : FeedbackTheme.cobalt,
+                    ),
+                    selected: _tabIndex == 2,
+                    onTap: () => setState(() => _tabIndex = 2),
                   ),
                 ],
               ),
@@ -126,6 +139,8 @@ class _FeedbackPreviewScreenState extends State<FeedbackPreviewScreen> {
                           storeName: widget.storeName,
                           customerName: 'Rahul',
                           currencySymbol: widget.currencySymbol,
+                          onShareFeedbackTap: () =>
+                              setState(() => _tabIndex = 1),
                         ),
                         const SizedBox(height: 14),
                         FeedbackCard(
@@ -177,6 +192,74 @@ class _FeedbackPreviewScreenState extends State<FeedbackPreviewScreen> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
+                              const SizedBox(height: 10),
+                              const Divider(height: 1, color: FeedbackTheme.divider),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'https://apnaposs.vercel.app/feedback/demo-feedback-token',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: FeedbackTheme.cobalt,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Copy Feedback Link',
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    onPressed: () {
+                                      Clipboard.setData(
+                                        const ClipboardData(
+                                          text:
+                                              'https://apnaposs.vercel.app/feedback/demo-feedback-token',
+                                        ),
+                                      );
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Feedback web link copied!',
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.copy_rounded,
+                                      size: 16,
+                                      color: FeedbackTheme.cobalt,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      launchUrl(
+                                        Uri.parse(
+                                          'https://apnaposs.vercel.app/feedback/demo-feedback-token',
+                                        ),
+                                        mode: LaunchMode.externalApplication,
+                                      ).catchError((_) => false);
+                                    },
+                                    icon: const Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 15,
+                                    ),
+                                    label: const Text('Open Link'),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: FeedbackTheme.cobalt,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      minimumSize: const Size(0, 30),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
@@ -184,9 +267,11 @@ class _FeedbackPreviewScreenState extends State<FeedbackPreviewScreen> {
                     ),
                   )
                 : CustomerFeedbackWebScreen(
+                    key: ValueKey('web_preview_page_$_tabIndex'),
                     previewCampaign: c,
                     previewStoreName: widget.storeName,
                     previewCurrency: widget.currencySymbol,
+                    initialPageIndex: _tabIndex == 2 ? 1 : 0,
                   ),
           ),
         ],
@@ -242,17 +327,22 @@ class _FeedbackPreviewScreenState extends State<FeedbackPreviewScreen> {
                 : null,
             borderRadius: BorderRadius.circular(14),
           ),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               iconWidget,
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? Colors.white : FeedbackTheme.ink,
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : FeedbackTheme.ink,
+                  ),
                 ),
               ),
             ],

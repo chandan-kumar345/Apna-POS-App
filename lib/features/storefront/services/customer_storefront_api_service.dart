@@ -174,7 +174,7 @@ class CustomerStorefrontApiService {
     final localCoupons = CouponService().cachedCoupons;
     if (preview && _db.restaurant?.id == restaurantId && localCoupons.isNotEmpty) {
       return localCoupons
-          .where((c) => c.showInProfile && c.isCurrentlyActive)
+          .where((c) => c.isPublicProfileVisible && c.isCurrentlyActive)
           .toList();
     }
     if (restaurantId.trim().isEmpty) return const [];
@@ -186,7 +186,7 @@ class CustomerStorefrontApiService {
         return (res['data'] as List)
             .whereType<Map>()
             .map((row) => CouponModel.fromJson(Map<String, dynamic>.from(row)))
-            .where((c) => c.showInProfile && c.isCurrentlyActive)
+            .where((c) => c.isPublicProfileVisible && c.isCurrentlyActive)
             .toList();
       }
     } catch (e) {
@@ -194,7 +194,7 @@ class CustomerStorefrontApiService {
     }
     if (_db.restaurant?.id == restaurantId && localCoupons.isNotEmpty) {
       return localCoupons
-          .where((c) => c.showInProfile && c.isCurrentlyActive)
+          .where((c) => c.isPublicProfileVisible && c.isCurrentlyActive)
           .toList();
     }
     return const [];

@@ -21,15 +21,20 @@ String? parseFeedbackRouteToken(Uri uri, {required bool isWeb}) {
     return queryToken.trim();
   }
   final segs = uri.pathSegments.where((s) => s.trim().isNotEmpty).toList();
-  if (segs.length >= 2 && segs.first.toLowerCase() == 'feedback') {
-    return segs[1].trim();
+  if (segs.isNotEmpty && segs.first.toLowerCase() == 'feedback') {
+    if (segs.length >= 2 && segs[1].trim().isNotEmpty) {
+      return segs[1].trim();
+    }
+    return 'demo-feedback-token';
   }
   final frag = uri.fragment.replaceAll(RegExp(r'^[/#]+'), '').trim();
-  if (frag.toLowerCase().startsWith('feedback/')) {
-    final parts = frag.split('/');
+  if (frag.toLowerCase() == 'feedback' ||
+      frag.toLowerCase().startsWith('feedback/')) {
+    final parts = frag.split('/').where((s) => s.trim().isNotEmpty).toList();
     if (parts.length >= 2 && parts[1].trim().isNotEmpty) {
       return parts[1].split('?').first.trim();
     }
+    return 'demo-feedback-token';
   }
   return null;
 }

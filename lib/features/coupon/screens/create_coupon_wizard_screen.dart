@@ -131,6 +131,8 @@ class _CreateCouponWizardScreenState extends State<CreateCouponWizardScreen> {
 
   // Step 3 settings
   bool _showInProfile = true;
+  bool _feedbackOnly = false;
+  String _rewardSource = 'manual';
   String _displayPosition = 'top_banner'; // 'top_banner' | 'offers_section'
   bool _allowOnlineOrders = true;
   bool _allowTableQrOrders = true;
@@ -218,7 +220,9 @@ class _CreateCouponWizardScreenState extends State<CreateCouponWizardScreen> {
       _startDate = c.startDate ?? DateTime.now();
       _endDate = c.endDate;
       _isActive = c.isActive;
-      _showInProfile = c.showInProfile;
+      _showInProfile = c.feedbackOnly ? false : c.showInProfile;
+      _feedbackOnly = c.feedbackOnly;
+      _rewardSource = c.rewardSource;
       _displayPosition = c.displayPosition;
       _allowOnlineOrders = c.allowOnlineOrders;
       _allowTableQrOrders = c.allowTableQrOrders;
@@ -541,7 +545,9 @@ class _CreateCouponWizardScreenState extends State<CreateCouponWizardScreen> {
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
           .toList(),
-      showInProfile: _showInProfile,
+      showInProfile: _feedbackOnly ? false : _showInProfile,
+      feedbackOnly: _feedbackOnly,
+      rewardSource: _feedbackOnly && _rewardSource == 'manual' ? 'feedback' : (_feedbackOnly ? _rewardSource : 'manual'),
       displayPosition: _displayPosition,
       allowOnlineOrders: _allowOnlineOrders,
       allowTableQrOrders: _allowTableQrOrders,
@@ -1467,31 +1473,82 @@ class _CreateCouponWizardScreenState extends State<CreateCouponWizardScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             decoration: OfferUiTokens.pillDecoration(radius: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Only for Feedback & Review Customers',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: _inkDark,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Hidden from Storefront & public offers; unlocked only after customer submits feedback & review.',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w500,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 0.9,
+                      child: CupertinoSwitch(
+                        value: _feedbackOnly,
+                        activeTrackColor: _primaryBlue,
+                        onChanged: (v) => setState(() {
+                          _feedbackOnly = v;
+                          if (v) _showInProfile = false;
+                        }),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: OfferUiTokens.pillDecoration(radius: 24),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Display on Business Profile',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: _inkDark,
+                      color: _feedbackOnly ? const Color(0xFF94A3B8) : _inkDark,
                     ),
                   ),
                 ),
                 Transform.scale(
                   scale: 0.9,
                   child: CupertinoSwitch(
-                    value: _showInProfile,
+                    value: _feedbackOnly ? false : _showInProfile,
                     activeTrackColor: _primaryBlue,
-                    onChanged: (v) => setState(() => _showInProfile = v),
+                    onChanged: _feedbackOnly
+                        ? null
+                        : (v) => setState(() => _showInProfile = v),
                   ),
                 ),
               ],
             ),
           ),
 
-          if (_showInProfile) ...[
+          if (_showInProfile && !_feedbackOnly) ...[
             const SizedBox(height: 16),
             const Text(
               'Display Position',
