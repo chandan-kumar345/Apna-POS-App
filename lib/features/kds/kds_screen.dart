@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../core/theme/glass_theme.dart';
 import '../../core/widgets/glass_widgets.dart';
 import '../../core/database/database_service.dart';
@@ -136,7 +137,7 @@ class _KdsScreenState extends State<KdsScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Placed: ${order.createdAt}',
+                  'Placed: ${DateFormat('dd-MM-yyyy hh:mm a').format(order.createdDateTime)}',
                   style: const TextStyle(color: GlassTheme.textMedium, fontSize: 10),
                 ),
                 Text(
@@ -167,16 +168,61 @@ class _KdsScreenState extends State<KdsScreen> {
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text(
-                        cartItem.item.name,
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500),
-                        overflow: TextOverflow.ellipsis,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            cartItem.item.name,
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (cartItem.kotDisplayNote != null && cartItem.kotDisplayNote!.isNotEmpty)
+                            Text(
+                              '* ${cartItem.kotDisplayNote!}',
+                              style: const TextStyle(
+                                color: Color(0xFFFCD34D),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               );
             }),
+            if (order.notes != null && order.notes!.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFBBF24).withValues(alpha: 0.6)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.sticky_note_2_rounded, size: 13, color: Color(0xFFFDE68A)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'NOTE: ${order.notes!.trim()}',
+                        style: const TextStyle(
+                          color: Color(0xFFFEF3C7),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
 
             const SizedBox(height: 12),
 

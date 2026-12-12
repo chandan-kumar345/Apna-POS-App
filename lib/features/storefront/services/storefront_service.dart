@@ -569,6 +569,7 @@ class StorefrontService {
       customerName: customerName,
       customerPhone: customerPhone,
       orderSource: 'storefront',
+      notes: specialNote.trim().isNotEmpty ? specialNote.trim() : null,
     );
 
     try {

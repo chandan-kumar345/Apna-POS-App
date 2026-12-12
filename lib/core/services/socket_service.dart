@@ -24,6 +24,7 @@ typedef TableDeleteCallback = void Function(String tableId);
 typedef SocketReconnectCallback = void Function();
 typedef OrderSettledCallback = void Function(Map<String, dynamic> data);
 typedef OrderUpdatedCallback = void Function(Map<String, dynamic> data);
+typedef TableItemsAddedCallback = void Function(Map<String, dynamic> data);
 typedef OrderCreatedCallback = void Function(OrderModel order);
 typedef OrderDeletedCallback = void Function(Map<String, dynamic> data);
 typedef SubscriptionUpdateCallback = void Function(Map<String, dynamic> data);
@@ -58,6 +59,7 @@ class SocketService {
   SocketReconnectCallback? onReconnected;
   OrderSettledCallback? onOrderSettled;
   OrderUpdatedCallback? onOrderUpdated;
+  TableItemsAddedCallback? onTableItemsAdded;
   OrderCreatedCallback? onOrderCreated;
   OrderDeletedCallback? onOrderDeleted;
   SubscriptionUpdateCallback? onSubscriptionUpdated;
@@ -182,6 +184,8 @@ class SocketService {
       socket.on('newOrder', (data) => _handleOrderCreated(data));
       socket.on('order:settled', (data) => _handleOrderSettled(data));
       socket.on('order:updated', (data) => _handleOrderUpdated(data));
+      socket.on('order_updated', (data) => _handleOrderUpdated(data));
+      socket.on('table_items_added', (data) => _handleTableItemsAdded(data));
       socket.on('order:deleted', (data) => _handleOrderDeleted(data));
 
       // Subscription updated events (real-time toggle from MongoDB Compass or API)
@@ -433,6 +437,24 @@ class SocketService {
     }
   }
 
+  void _handleTableItemsAdded(dynamic data) {
+    try {
+      if (data == null) return;
+      final Map<String, dynamic> rawMap =
+          data is Map ? Map<String, dynamic>.from(data) : {};
+      final orderMap = rawMap['order'] is Map
+          ? Map<String, dynamic>.from(rawMap['order'] as Map)
+          : rawMap;
+      final orderNumber =
+          (rawMap['orderNumber'] ?? orderMap['orderNumber'] ?? rawMap['orderId'] ?? '')
+              .toString();
+      debugPrint('[SocketService] Received table_items_added for: $orderNumber');
+      onTableItemsAdded?.call(rawMap);
+    } catch (e) {
+      debugPrint('[SocketService] Error processing table_items_added event: $e');
+    }
+  }
+
   void _handleOrderDeleted(dynamic data) {
     try {
       if (data == null) return;
@@ -514,6 +536,7 @@ class SocketService {
               ? 'Table Dine-In Order: ${orderModel.customerName ?? "Customer"}'
               : '${orderModel.customerName ?? "Customer"} • ${orderModel.orderType.name.toUpperCase()}';
 
+          final trimmedNotes = orderModel.notes?.trim() ?? '';
           final orderPayload = {
             'type': 'whatsapp_order_request',
             'orderId': orderModel.id,
@@ -529,6 +552,7 @@ class SocketService {
             'paymentStatus': orderModel.paymentStatus,
             'paymentMethod': orderModel.paymentMethod,
             'items': orderModel.items.map((i) => i.toJson()).toList(),
+            if (trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
           };
 
           await _presentIncomingExternalOrderAlert(
@@ -550,6 +574,7 @@ class SocketService {
               'isPaid': orderModel.isPaid,
               'paymentStatus': orderModel.paymentStatus,
               'paymentMethod': orderModel.paymentMethod,
+              if (trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
             },
           );
         }
@@ -762,7 +787,9 @@ class SocketService {
       // 2. Trigger high-priority push notification for incoming WhatsApp messages
       if (msgMap != null && (msgMap['direction']?.toString().toUpperCase() == 'INCOMING')) {
         final chatId = msgMap['chatId']?.toString() ?? chatMap?['_id']?.toString() ?? chatMap?['id']?.toString() ?? '';
-        final messageId = (msgMap['_id'] ?? msgMap['id'] ?? msgMap['messageId'] ?? msgMap['wamid'] ?? '').toString().trim();
+        final messageId = (msgMap['_id'] ?? msgMap['id'] ?? msgMap['messageId'] ?? '').toString().trim();
+        final wamid = (msgMap['whatsappMessageId'] ?? msgMap['wamid'] ?? '').toString().trim();
+        final notificationId = (rawMap['notificationId'] ?? msgMap['notificationId'] ?? '').toString().trim();
         final customerPhone = msgMap['customerPhone']?.toString() ?? chatMap?['customerPhone']?.toString() ?? '';
         final customerName = chatMap?['customerName']?.toString() ?? '';
         final text = msgMap['text']?.toString() ?? '';
@@ -772,11 +799,13 @@ class SocketService {
         // Drop multi-room duplicate socket notifications for the same incoming WhatsApp message
         final waDedupeKeys = <String>[
           if (messageId.isNotEmpty) 'sock_wa_msg_$messageId',
-          if (messageId.isEmpty && chatId.isNotEmpty)
+          if (wamid.isNotEmpty) 'sock_wa_wamid_$wamid',
+          if (notificationId.isNotEmpty) 'sock_wa_notif_$notificationId',
+          if (messageId.isEmpty && wamid.isEmpty && chatId.isNotEmpty)
             'sock_wa_body_${chatId}_${text.trim().toLowerCase()}',
         ];
         if (_isDuplicateSocketKey(waDedupeKeys, windowMs: 30000)) {
-          debugPrint('[SocketService] Suppressing duplicate whatsapp:message alert for chat=$chatId msg=$messageId');
+          debugPrint('[SocketService] Suppressing duplicate whatsapp:message alert for chat=$chatId msg=$messageId wamid=$wamid');
           return;
         }
 
@@ -788,7 +817,7 @@ class SocketService {
 
         final body = isImage
             ? (text.isNotEmpty && text != '[Photo]' ? '📷 $text' : '📷 Photo')
-            : (text.isNotEmpty ? text : 'New WhatsApp message');
+            : (text.isNotEmpty ? text : 'New message');
 
         final isCurrentlyViewingChat = MetaWhatsAppChatScreen.activeChatId != null &&
             MetaWhatsAppChatScreen.activeChatId == chatId;
@@ -816,11 +845,15 @@ class SocketService {
               'type': 'whatsapp_message',
               'entityType': 'whatsapp_chat',
               'entityId': chatId,
+              if (notificationId.isNotEmpty) 'notificationId': notificationId,
               if (messageId.isNotEmpty) 'messageId': messageId,
+              if (wamid.isNotEmpty) 'wamid': wamid,
               'notificationTag': deterministicTag,
               'metadata': {
                 'chatId': chatId,
+                if (notificationId.isNotEmpty) 'notificationId': notificationId,
                 if (messageId.isNotEmpty) 'messageId': messageId,
+                if (wamid.isNotEmpty) 'wamid': wamid,
                 'customerPhone': customerPhone,
                 'customerName': senderDisplay,
                 'messageType': messageType,
@@ -831,7 +864,9 @@ class SocketService {
             entityId: chatId,
             metadata: {
               'chatId': chatId,
+              if (notificationId.isNotEmpty) 'notificationId': notificationId,
               if (messageId.isNotEmpty) 'messageId': messageId,
+              if (wamid.isNotEmpty) 'wamid': wamid,
               'notificationTag': deterministicTag,
               'customerPhone': customerPhone,
               'customerName': senderDisplay,
@@ -891,6 +926,17 @@ class SocketService {
       final totalAmount = double.tryParse(orderData['totalAmount']?.toString() ?? '0') ?? 0.0;
       final orderType = orderData['orderType']?.toString() ?? 'takeaway';
       final deliveryAddress = orderData['deliveryAddress']?.toString() ?? '';
+      final notes = (orderData['notes'] ??
+              orderData['specialInstructions'] ??
+              orderData['deliveryInstructions'] ??
+              orderData['kitchenNotes'] ??
+              rawMap['notes'] ??
+              rawMap['specialInstructions'] ??
+              rawMap['deliveryInstructions'] ??
+              data['notes'] ??
+              '')
+          .toString()
+          .trim();
       final items = orderData['items'];
 
       final cleanType = orderType.toLowerCase().replaceAll(RegExp(r'[-_\s]'), '');
@@ -956,6 +1002,7 @@ class SocketService {
         'paymentStatus': isPaidFlag ? 'paid' : paymentStatusStr,
         'paymentMethod': paymentMethodStr,
         'items': items,
+        if (notes.isNotEmpty) 'notes': notes,
       };
 
       await _presentIncomingExternalOrderAlert(
@@ -977,6 +1024,7 @@ class SocketService {
           'isPaid': isPaidFlag,
           'paymentStatus': isPaidFlag ? 'paid' : paymentStatusStr,
           'paymentMethod': paymentMethodStr,
+          if (notes.isNotEmpty) 'notes': notes,
         },
       );
     } catch (e) {

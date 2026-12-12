@@ -119,8 +119,7 @@ class PrintLogModel {
   bool get isClearCart => printType == 'clear_cart' || printType == 'void' || printType == 'cancelled' || orderStatus == 'cancelled';
 
   DateTime get createdDateTime {
-    final parsed = DateTime.tryParse(createdAt);
-    return parsed ?? DateTime.now();
+    return OrderModel.tryParseLocalDateTime(createdAt) ?? DateTime.now();
   }
 
   Map<String, dynamic> toJson() => {

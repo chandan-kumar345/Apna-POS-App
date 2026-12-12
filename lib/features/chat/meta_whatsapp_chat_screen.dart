@@ -17,6 +17,7 @@ import 'screens/send_approved_templates_screen.dart';
 import '../../core/services/order_alert_permission_service.dart';
 
 class MetaWhatsAppChatScreen extends StatefulWidget {
+  final String? initialChatId;
   final String? initialPhone;
   final String? initialCustomerName;
   final bool enablePolling;
@@ -25,6 +26,7 @@ class MetaWhatsAppChatScreen extends StatefulWidget {
 
   const MetaWhatsAppChatScreen({
     super.key,
+    this.initialChatId,
     this.initialPhone,
     this.initialCustomerName,
     this.enablePolling = true,
@@ -50,6 +52,7 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
   bool _isLoadingChats = true;
   bool _isLoadingMessages = false;
   bool _isSending = false;
+  bool _hasAppliedInitialTarget = false;
   String _searchQuery = '';
   WhatsAppConnectionInfo? _connectionInfo;
 
@@ -84,6 +87,13 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
     if (widget.initialChats != null) {
       _chats = List.from(widget.initialChats!);
       _isLoadingChats = false;
+      if (_hasInitialTarget) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _trySelectExistingInitialTarget();
+          }
+        });
+      }
     } else {
       final syncCached = _chatService.cachedChats;
       if (syncCached != null && syncCached.isNotEmpty) {
@@ -91,8 +101,10 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
         _isLoadingChats = false;
         unawaited(_chatService.prefetchChatsMessages(_chats, limit: 5));
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted &&
-              _chats.isNotEmpty &&
+          if (!mounted) return;
+          if (_hasInitialTarget) {
+            _trySelectExistingInitialTarget();
+          } else if (_chats.isNotEmpty &&
               _selectedChat == null &&
               MediaQuery.sizeOf(context).width >= 860) {
             _selectChat(_chats.first);
@@ -267,7 +279,9 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
           _isLoadingChats = false;
         });
         unawaited(_chatService.prefetchChatsMessages(cached, limit: 5));
-        if (_selectedChat == null && MediaQuery.sizeOf(context).width >= 860) {
+        if (_hasInitialTarget) {
+          _trySelectExistingInitialTarget();
+        } else if (_selectedChat == null && MediaQuery.sizeOf(context).width >= 860) {
           _selectChat(cached.first);
         }
       } else if (mounted) {
@@ -309,9 +323,13 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
           );
         }
 
-        // If an initial phone was passed, open or create it
-        if (widget.initialPhone != null && widget.initialPhone!.isNotEmpty) {
-          _handleInitialPhone(widget.initialPhone!, widget.initialCustomerName);
+        // If an initial chat ID or phone was passed, select an existing thread or safely start one
+        if (_hasInitialTarget && !_hasAppliedInitialTarget) {
+          _handleInitialTarget(
+            chatId: widget.initialChatId,
+            phone: widget.initialPhone,
+            name: widget.initialCustomerName,
+          );
         } else if (chats.isNotEmpty && _selectedChat == null && MediaQuery.sizeOf(context).width >= 860) {
           // Auto-select first chat on tablet/desktop
           _selectChat(chats.first);
@@ -324,10 +342,65 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
     }
   }
 
-  Future<void> _handleInitialPhone(String phone, String? name) async {
+  bool get _hasInitialTarget =>
+      (widget.initialChatId != null && widget.initialChatId!.trim().isNotEmpty) ||
+      (widget.initialPhone != null && widget.initialPhone!.trim().isNotEmpty);
+
+  WhatsAppChatModel? _findMatchingInitialChat({String? chatId, String? phone}) {
+    final cleanId = chatId?.trim() ?? '';
+    if (cleanId.isNotEmpty) {
+      final byId = _chats.where((c) => c.id == cleanId).firstOrNull;
+      if (byId != null) return byId;
+    }
+    final cleanPhone = phone?.trim() ?? '';
+    if (WhatsAppChatService.isLikelyValidPhoneNumber(cleanPhone)) {
+      final byPhone = _chats.where((c) => _isMatchingPhone(c.customerPhone, cleanPhone)).firstOrNull;
+      if (byPhone != null) return byPhone;
+    }
+    return null;
+  }
+
+  bool _trySelectExistingInitialTarget() {
+    final existing = _findMatchingInitialChat(
+      chatId: widget.initialChatId,
+      phone: widget.initialPhone,
+    );
+    if (existing == null || !mounted) return false;
+    _hasAppliedInitialTarget = true;
+    _selectChat(existing);
+    return true;
+  }
+
+  Future<void> _handleInitialTarget({
+    String? chatId,
+    String? phone,
+    String? name,
+  }) async {
+    _hasAppliedInitialTarget = true;
+
+    final existing = _findMatchingInitialChat(chatId: chatId, phone: phone);
+    if (existing != null) {
+      if (mounted) {
+        await _selectChat(existing);
+      }
+      return;
+    }
+
+    // Never pass a MongoDB ObjectId or non-phone identifier into startNewChat
+    final cleanPhone = phone?.trim() ?? '';
+    if (!WhatsAppChatService.isLikelyValidPhoneNumber(cleanPhone)) {
+      if (mounted &&
+          _chats.isNotEmpty &&
+          _selectedChat == null &&
+          MediaQuery.sizeOf(context).width >= 860) {
+        await _selectChat(_chats.first);
+      }
+      return;
+    }
+
     try {
       final res = await _chatService.startNewChat(
-        customerPhone: phone,
+        customerPhone: cleanPhone,
         customerName: name,
       );
       if (res != null && mounted) {
@@ -1388,11 +1461,15 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
                                             );
                                             return;
                                           }
-                                          var digits = rawPhone.replaceAll(RegExp(r'\D'), '');
-                                          if (digits.startsWith('0') && digits.length == 11) {
-                                            digits = digits.substring(1);
+                                          if (!WhatsAppChatService.isLikelyValidPhoneNumber(rawPhone)) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(
+                                                content: Text('Please enter a valid 10 to 15 digit phone number'),
+                                              ),
+                                            );
+                                            return;
                                           }
-                                          final phone = digits.length == 10 ? '91$digits' : digits;
+                                          final phone = WhatsAppChatService.normalizePhoneDigits(rawPhone);
                                           setSheetState(() => isSubmitting = true);
                                           try {
                                             final chat = await _chatService.startNewChat(
@@ -2117,11 +2194,6 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
       ),
       trailingActions: [
         NeumorphicHeaderCircleButton(
-          icon: Icons.dashboard_customize_rounded,
-          tooltip: 'Send Approved Templates',
-          onTap: _openStandaloneTemplateScreen,
-        ),
-        NeumorphicHeaderCircleButton(
           icon: Icons.refresh_rounded,
           tooltip: 'Refresh Chats',
           onTap: _loadConnectionAndChats,
@@ -2558,12 +2630,6 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
                 ),
                 const Spacer(),
                 _buildNeumorphicHeaderButton(
-                  icon: Icons.dashboard_customize_rounded,
-                  tooltip: 'Send Approved Templates',
-                  onTap: _openStandaloneTemplateScreen,
-                ),
-                const SizedBox(width: 6),
-                _buildNeumorphicHeaderButton(
                   icon: Icons.person_add_alt_1_rounded,
                   tooltip: 'New Chat',
                   onTap: _showNewChatDialog,
@@ -2594,12 +2660,6 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
                   ),
                 ),
                 const Spacer(),
-                _buildNeumorphicHeaderButton(
-                  icon: Icons.dashboard_customize_rounded,
-                  tooltip: 'Send Approved Templates',
-                  onTap: _openStandaloneTemplateScreen,
-                ),
-                const SizedBox(width: 8),
                 // Circular Neumorphic Camera Button
                 _buildNeumorphicHeaderButton(
                   icon: Icons.camera_alt_outlined,
@@ -2777,93 +2837,75 @@ class _MetaWhatsAppChatScreenState extends State<MetaWhatsAppChatScreen> {
           itemBuilder: (ctx) => [
             PopupMenuItem(
               value: 'new_chat',
-              child: Row(
-                children: const [
-                  Icon(Icons.person_add_outlined, size: 17, color: Color(0xFF0F172A)),
-                  SizedBox(width: 10),
-                  Text(
-                    'New chat',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0F172A),
-                    ),
-                  ),
-                ],
+              child: _buildPopupMenuRow(
+                icon: Icons.person_add_outlined,
+                color: const Color(0xFF0F172A),
+                label: 'New chat',
               ),
             ),
             PopupMenuItem(
               value: 'templates',
-              child: Row(
-                children: const [
-                  Icon(Icons.dashboard_customize_rounded, size: 17, color: Color(0xFF059669)),
-                  SizedBox(width: 10),
-                  Text(
-                    'Send Approved Templates',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF059669),
-                    ),
-                  ),
-                ],
+              child: _buildPopupMenuRow(
+                icon: Icons.dashboard_customize_rounded,
+                color: const Color(0xFF059669),
+                label: 'Send Approved Templates',
+                fontWeight: FontWeight.w700,
               ),
             ),
             PopupMenuItem(
               value: 'refresh',
-              child: Row(
-                children: const [
-                  Icon(Icons.refresh_rounded, size: 17, color: Color(0xFF0F172A)),
-                  SizedBox(width: 10),
-                  Text(
-                    'Refresh chats',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0F172A),
-                    ),
-                  ),
-                ],
+              child: _buildPopupMenuRow(
+                icon: Icons.refresh_rounded,
+                color: const Color(0xFF0F172A),
+                label: 'Refresh chats',
               ),
             ),
             PopupMenuItem(
               value: 'credentials',
-              child: Row(
-                children: const [
-                  Icon(Icons.tune_rounded, size: 17, color: Color(0xFF0F172A)),
-                  SizedBox(width: 10),
-                  Text(
-                    'Settings / Credentials',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0F172A),
-                    ),
-                  ),
-                ],
+              child: _buildPopupMenuRow(
+                icon: Icons.tune_rounded,
+                color: const Color(0xFF0F172A),
+                label: 'Settings / Credentials',
               ),
             ),
             if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
               PopupMenuItem(
                 value: 'permissions',
-                child: Row(
-                  children: const [
-                    Icon(Icons.notifications_active_outlined, size: 17, color: Color(0xFF0F172A)),
-                    SizedBox(width: 10),
-                    Text(
-                      'App Info Permissions',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                  ],
+                child: _buildPopupMenuRow(
+                  icon: Icons.notifications_active_outlined,
+                  color: const Color(0xFF0F172A),
+                  label: 'App Info Permissions',
                 ),
               ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildPopupMenuRow({
+    required IconData icon,
+    required Color color,
+    required String label,
+    FontWeight fontWeight = FontWeight.w600,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 17, color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: fontWeight,
+              color: color,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

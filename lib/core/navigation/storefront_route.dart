@@ -9,7 +9,30 @@ const _protectedRoots = {
   'get-started',
   'index.html',
   'onboarding',
+  'feedback',
 };
+
+/// Parses a public feedback link (`/feedback/<token>` or `?feedbackToken=<token>`).
+String? parseFeedbackRouteToken(Uri uri, {required bool isWeb}) {
+  if (!isWeb) return null;
+  final queryToken = uri.queryParameters['feedbackToken'] ??
+      uri.queryParameters['fbToken'];
+  if (queryToken != null && queryToken.trim().isNotEmpty) {
+    return queryToken.trim();
+  }
+  final segs = uri.pathSegments.where((s) => s.trim().isNotEmpty).toList();
+  if (segs.length >= 2 && segs.first.toLowerCase() == 'feedback') {
+    return segs[1].trim();
+  }
+  final frag = uri.fragment.replaceAll(RegExp(r'^[/#]+'), '').trim();
+  if (frag.toLowerCase().startsWith('feedback/')) {
+    final parts = frag.split('/');
+    if (parts.length >= 2 && parts[1].trim().isNotEmpty) {
+      return parts[1].split('?').first.trim();
+    }
+  }
+  return null;
+}
 
 /// Builds a public link without mistaking a business name for an app section.
 /// Ordinary slugs keep their existing URLs, while reserved slugs use /store/.

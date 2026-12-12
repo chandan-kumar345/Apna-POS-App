@@ -385,6 +385,9 @@ class CronService {
         require('./loyaltyService').processPendingCashbackRetries(now).catch((err) => {
           console.error('[CronService] Cashback WhatsApp retry job failed:', err.message);
         }),
+        require('./feedbackService').processDueFeedbackDispatches(now).catch((err) => {
+          console.error('[CronService] Feedback dispatch job failed:', err.message);
+        }),
       ]);
 
       // Run once at 00:00 (12:00 AM midnight)
@@ -405,6 +408,7 @@ class CronService {
       this.recoverStuckCampaignsJob().catch(() => {});
       this.processScheduledCampaignsJob().catch(() => {});
       this.processCampaignReviewsJob();
+      require('./feedbackService').processDueFeedbackDispatches(new Date()).catch(() => {});
       this.checkExpiringSubscriptionsJob().catch(() => {});
     }, 10000);
 

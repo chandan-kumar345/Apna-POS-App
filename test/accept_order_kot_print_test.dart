@@ -563,8 +563,10 @@ void main() {
       fakeServer.activeOrder = ord;
       db.upsertOrderLocally(ord);
 
+      await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
         const MaterialApp(
+          key: ValueKey('kds_note_check'),
           home: Scaffold(body: KdsScreen()),
         ),
       );
@@ -576,6 +578,78 @@ void main() {
 
       expect(printedOrderNumbers, ['ORD-KDS-55']);
       expect(db.orders.first.status, OrderStatus.preparing);
+    });
+
+    testWidgets('IncomingOrderAcceptScreen and KdsScreen preserve order and item notes on KOT print', (tester) async {
+      tester.view.physicalSize = const Size(1800, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final printedOrders = <OrderModel>[];
+      printer.testAutoPrintIsConnected = () async => true;
+      printer.testAutoPrintKot = (order, restaurant, kotNumber) async {
+        printedOrders.add(order);
+        return true;
+      };
+
+      final ord = _sampleOrder(
+        id: 'ord_note_inc',
+        orderNumber: 'ORD-NOTE-99',
+        orderSource: 'qr',
+        orderType: OrderType.dineIn,
+        tableNumber: 'T-09',
+      );
+      fakeServer.activeOrder = ord.copyWith(
+        notes: 'No butter on naan',
+        items: [ord.items.first.copyWith(note: 'Less cheese')],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          routes: {'/dashboard': (_) => const Scaffold()},
+          home: IncomingOrderAcceptScreen(
+            orderId: ord.id,
+            orderNumber: ord.orderNumber,
+            customerPhone: ord.customerPhone!,
+            customerName: ord.customerName!,
+            totalAmount: ord.totalAmount,
+            orderType: 'dineIn',
+            source: 'qr',
+            tableNumber: 'T-09',
+            notes: 'No butter on naan',
+            items: const [
+              {
+                'name': 'Achari Paneer Pizza',
+                'quantity': 2,
+                'price': 309.0,
+                'note': 'Less cheese',
+              },
+            ],
+            createdAt: DateTime(2026, 11, 28, 12, 0),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('No butter on naan'), findsOneWidget);
+      await tester.tap(find.textContaining('Accept'));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(printedOrders, hasLength(1));
+      expect(printedOrders.first.notes, 'No butter on naan');
+      expect(printedOrders.first.items.first.note, 'Less cheese');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        const MaterialApp(
+          key: ValueKey('kds_note_check'),
+          home: Scaffold(body: KdsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('* Less cheese'), findsOneWidget);
+      expect(find.text('NOTE: No butter on naan'), findsOneWidget);
     });
   });
 }

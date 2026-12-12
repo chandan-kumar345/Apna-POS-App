@@ -71,6 +71,9 @@ router.post('/opening-stock', (req, res, next) =>
 router.post('/stock-in', (req, res, next) =>
   inventoryController.recordStockIn(req, res, next)
 );
+router.get('/stock-receipts', (req, res, next) =>
+  inventoryController.getStockReceipts(req, res, next)
+);
 router.post('/stock-out', (req, res, next) =>
   inventoryController.recordStockOut(req, res, next)
 );

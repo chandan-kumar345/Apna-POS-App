@@ -13,9 +13,28 @@ const LOYALTY_CASHBACK_EARNED_UTILITY_BODY =
 const LOYALTY_CASHBACK_REDEEMED_UTILITY_BODY =
   'Hi,\n\nYour cashback redeemed for your recent purchase at *{{1}}*.\n\nCashback Redeemed: *₹ {{2}}*\nCashback Earned: *₹ {{3}}*\nUpdated Balance: *₹ {{4}}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!';
 
+const FEEDBACK_REQUEST_UTILITY_BODY =
+  'Hi {{1}},\n\nYour recent order with {{2}} has been successfully completed.\n\nYou are eligible for {{3}} upon submitting feedback for this order.\n\nPlease use the button below to submit your feedback.\n\nThank you!';
+
 const catalog = [
   { name: 'order_confirmation', category: 'UTILITY', allowCategoryChange: false, displayName: 'Order confirmation', description: 'Your order has been accepted. We will let you know when it is ready.' },
   { name: 'ebill_receipt', category: 'UTILITY', allowCategoryChange: false, displayName: 'Bill receipt', description: 'Thank you for your visit. Reply to this message to request a copy of your bill.' },
+  {
+    name: 'apna_pos_order_feedback_utility',
+    category: 'UTILITY',
+    allowCategoryChange: false,
+    displayName: 'Order Feedback Request',
+    description: FEEDBACK_REQUEST_UTILITY_BODY,
+    exampleParams: ['Rahul', 'Pizza Da Dabha', '₹25 off & ₹20 Google Review Bonus'],
+    buttons: [
+      {
+        type: 'URL',
+        text: 'Share Feedback',
+        url: 'https://apnaposs.vercel.app/feedback/{{1}}',
+        example: ['https://apnaposs.vercel.app/feedback/demo-feedback-token'],
+      },
+    ],
+  },
   {
     name: 'loyalty_cashback_earned',
     category: 'UTILITY',
@@ -290,7 +309,14 @@ class MetaPartnerService {
     if (Array.isArray(item.exampleParams) && item.exampleParams.length > 0) {
       bodyComp.example = { body_text: [item.exampleParams] };
     }
-    return [bodyComp];
+    const components = [bodyComp];
+    if (Array.isArray(item.buttons) && item.buttons.length > 0) {
+      components.push({
+        type: 'BUTTONS',
+        buttons: item.buttons,
+      });
+    }
+    return components;
   }
 
   async getTemplates(businessId) {

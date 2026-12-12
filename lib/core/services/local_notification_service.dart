@@ -9,6 +9,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import '../../features/notifications/services/notification_service.dart';
 import '../../features/notifications/models/notification_model.dart';
 import '../../features/chat/meta_whatsapp_chat_screen.dart';
+import 'whatsapp_chat_service.dart';
 import '../../features/auth/splash_screen.dart';
 import '../../features/orders/incoming_order_accept_screen.dart';
 import 'sales_notification_banner_generator.dart';
@@ -52,6 +53,7 @@ Future<void> notificationTapBackground(
 class NotificationIdentifiers {
   final String notificationId;
   final String messageId;
+  final String wamid;
   final String orderId;
   final String orderNumber;
   final String chatId;
@@ -60,6 +62,7 @@ class NotificationIdentifiers {
   const NotificationIdentifiers({
     this.notificationId = '',
     this.messageId = '',
+    this.wamid = '',
     this.orderId = '',
     this.orderNumber = '',
     this.chatId = '',
@@ -144,9 +147,16 @@ class LocalNotificationService with WidgetsBindingObserver {
     ]);
     final messageId = pick([
       rawData['messageId'],
-      rawData['wamid'],
       rawData['msgId'],
+      rawData['wamid'],
+      rawData['whatsappMessageId'],
       fallbackMessageId,
+    ]);
+    final wamid = pick([
+      rawData['wamid'],
+      rawData['whatsappMessageId'],
+      normalizedOrder['wamid'],
+      normalizedOrder['whatsappMessageId'],
     ]);
     final chatId = pick([
       rawData['chatId'],
@@ -163,11 +173,26 @@ class LocalNotificationService with WidgetsBindingObserver {
     return NotificationIdentifiers(
       notificationId: notificationId,
       messageId: messageId,
+      wamid: wamid,
       orderId: orderId,
       orderNumber: orderNumber,
       chatId: chatId,
       entityId: entityId,
     );
+  }
+
+  static String _bodyFingerprint(String raw, int maxLen) {
+    final trimmed = raw.trim().toLowerCase();
+    if (trimmed.isEmpty) return '';
+    final alnum = trimmed.replaceAll(RegExp(r'[^a-z0-9]'), '');
+    if (alnum.isNotEmpty) {
+      return alnum.length > maxLen ? alnum.substring(0, maxLen) : alnum;
+    }
+    var hash = 5381;
+    for (final unit in trimmed.codeUnits) {
+      hash = ((hash * 33) + unit) & 0xffffffff;
+    }
+    return 'u${hash.toRadixString(16)}';
   }
 
   /// Checks and suppresses duplicate notifications across FCM, Socket.IO, Polling, and background isolates.
@@ -179,6 +204,7 @@ class LocalNotificationService with WidgetsBindingObserver {
     String? orderNumber,
     String? notificationId,
     String? messageId,
+    String? wamid,
     String? fcmMessageId,
     String? entityId,
     String? type,
@@ -218,6 +244,8 @@ class LocalNotificationService with WidgetsBindingObserver {
 
     final cleanNotifId = (notificationId ?? '').trim().toLowerCase();
     final cleanMsgId = (messageId ?? '').trim().toLowerCase();
+    final cleanWamid = (wamid ?? '').trim().toLowerCase();
+    final chatIdentity = cleanWamid.isNotEmpty ? cleanWamid : cleanMsgId;
     final cleanFcmId = (fcmMessageId ?? '').trim().toLowerCase();
     final cleanOrderId = (orderId ?? '').trim().toLowerCase();
     final cleanOrderNum = (orderNumber ?? '')
@@ -240,6 +268,10 @@ class LocalNotificationService with WidgetsBindingObserver {
 
     if (cleanMsgId.isNotEmpty) {
       keyWindowsMs['msg_$cleanMsgId'] = strongIdDebounceMs;
+    }
+
+    if (cleanWamid.isNotEmpty) {
+      keyWindowsMs['wamid_$cleanWamid'] = strongIdDebounceMs;
     }
 
     if (cleanFcmId.isNotEmpty) {
@@ -272,38 +304,23 @@ class LocalNotificationService with WidgetsBindingObserver {
       }
     }
 
-    // Normalized alphanumeric content fingerprint (ignores emojis, spaces, punctuation, case).
-    // For chat messages with an explicit messageId, do not let content_ block distinct replies.
-    if ((!isChatMessage || cleanMsgId.isEmpty && cleanEntityId.isEmpty) &&
+    // Normalized alphanumeric/codepoint content fingerprint.
+    // For chat messages with an explicit messageId/wamid, do not let content_ block distinct replies.
+    if ((!isChatMessage || (chatIdentity.isEmpty && cleanEntityId.isEmpty)) &&
         title != null &&
         title.trim().isNotEmpty) {
-      final cleanTitle = title.toLowerCase().replaceAll(
-        RegExp(r'[^a-z0-9]'),
-        '',
-      );
-      final cleanBody = (body ?? '').toLowerCase().replaceAll(
-        RegExp(r'[^a-z0-9]'),
-        '',
-      );
-      if (cleanTitle.isNotEmpty) {
-        final titlePart = cleanTitle.length > 25
-            ? cleanTitle.substring(0, 25)
-            : cleanTitle;
-        final bodyPart = cleanBody.length > 35
-            ? cleanBody.substring(0, 35)
-            : cleanBody;
+      final titlePart = _bodyFingerprint(title, 25);
+      final bodyPart = _bodyFingerprint(body ?? '', 35);
+      if (titlePart.isNotEmpty) {
         keyWindowsMs['content_${titlePart}_$bodyPart'] = baseDebounceMs;
       }
     }
 
     // Body + Entity/Tag matching prevents duplicates when one channel lacks an ID
-    // (while tracking messageId for chat bodies so distinct identical replies like "Ok" pass).
+    // (while tracking canonical message ID so distinct identical replies like "Ok" pass).
     if (body != null && body.trim().isNotEmpty) {
-      final cleanBody = body.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-      if (cleanBody.isNotEmpty) {
-        final bodyPart = cleanBody.length > 30
-            ? cleanBody.substring(0, 30)
-            : cleanBody;
+      final bodyPart = _bodyFingerprint(body, 30);
+      if (bodyPart.isNotEmpty) {
         final bodyWindow = isChatMessage ? chatBodyDebounceMs : baseDebounceMs;
         void addBodyKey(String scope) {
           final k = 'body_${scope}_$bodyPart';
@@ -322,10 +339,10 @@ class LocalNotificationService with WidgetsBindingObserver {
     bool shouldIgnoreChatBodyMatch(String bodyKey, String? recordedMsgId) {
       return isChatMessage &&
           chatBodyKeys.contains(bodyKey) &&
-          cleanMsgId.isNotEmpty &&
+          chatIdentity.isNotEmpty &&
           recordedMsgId != null &&
           recordedMsgId.isNotEmpty &&
-          recordedMsgId != cleanMsgId;
+          recordedMsgId != chatIdentity;
     }
 
     // 1. Check in-memory static cache FIRST (instant & race-free across async callers)
@@ -349,39 +366,18 @@ class LocalNotificationService with WidgetsBindingObserver {
     for (final k in keyWindowsMs.keys) {
       _staticDedupeMemoryCache[k] = nowMs;
       if (chatBodyKeys.contains(k)) {
-        _staticDedupeBodyMsgIds[k] = cleanMsgId;
+        _staticDedupeBodyMsgIds[k] = chatIdentity;
       }
     }
 
-    // 2. Check Android process-wide JVM dedupe store (synchronizes UI isolate with
-    // OrderWakeBroadcastReceiver before SharedPreferences propagation completes).
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      try {
-        final nativeDuplicate = await _incomingOrderChannel.invokeMethod<bool>(
-          'checkAndReserveNotification',
-          {
-            'keyWindowsMs': keyWindowsMs,
-            'chatBodyKeys': chatBodyKeys.toList(),
-            'messageId': cleanMsgId,
-          },
-        );
-        if (nativeDuplicate == true) {
-          debugPrint(
-            '[LocalNotificationService] 🚫 Suppressed duplicate (native process NotificationDedupeStore)',
-          );
-          return true;
-        }
-      } catch (_) {}
-    }
-
-    // 3. Check SharedPreferences for cross-isolate & native deduplication
+    // 2. Check SharedPreferences native order alert cache written by IncomingOrderAlertDispatcher
+    SharedPreferences? prefs;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      prefs = await SharedPreferences.getInstance();
       try {
         await prefs.reload();
       } catch (_) {}
 
-      // 2a. Check Android native order dispatch cache written by IncomingOrderAlertDispatcher
       if (cleanOrderId.isNotEmpty || cleanOrderNum.isNotEmpty) {
         final rawNative = prefs.getString('apna_native_order_alerts');
         if (rawNative != null && rawNative.isNotEmpty) {
@@ -420,46 +416,78 @@ class LocalNotificationService with WidgetsBindingObserver {
           } catch (_) {}
         }
       }
+    } catch (e) {
+      debugPrint(
+        '[LocalNotificationService] Error loading SharedPreferences for deduplication: $e',
+      );
+    }
 
-      for (final entry in keyWindowsMs.entries) {
-        final k = entry.key;
-        final windowMs = entry.value;
-        final prefKey = 'notif_dedupe_$k';
-        final last = prefs.getInt(prefKey);
-        if (last != null && (nowMs - last < windowMs)) {
-          final priorMsgId = chatBodyKeys.contains(k)
-              ? prefs.getString('notif_dedupe_msg_for_$k')
-              : null;
-          if (shouldIgnoreChatBodyMatch(k, priorMsgId)) {
-            continue;
-          }
-          _staticDedupeMemoryCache[k] = last;
+    // 3. Check Android process-wide JVM dedupe store (synchronizes UI isolate with
+    // OrderWakeBroadcastReceiver and atomically persists keys to FlutterSharedPreferences).
+    bool? nativeHandled;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final nativeDuplicate = await _incomingOrderChannel.invokeMethod<bool>(
+          'checkAndReserveNotification',
+          {
+            'keyWindowsMs': keyWindowsMs,
+            'chatBodyKeys': chatBodyKeys.toList(),
+            'messageId': chatIdentity,
+          },
+        );
+        nativeHandled = nativeDuplicate;
+        if (nativeDuplicate == true) {
           debugPrint(
-            '[LocalNotificationService] 🚫 Suppressed duplicate (SharedPreferences key: $k, elapsed: ${nowMs - last}ms < ${windowMs}ms)',
+            '[LocalNotificationService] 🚫 Suppressed duplicate (native process NotificationDedupeStore)',
           );
           return true;
         }
-      }
+      } catch (_) {}
+    }
 
-      // 3. Not a duplicate -> Persist timestamp across SharedPreferences
-      for (final k in keyWindowsMs.keys) {
-        await prefs.setInt('notif_dedupe_$k', nowMs);
-        if (chatBodyKeys.contains(k)) {
-          await prefs.setString('notif_dedupe_msg_for_$k', cleanMsgId);
+    // 4. Fallback SharedPreferences check/write ONLY when the native JVM store did not
+    // handle it (e.g., background FCM isolate without MethodChannel, iOS, desktop, or tests).
+    if (nativeHandled == null && prefs != null) {
+      try {
+        for (final entry in keyWindowsMs.entries) {
+          final k = entry.key;
+          final windowMs = entry.value;
+          final prefKey = 'notif_dedupe_$k';
+          final last = prefs.getInt(prefKey);
+          if (last != null && (nowMs - last < windowMs)) {
+            final priorMsgId = chatBodyKeys.contains(k)
+                ? prefs.getString('notif_dedupe_msg_for_$k')
+                : null;
+            if (shouldIgnoreChatBodyMatch(k, priorMsgId)) {
+              continue;
+            }
+            _staticDedupeMemoryCache[k] = last;
+            debugPrint(
+              '[LocalNotificationService] 🚫 Suppressed duplicate (SharedPreferences key: $k, elapsed: ${nowMs - last}ms < ${windowMs}ms)',
+            );
+            return true;
+          }
         }
-      }
 
-      if (_staticDedupeMemoryCache.length > 200) {
-        _staticDedupeMemoryCache.removeWhere(
-          (_, time) => nowMs - time > 3600000,
-        );
-        _staticDedupeBodyMsgIds.removeWhere(
-          (k, _) => !_staticDedupeMemoryCache.containsKey(k),
+        for (final k in keyWindowsMs.keys) {
+          await prefs.setInt('notif_dedupe_$k', nowMs);
+          if (chatBodyKeys.contains(k)) {
+            await prefs.setString('notif_dedupe_msg_for_$k', chatIdentity);
+          }
+        }
+      } catch (e) {
+        debugPrint(
+          '[LocalNotificationService] Error checking deduplication in SharedPreferences: $e',
         );
       }
-    } catch (e) {
-      debugPrint(
-        '[LocalNotificationService] Error checking deduplication in SharedPreferences: $e',
+    }
+
+    if (_staticDedupeMemoryCache.length > 200) {
+      _staticDedupeMemoryCache.removeWhere(
+        (_, time) => nowMs - time > 3600000,
+      );
+      _staticDedupeBodyMsgIds.removeWhere(
+        (k, _) => !_staticDedupeMemoryCache.containsKey(k),
       );
     }
 
@@ -734,18 +762,19 @@ class LocalNotificationService with WidgetsBindingObserver {
         if (type == 'whatsappMessage' ||
             type == 'whatsapp_message' ||
             entityType == 'whatsapp_chat') {
-          final phone =
-              metadata['customerPhone']?.toString() ??
-              metadata['phone']?.toString() ??
-              decoded['entityId']?.toString();
-          final name = metadata['customerName']?.toString();
+          final target = WhatsAppChatService.resolveNotificationTarget(
+            data: decoded,
+            metadata: metadata,
+            entityId: decoded['entityId']?.toString(),
+          );
 
-          if (phone != null && phone.isNotEmpty) {
+          if (target.hasTarget) {
             navigatorKey.currentState?.push(
               MaterialPageRoute(
                 builder: (_) => MetaWhatsAppChatScreen(
-                  initialPhone: phone,
-                  initialCustomerName: name,
+                  initialChatId: target.chatId,
+                  initialPhone: target.customerPhone,
+                  initialCustomerName: target.customerName,
                 ),
               ),
             );
@@ -1262,20 +1291,24 @@ class LocalNotificationService with WidgetsBindingObserver {
         data,
         fallbackMessageId: message.messageId,
       );
+      final isChatMessage = alert.isChat;
+      final chatOrEntityId = ids.chatId.isNotEmpty ? ids.chatId : ids.entityId;
       final notifTag =
           data['notificationTag']?.toString() ??
-          (ids.notificationId.isNotEmpty
-              ? 'notif_${ids.notificationId}'
-              : (ids.chatId.isNotEmpty ? 'chat_${ids.chatId}' : null));
+          (isChatMessage && chatOrEntityId.isNotEmpty
+              ? 'chat_$chatOrEntityId'
+              : (ids.notificationId.isNotEmpty
+                    ? 'notif_${ids.notificationId}'
+                    : (ids.chatId.isNotEmpty ? 'chat_${ids.chatId}' : null)));
 
       final notifId = isDailySummary
           ? 9991
           : (isWhatsAppOrder && ids.orderId.isNotEmpty
                 ? ids.orderId.hashCode.abs().remainder(100000)
-                : (ids.notificationId.isNotEmpty
-                      ? ids.notificationId.hashCode.abs().remainder(100000)
-                      : (ids.chatId.isNotEmpty
-                            ? ids.chatId.hashCode.abs().remainder(100000)
+                : (isChatMessage && chatOrEntityId.isNotEmpty
+                      ? chatOrEntityId.hashCode.abs().remainder(100000)
+                      : (ids.notificationId.isNotEmpty
+                            ? ids.notificationId.hashCode.abs().remainder(100000)
                             : 0)));
 
       final instance = LocalNotificationService();
@@ -1305,11 +1338,15 @@ class LocalNotificationService with WidgetsBindingObserver {
             ? 'Sales & Business Reports'
             : (isWhatsAppOrder
                   ? 'WhatsApp Orders & Alerts'
-                  : 'General Alerts & Orders'),
+                  : (isChatMessage
+                        ? 'WhatsApp Messages'
+                        : 'General Alerts & Orders')),
         channelDescription: isDailySummary
             ? 'Extended high-priority daily sales summaries and business metrics'
             : 'Real-time notifications for orders, leads, and daily summaries',
-        entityType: data['entityType']?.toString(),
+        entityType:
+            data['entityType']?.toString() ??
+            (isChatMessage ? 'whatsapp_chat' : null),
         entityId: ids.entityId.isNotEmpty
             ? ids.entityId
             : data['entityId']?.toString(),
@@ -1318,6 +1355,7 @@ class LocalNotificationService with WidgetsBindingObserver {
           if (ids.notificationId.isNotEmpty)
             'notificationId': ids.notificationId,
           if (ids.messageId.isNotEmpty) 'messageId': ids.messageId,
+          if (ids.wamid.isNotEmpty) 'wamid': ids.wamid,
         },
         playSound: true,
       );
@@ -1449,6 +1487,7 @@ class LocalNotificationService with WidgetsBindingObserver {
             ? ids.notificationId
             : null,
         messageId: ids.messageId.isNotEmpty ? ids.messageId : null,
+        wamid: ids.wamid.isNotEmpty ? ids.wamid : null,
         entityId: ids.entityId.isNotEmpty ? ids.entityId : entityId,
         type: type.name,
         title: title,
@@ -1468,8 +1507,11 @@ class LocalNotificationService with WidgetsBindingObserver {
     }
 
     await SoundService().init();
-    final bool isAppForeground =
-        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    var isAppForeground = false;
+    try {
+      isAppForeground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    } catch (_) {}
 
     if (!_isSupportedPlatform) {
       if (playSound) {

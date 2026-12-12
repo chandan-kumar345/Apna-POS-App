@@ -120,6 +120,30 @@ class NotificationService extends ChangeNotifier {
   @visibleForTesting
   void stopPollingForTests() => _pollingTimer?.cancel();
 
+  @visibleForTesting
+  bool shouldAlertFetchedNotification(NotificationItem item) {
+    if (item.isRead ||
+        _alertedNotificationIds.contains(item.id) ||
+        item.type == NotificationType.dailySalesSummary ||
+        item.type == NotificationType.newOrder ||
+        item.type == NotificationType.whatsappMessage) {
+      return false;
+    }
+    if (item.entityType == 'subscription') {
+      final expiresAtStr = item.metadata['expiresAt']?.toString();
+      if (expiresAtStr != null) {
+        final expiry = DateTime.tryParse(expiresAtStr);
+        if (expiry != null) {
+          final diff = expiry.difference(DateTime.now());
+          if (diff.isNegative || diff.inHours > 48) {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
   /// Fetch initial or filtered notifications from backend API
   Future<void> fetchNotifications({
     int page = 1,
@@ -176,40 +200,22 @@ class NotificationService extends ChangeNotifier {
       if (!silent && !_isInitialLoad && _notifications.isNotEmpty && items.isNotEmpty) {
         final existingIds = _notifications.map((n) => n.id).toSet();
         for (final newItem in items) {
-          if (!existingIds.contains(newItem.id) && !_alertedNotificationIds.contains(newItem.id) && !newItem.isRead) {
+          if (!existingIds.contains(newItem.id) &&
+              shouldAlertFetchedNotification(newItem)) {
             markNotificationAlerted(newItem.id);
-            // NEVER trigger daily sales summary on login or polling
-            if (newItem.type == NotificationType.dailySalesSummary) {
-              continue;
-            }
-            // For subscription notifications, only push if 2 days or less left (<= 48 hours)
-            if (newItem.entityType == 'subscription') {
-              final expiresAtStr = newItem.metadata['expiresAt']?.toString();
-              if (expiresAtStr != null) {
-                final expiry = DateTime.tryParse(expiresAtStr);
-                if (expiry != null) {
-                  final diff = expiry.difference(DateTime.now());
-                  if (diff.isNegative || diff.inHours > 48) {
-                    continue; // Skip alerting if outside the 2 days window
-                  }
-                }
-              }
-            }
-            if (newItem.type != NotificationType.newOrder) {
-              LocalNotificationService().showPushNotification(
-                tag: 'notif_${newItem.id}',
-                title: newItem.title,
-                body: newItem.message,
-                type: newItem.type,
-                entityType: newItem.entityType,
-                entityId: newItem.entityId,
-                metadata: {
-                  ...newItem.metadata,
-                  'notificationId': newItem.id,
-                },
-                playSound: true,
-              );
-            }
+            LocalNotificationService().showPushNotification(
+              tag: 'notif_${newItem.id}',
+              title: newItem.title,
+              body: newItem.message,
+              type: newItem.type,
+              entityType: newItem.entityType,
+              entityId: newItem.entityId,
+              metadata: {
+                ...newItem.metadata,
+                'notificationId': newItem.id,
+              },
+              playSound: true,
+            );
           }
         }
       }

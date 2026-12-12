@@ -126,6 +126,7 @@ class InventoryService {
       inventoryMode: data.inventoryMode || 'automatic',
       isActive: data.isActive !== undefined ? data.isActive : true,
       notes: data.notes || '',
+      imageUrl: data.imageUrl || '',
     });
 
     // Record opening stock movement if initialStock > 0
@@ -623,6 +624,10 @@ class InventoryService {
       });
     }
 
+    const subtotalAmount = Math.round(totalAmount * 100) / 100;
+    const taxAmount = Math.max(0, Number(receiptData.taxAmount) || 0);
+    const grandTotalAmount = Math.round((subtotalAmount + taxAmount) * 100) / 100;
+
     const receipt = await StockReceipt.create({
       businessId,
       receiptNumber,
@@ -630,13 +635,37 @@ class InventoryService {
       invoiceNumber: receiptData.invoiceNumber || '',
       purchaseDate: receiptData.purchaseDate || new Date(),
       items: computedItems,
-      totalAmount,
+      subtotalAmount,
+      taxAmount,
+      totalAmount: grandTotalAmount,
       paymentStatus: receiptData.paymentStatus || 'paid',
       notes: receiptData.notes || '',
       receivedBy: conductedBy,
     });
 
     return receipt;
+  }
+
+  async getStockReceipts(businessId, { supplierName, startDate, endDate, limit = 100, page = 1 } = {}) {
+    const query = { businessId };
+    if (supplierName && supplierName.trim()) {
+      query.supplierName = new RegExp(supplierName.trim(), 'i');
+    }
+    if (startDate || endDate) {
+      query.purchaseDate = {};
+      if (startDate) query.purchaseDate.$gte = new Date(startDate);
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        query.purchaseDate.$lte = end;
+      }
+    }
+    const skip = (Math.max(1, Number(page)) - 1) * Number(limit);
+    const [receipts, total] = await Promise.all([
+      StockReceipt.find(query).sort({ purchaseDate: -1, createdAt: -1 }).skip(skip).limit(Number(limit)),
+      StockReceipt.countDocuments(query),
+    ]);
+    return { receipts, total, page: Number(page), limit: Number(limit) };
   }
 
   /**
@@ -805,7 +834,11 @@ class InventoryService {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const [todayInMovements, todayOutMovements, recentMovements] = await Promise.all([
+    const startOfMonth = new Date(startOfToday.getFullYear(), startOfToday.getMonth(), 1);
+    const startOfSevenDayWindow = new Date(startOfToday);
+    startOfSevenDayWindow.setDate(startOfSevenDayWindow.getDate() - 6);
+
+    const [todayInMovements, todayOutMovements, recentMovements, monthInMovements, weeklyOutMovements] = await Promise.all([
       InventoryMovement.find({
         businessId,
         movementType: { $in: ['purchase_receipt', 'opening_stock'] },
@@ -819,7 +852,44 @@ class InventoryService {
       InventoryMovement.find({ businessId })
         .sort({ createdAt: -1 })
         .limit(10),
+      InventoryMovement.find({
+        businessId,
+        movementType: 'purchase_receipt',
+        createdAt: { $gte: startOfMonth },
+      }),
+      InventoryMovement.find({
+        businessId,
+        movementType: { $in: ['sale_consumption', 'stock_out', 'wastage'] },
+        createdAt: { $gte: startOfSevenDayWindow },
+      }),
     ]);
+
+    let monthStockInValue = 0;
+    for (const m of monthInMovements) {
+      monthStockInValue += Math.abs(m.totalCost || 0);
+    }
+
+    const dailyMap = new Map();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(startOfSevenDayWindow);
+      d.setDate(d.getDate() + i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      dailyMap.set(key, { date: key, value: 0, quantity: 0 });
+    }
+    for (const m of weeklyOutMovements) {
+      const d = new Date(m.createdAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const bucket = dailyMap.get(key);
+      if (bucket) {
+        bucket.value += Math.abs(m.totalCost || 0);
+        bucket.quantity += Math.abs(m.quantityDeltaBaseUnits || 0);
+      }
+    }
+    const dailyConsumption = Array.from(dailyMap.values()).map((item) => ({
+      ...item,
+      value: Math.round(item.value * 100) / 100,
+      quantity: Math.round(item.quantity * 100) / 100,
+    }));
 
     let todayStockInValue = 0;
     let todayStockInQuantity = 0;
@@ -869,6 +939,8 @@ class InventoryService {
       todayStockInQuantity: Math.round(todayStockInQuantity * 100) / 100,
       todayStockOutValue: Math.round(todayStockOutValue * 100) / 100,
       todayStockOutQuantity: Math.round(todayStockOutQuantity * 100) / 100,
+      monthStockInValue: Math.round(monthStockInValue * 100) / 100,
+      dailyConsumption,
       lowStockAlerts: lowStockAlerts.slice(0, 8),
       recentTransactions: recentMovements,
       topConsumed: topConsumedAgg,

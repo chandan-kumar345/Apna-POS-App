@@ -576,6 +576,20 @@ void main() {
       expect(find.text(side.name), findsOneWidget);
       expect(find.text(firstOrderNumber), findsOneWidget);
       expect(tester.takeException(), isNull);
+
+      // Navigate back to Orders tab on Table QR screen -> direct "Add New Item" button is shown on active card
+      await Navigator.of(
+        tester.element(find.byType(CustomerMyOrdersScreen)),
+      ).maybePop();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Orders'));
+      expect(find.text(firstOrderNumber), findsWidgets);
+      expect(find.widgetWithText(FilledButton, 'Add New Item'), findsOneWidget);
+      await tap(tester, find.widgetWithText(FilledButton, 'Add New Item'));
+      expect(
+        find.text('Adding items to Table T01 • $firstOrderNumber'),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
     },
   );

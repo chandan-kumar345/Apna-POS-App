@@ -28,19 +28,26 @@ class OrderService {
           : (order.status == OrderStatus.completed || order.isPaid || (!isKotOrUnpaid && order.paymentStatus == 'paid'));
 
       final itemsPayload = order.items.isNotEmpty
-          ? order.items.map((i) => {
-                'productId': i.item.id.length == 24 ? i.item.id : null,
-                'name': i.item.name,
-                'price': i.item.effectivePrice > 0 ? i.item.effectivePrice : i.item.price,
-                'quantity': i.quantity,
-                'foodType': i.item.itemType.toLowerCase().replaceAll('-', '_'),
-                'note': i.note ?? '',
+          ? order.items.map((i) {
+                final pidCandidate = i.item.productId.isNotEmpty
+                    ? i.item.productId
+                    : i.item.id.split('_var_').first;
+                return {
+                  'productId': pidCandidate.length == 24 ? pidCandidate : null,
+                  'name': i.item.name,
+                  'price': i.item.effectivePrice > 0 ? i.item.effectivePrice : i.item.price,
+                  'quantity': i.quantity,
+                  'kotQuantity': i.kotQuantity,
+                  'foodType': i.item.itemType.toLowerCase().replaceAll('-', '_'),
+                  'note': i.note ?? '',
+                };
               }).toList()
           : [
               {
                 'name': 'Custom Order Item',
                 'price': order.totalAmount > 0 ? order.totalAmount : 1.0,
                 'quantity': 1,
+                'kotQuantity': 0,
                 'foodType': 'veg',
                 'note': '',
               }
@@ -51,6 +58,7 @@ class OrderService {
         'orderType': isTableDineIn ? OrderType.dineIn.name : order.orderType.name,
         'orderSource': order.orderSource ?? 'pos',
         'isKot': isKotOrUnpaid,
+        'kotNumber': order.kotNumber,
         'status': isPaid ? 'completed' : order.status.name,
         'tableNumber': isTableDineIn ? (order.tableNumber ?? '') : '',
         'deliveryAddress': order.orderType == OrderType.delivery ? (order.deliveryAddress ?? '') : '',
@@ -69,6 +77,8 @@ class OrderService {
         'servedBy': order.staffName ?? '',
         'items': itemsPayload,
         'subtotal': order.subtotal,
+        if (order.notes != null && order.notes!.trim().isNotEmpty)
+          'notes': order.notes!.trim(),
         'discountAmount': order.discountAmount,
         'taxAmount': order.taxAmount,
         'tipAmount': order.tipAmount,
@@ -301,6 +311,39 @@ class OrderService {
     } catch (e) {
       debugPrint('[OrderService.updateOrderStatus] error: $e');
       rethrow;
+    }
+  }
+
+  /// Persist per-item KOT printed quantities without altering order billing totals
+  Future<bool> markKotPrinted(
+    String orderId, {
+    required List<CartItemModel> items,
+    int? kotNumber,
+  }) async {
+    if (orderId.trim().isEmpty) return false;
+    try {
+      final response = await _apiClient.patch(
+        '${ApiEndpoints.orders}/$orderId/kot',
+        data: {
+          if (kotNumber != null && kotNumber > 0) 'kotNumber': kotNumber,
+          'items': items.map((i) {
+            final pidCandidate = i.item.productId.isNotEmpty
+                ? i.item.productId
+                : i.item.id.split('_var_').first;
+            return {
+              'productId': pidCandidate.length == 24 ? pidCandidate : null,
+              'name': i.item.name,
+              'quantity': i.quantity,
+              'kotQuantity': i.kotQuantity,
+              'note': i.note ?? '',
+            };
+          }).toList(),
+        },
+      );
+      return response != null && response['success'] == true;
+    } catch (e) {
+      debugPrint('[OrderService.markKotPrinted] error: $e');
+      return false;
     }
   }
 

@@ -28,6 +28,7 @@ const whatsappRoutes = require('./whatsappRoutes');
 const couponRoutes = require('./couponRoutes');
 const storefrontRoutes = require('./storefrontRoutes');
 const campaignRoutes = require('./campaignRoutes');
+const feedbackRoutes = require('./feedbackRoutes');
 const metaPartnerRoutes = require('./metaPartnerRoutes');
 const deliveryRoutes = require('./deliveryRoutes');
 const paymentSettingsRoutes = require('./paymentSettingsRoutes');
@@ -81,6 +82,7 @@ router.use('/storefront', storefrontRoutes);
 router.use('/delivery-settings', deliveryRoutes);
 router.use('/payment-settings', paymentSettingsRoutes);
 router.use('/campaigns', ...paid(campaignRoutes));
+router.use('/feedback', feedbackRoutes);
 router.use('/meta-partner', metaPartnerRoutes);
 
 module.exports = router;

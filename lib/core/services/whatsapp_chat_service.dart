@@ -458,7 +458,101 @@ class WhatsAppTemplateModel {
   };
 }
 
+class WhatsAppNotificationTarget {
+  final String? chatId;
+  final String? customerPhone;
+  final String? customerName;
+
+  const WhatsAppNotificationTarget({
+    this.chatId,
+    this.customerPhone,
+    this.customerName,
+  });
+
+  bool get hasTarget =>
+      (chatId != null && chatId!.isNotEmpty) ||
+      (customerPhone != null && customerPhone!.isNotEmpty);
+}
+
 class WhatsAppChatService {
+  static final RegExp _mongoObjectIdPattern = RegExp(r'^[0-9a-fA-F]{24}$');
+  static final RegExp _alphaCharPattern = RegExp(r'[a-zA-Z]');
+
+  /// Extracts normalized dialable phone digits, matching backend WhatsApp normalization.
+  static String normalizePhoneDigits(String rawPhone) {
+    var digits = rawPhone.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('00')) {
+      digits = digits.substring(2);
+    } else if (digits.startsWith('0') && digits.length == 11) {
+      digits = digits.substring(1);
+    }
+    if (digits.startsWith('910') && digits.length == 13) {
+      digits = '91${digits.substring(3)}';
+    }
+    if (digits.length == 10) {
+      digits = '91$digits';
+    }
+    return digits;
+  }
+
+  /// Returns true when [value] is a valid dialable phone number and never a MongoDB ObjectId or alphabetic ID.
+  static bool isLikelyValidPhoneNumber(String? value) {
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) return false;
+    if (_mongoObjectIdPattern.hasMatch(trimmed) || _alphaCharPattern.hasMatch(trimmed)) {
+      return false;
+    }
+    final digits = normalizePhoneDigits(trimmed);
+    return digits.length >= 10 && digits.length <= 15;
+  }
+
+  /// Returns the first non-empty non-null string in [candidates].
+  static String? firstNonEmptyString(Iterable<dynamic> candidates) {
+    for (final raw in candidates) {
+      if (raw == null) continue;
+      final str = raw.toString().trim();
+      if (str.isNotEmpty && str.toLowerCase() != 'null') {
+        return str;
+      }
+    }
+    return null;
+  }
+
+  /// Resolves safe WhatsApp navigation targets without falling back from a missing phone to entityId.
+  static WhatsAppNotificationTarget resolveNotificationTarget({
+    Map<String, dynamic> data = const {},
+    Map<String, dynamic> metadata = const {},
+    String? entityId,
+  }) {
+    final rawPhone = firstNonEmptyString([
+      metadata['customerPhone'],
+      metadata['phone'],
+      data['customerPhone'],
+      data['phone'],
+      metadata['senderPhone'],
+      data['senderPhone'],
+    ]);
+    final validPhone = isLikelyValidPhoneNumber(rawPhone) ? rawPhone : null;
+    final chatId = firstNonEmptyString([
+      metadata['chatId'],
+      data['chatId'],
+      entityId,
+      metadata['entityId'],
+      data['entityId'],
+    ]);
+    final customerName = firstNonEmptyString([
+      metadata['customerName'],
+      data['customerName'],
+      metadata['senderName'],
+      data['senderName'],
+    ]);
+    return WhatsAppNotificationTarget(
+      chatId: chatId,
+      customerPhone: validPhone,
+      customerName: customerName,
+    );
+  }
+
   static final WhatsAppChatService _instance = WhatsAppChatService._internal();
   factory WhatsAppChatService() => _instance;
   WhatsAppChatService._internal() {
@@ -1235,6 +1329,9 @@ class WhatsAppChatService {
     String? languageCode,
     List<String>? parameters,
   }) async {
+    if (!isLikelyValidPhoneNumber(customerPhone)) {
+      throw ArgumentError('Invalid customer phone number format');
+    }
     try {
       final payload = {
         'customerPhone': customerPhone.trim(),

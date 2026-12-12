@@ -461,6 +461,9 @@ class CustomerStorefrontApiService {
           deliveryAddress: resolvedAddress,
           createdAt: nowIso,
           orderSource: 'storefront',
+          notes: deliveryInstructions.trim().isNotEmpty
+              ? deliveryInstructions.trim()
+              : null,
         ),
         restaurant,
         notes: deliveryInstructions,
@@ -521,6 +524,9 @@ class CustomerStorefrontApiService {
           taxAmount: trackingModel.tax,
           discountAmount: trackingModel.discount,
           totalAmount: trackingModel.grandTotal,
+          notes: trackingModel.deliveryInstructions.trim().isNotEmpty
+              ? trackingModel.deliveryInstructions.trim()
+              : null,
         );
       } else {
         trackingModel = trackingModel.copyWith(
@@ -870,6 +876,9 @@ class CustomerStorefrontApiService {
       deliveryAddress: resolvedAddress,
       createdAt: receipt['createdAt']?.toString() ?? now.toIso8601String(),
       orderSource: 'storefront',
+      notes: (receipt['notes']?.toString().trim().isNotEmpty == true)
+          ? receipt['notes'].toString().trim()
+          : (deliveryInstructions.trim().isNotEmpty ? deliveryInstructions.trim() : null),
       isSynced: true,
     );
 
@@ -915,6 +924,98 @@ class CustomerStorefrontApiService {
     return trackingModel;
   }
 
+  List<CustomerOrderItemSummary> _mergeTrackingItemMetadata(
+    List<dynamic> rawItems,
+    List<CustomerOrderItemSummary> existingItems,
+  ) {
+    final existingLookup = {
+      for (final item in existingItems) item.name.trim().toLowerCase(): item,
+    };
+    return rawItems.whereType<Map>().map((raw) {
+      final parsed = CustomerOrderItemSummary.fromJson(Map<String, dynamic>.from(raw));
+      final prev = existingLookup[parsed.name.trim().toLowerCase()];
+      if (parsed.size.isEmpty && parsed.addons.isEmpty && prev != null) {
+        return CustomerOrderItemSummary(
+          name: parsed.name,
+          size: prev.size,
+          quantity: parsed.quantity,
+          price: parsed.price > 0 ? parsed.price : prev.price,
+          addons: prev.addons,
+          instructions: parsed.instructions ?? prev.instructions,
+        );
+      }
+      return parsed;
+    }).where((item) => item.name.trim().isNotEmpty).toList();
+  }
+
+  CustomerOrderTrackingModel _applyOrderStatusPayload(
+    CustomerOrderTrackingModel base,
+    Map<String, dynamic> data, {
+    bool authoritative = false,
+  }) {
+    final status = CustomerOrderStatus.resolve(data);
+    List<CustomerOrderItemSummary>? updatedItems;
+    var applyUpdatedTotals = false;
+    if (data['items'] is List && (data['items'] as List).isNotEmpty) {
+      final parsedList = _mergeTrackingItemMetadata(data['items'] as List, base.items);
+      final incomingTotal =
+          (data['totalAmount'] as num?)?.toDouble() ??
+          (data['grandTotal'] as num?)?.toDouble();
+      final existingTotalQty = base.items.fold<int>(0, (s, i) => s + i.quantity);
+      final parsedTotalQty = parsedList.fold<int>(0, (s, i) => s + i.quantity);
+      final isNotRegressing = parsedList.length >= base.items.length &&
+          parsedTotalQty >= existingTotalQty &&
+          (incomingTotal == null || incomingTotal >= base.grandTotal - 0.01);
+      if (parsedList.isNotEmpty && (authoritative || isNotRegressing)) {
+        updatedItems = parsedList;
+        applyUpdatedTotals = true;
+      }
+    }
+    return base.copyWith(
+      status: status.name,
+      currentStepIndex: status.step,
+      paymentStatus: data['paymentStatus']?.toString() ?? base.paymentStatus,
+      items: updatedItems,
+      subtotal: applyUpdatedTotals ? (data['subtotal'] as num?)?.toDouble() : null,
+      tax: applyUpdatedTotals
+          ? ((data['taxAmount'] as num?)?.toDouble() ?? (data['tax'] as num?)?.toDouble())
+          : null,
+      discount: applyUpdatedTotals
+          ? ((data['discountAmount'] as num?)?.toDouble() ?? (data['discount'] as num?)?.toDouble())
+          : null,
+      grandTotal: applyUpdatedTotals
+          ? ((data['totalAmount'] as num?)?.toDouble() ?? (data['grandTotal'] as num?)?.toDouble())
+          : null,
+    );
+  }
+
+  /// Fetch latest server order status including merchant-added POS items & totals
+  Future<CustomerOrderTrackingModel?> refreshOrderTracking(
+    CustomerOrderTrackingModel order,
+    RestaurantModel restaurant,
+  ) async {
+    try {
+      final response = await ApiClient().get(
+        '${ApiEndpoints.storefrontOrder(_storefrontSlugFor(restaurant))}/${Uri.encodeComponent(order.orderId)}/status',
+        queryParameters: {'orderNumber': order.orderNumber},
+        options: Options(
+          receiveTimeout: const Duration(seconds: 8),
+          sendTimeout: const Duration(seconds: 8),
+        ),
+      );
+      if (response is Map && response['data'] is Map) {
+        final updated = _applyOrderStatusPayload(
+          order,
+          Map<String, dynamic>.from(response['data']),
+          authoritative: true,
+        );
+        unawaited(_rememberOrder(updated));
+        return updated;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Real-time stream of order status updates
   Stream<CustomerOrderTrackingModel?> streamOrderStatus(
     String orderId, {
@@ -938,53 +1039,7 @@ class CustomerStorefrontApiService {
           base.status != status.name) {
         return;
       }
-      List<CustomerOrderItemSummary>? updatedItems;
-      var applyUpdatedTotals = false;
-      if (data['items'] is List && (data['items'] as List).isNotEmpty) {
-        final existingLookup = {
-          for (final item in base.items) item.name.trim().toLowerCase(): item,
-        };
-        final parsedList = (data['items'] as List).whereType<Map>().map((raw) {
-          final parsed = CustomerOrderItemSummary.fromJson(Map<String, dynamic>.from(raw));
-          final prev = existingLookup[parsed.name.trim().toLowerCase()];
-          if (parsed.size.isEmpty && parsed.addons.isEmpty && prev != null) {
-            return CustomerOrderItemSummary(
-              name: parsed.name,
-              size: prev.size,
-              quantity: parsed.quantity,
-              price: parsed.price > 0 ? parsed.price : prev.price,
-              addons: prev.addons,
-              instructions: parsed.instructions ?? prev.instructions,
-            );
-          }
-          return parsed;
-        }).where((item) => item.name.trim().isNotEmpty).toList();
-        final incomingTotal =
-            (data['totalAmount'] as num?)?.toDouble() ??
-            (data['grandTotal'] as num?)?.toDouble();
-        final isNotRegressing = parsedList.length >= base.items.length &&
-            (incomingTotal == null || incomingTotal >= base.grandTotal - 0.01);
-        if (parsedList.isNotEmpty && (authoritative || isNotRegressing)) {
-          updatedItems = parsedList;
-          applyUpdatedTotals = true;
-        }
-      }
-      latest = base.copyWith(
-        status: status.name,
-        currentStepIndex: status.step,
-        paymentStatus: data['paymentStatus']?.toString() ?? base.paymentStatus,
-        items: updatedItems,
-        subtotal: applyUpdatedTotals ? (data['subtotal'] as num?)?.toDouble() : null,
-        tax: applyUpdatedTotals
-            ? ((data['taxAmount'] as num?)?.toDouble() ?? (data['tax'] as num?)?.toDouble())
-            : null,
-        discount: applyUpdatedTotals
-            ? ((data['discountAmount'] as num?)?.toDouble() ?? (data['discount'] as num?)?.toDouble())
-            : null,
-        grandTotal: applyUpdatedTotals
-            ? ((data['totalAmount'] as num?)?.toDouble() ?? (data['grandTotal'] as num?)?.toDouble())
-            : null,
-      );
+      latest = _applyOrderStatusPayload(base, data, authoritative: authoritative);
       controller.add(latest);
       unawaited(_rememberOrder(latest!));
     }
@@ -999,7 +1054,7 @@ class CustomerStorefrontApiService {
       polling = true;
       try {
         final response = await ApiClient().get(
-          '${ApiEndpoints.storefrontOrder(restaurant.storefrontSlug)}/${Uri.encodeComponent(orderId)}/status',
+          '${ApiEndpoints.storefrontOrder(_storefrontSlugFor(restaurant))}/${Uri.encodeComponent(orderId)}/status',
           queryParameters: {'orderNumber': receipt.orderNumber},
           options: Options(
             receiveTimeout: const Duration(seconds: 8),

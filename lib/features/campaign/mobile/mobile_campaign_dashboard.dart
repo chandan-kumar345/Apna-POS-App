@@ -8,15 +8,18 @@ import 'campaign_style.dart';
 import 'mobile_campaign_data.dart';
 import 'mobile_campaign_performance_screen.dart';
 import 'mobile_customers_screen.dart';
+import '../../feedback/screens/feedback_hub_screen.dart';
 
 class MobileCampaignDashboard extends StatefulWidget {
   final VoidCallback? onBack;
   final VoidCallback? onNavigateToCustomers;
+  final VoidCallback? onNavigateToFeedback;
   final MobileCampaignApi? api;
   const MobileCampaignDashboard({
     super.key,
     this.onBack,
     this.onNavigateToCustomers,
+    this.onNavigateToFeedback,
     this.api,
   });
   @override
@@ -747,9 +750,36 @@ class _MobileCampaignDashboardState extends State<MobileCampaignDashboard>
                           ),
                     ),
                     _navItem(
-                      label: 'More',
-                      icon: Icons.more_horiz_rounded,
-                      onTap: _more,
+                      label: 'Feedback',
+                      icon: Icons.rate_review_outlined,
+                      onTap: widget.onNavigateToFeedback ??
+                          () => openAux(
+                                (ctx) => FeedbackHubScreen(
+                                  showBottomNav: true,
+                                  onHome: widget.onBack ??
+                                      () => Navigator.of(
+                                            ctx,
+                                          ).popUntil((r) => r.isFirst),
+                                  onCampaigns: () => Navigator.pop(ctx),
+                                  onCustomers: () {
+                                    Navigator.pop(ctx);
+                                    if (widget.onNavigateToCustomers != null) {
+                                      widget.onNavigateToCustomers!();
+                                    } else {
+                                      openAux(
+                                        (cCtx) => MobileCustomersScreen(
+                                          options: options,
+                                          showHeader: true,
+                                          onBack: () => Navigator.pop(cCtx),
+                                          onNavigateToCampaigns: () =>
+                                              Navigator.pop(cCtx),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  onBack: () => Navigator.pop(ctx),
+                                ),
+                              ),
                     ),
                   ],
                 ),

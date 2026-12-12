@@ -20,6 +20,11 @@ const orderItemSchema = new mongoose.Schema(
       required: true,
       min: 1,
     },
+    kotQuantity: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     foodType: {
       type: String,
       enum: ['veg', 'non_veg', 'egg', 'beverage'],

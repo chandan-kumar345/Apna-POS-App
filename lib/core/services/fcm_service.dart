@@ -69,10 +69,10 @@ _FcmDispatchDescriptor _describeFcmMessage(
         .hashCode
         .abs()
         .remainder(100000);
-  } else if (ids.notificationId.isNotEmpty) {
-    notifId = ids.notificationId.hashCode.abs().remainder(100000);
   } else if (isChatMessage && chatOrEntityId.isNotEmpty) {
     notifId = chatOrEntityId.hashCode.abs().remainder(100000);
+  } else if (ids.notificationId.isNotEmpty) {
+    notifId = ids.notificationId.hashCode.abs().remainder(100000);
   } else if (effectiveTag != null && effectiveTag.isNotEmpty) {
     notifId = effectiveTag.hashCode.abs().remainder(100000);
   } else {
@@ -135,6 +135,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       orderNumber: orderNum.isNotEmpty ? orderNum : null,
       notificationId: ids.notificationId.isNotEmpty ? ids.notificationId : null,
       messageId: ids.messageId.isNotEmpty ? ids.messageId : null,
+      wamid: ids.wamid.isNotEmpty ? ids.wamid : null,
       fcmMessageId: message.messageId,
       entityId: ids.entityId.isNotEmpty ? ids.entityId : null,
       type: typeStr,
@@ -348,6 +349,8 @@ class FcmService {
       orderNumber: orderNum.isNotEmpty ? orderNum : null,
       notificationId: ids.notificationId.isNotEmpty ? ids.notificationId : null,
       messageId: ids.messageId.isNotEmpty ? ids.messageId : null,
+      wamid: ids.wamid.isNotEmpty ? ids.wamid : null,
+      fcmMessageId: message.messageId,
       entityId: resolvedEntityId.isNotEmpty ? resolvedEntityId : null,
       type: typeStr,
       title: title,
@@ -356,6 +359,11 @@ class FcmService {
     );
 
     if (isDuplicate) {
+      if (ids.notificationId.isNotEmpty) {
+        LocalNotificationService.onNotificationDisplayed?.call(
+          ids.notificationId,
+        );
+      }
       debugPrint(
         '[FcmService Foreground] 🚫 Suppressed duplicate FCM notification: $typeStr / $title',
       );
@@ -381,6 +389,7 @@ class FcmService {
         ...data,
         if (ids.notificationId.isNotEmpty) 'notificationId': ids.notificationId,
         if (ids.messageId.isNotEmpty) 'messageId': ids.messageId,
+        if (ids.wamid.isNotEmpty) 'wamid': ids.wamid,
       },
       playSound: true,
       skipDedupe: true, // Already deduplicated above.

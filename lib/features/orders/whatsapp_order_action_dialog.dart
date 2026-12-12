@@ -22,6 +22,7 @@ class WhatsAppOrderActionDialog extends StatefulWidget {
   final double totalAmount;
   final String orderType;
   final String deliveryAddress;
+  final String notes;
   final List<Map<String, dynamic>> items;
   final DateTime createdAt;
 
@@ -34,6 +35,7 @@ class WhatsAppOrderActionDialog extends StatefulWidget {
     required this.totalAmount,
     this.orderType = 'takeaway',
     this.deliveryAddress = '',
+    this.notes = '',
     this.items = const [],
     required this.createdAt,
   });
@@ -57,6 +59,7 @@ class WhatsAppOrderActionDialog extends StatefulWidget {
     required double totalAmount,
     String? orderType,
     String? deliveryAddress,
+    String? notes,
     dynamic itemsPayload,
     DateTime? createdAt,
   }) async {
@@ -113,6 +116,7 @@ class WhatsAppOrderActionDialog extends StatefulWidget {
           totalAmount: totalAmount,
           orderType: orderType ?? 'takeaway',
           deliveryAddress: deliveryAddress ?? '',
+          notes: notes ?? '',
           items: parsedItems,
           createdAt: createdAt ?? DateTime.now(),
         );
@@ -387,6 +391,9 @@ class _WhatsAppOrderActionDialogState extends State<WhatsAppOrderActionDialog> {
       customerName: widget.customerName,
       customerPhone: widget.customerPhone,
       deliveryAddress: widget.deliveryAddress,
+      notes: widget.notes.trim().isNotEmpty
+          ? widget.notes.trim()
+          : existing?.notes,
       orderType: resolvedType,
       status: OrderStatus.preparing,
       items: parsedItems,
@@ -1002,6 +1009,28 @@ class _WhatsAppOrderActionDialogState extends State<WhatsAppOrderActionDialog> {
                             fontSize: 10.5,
                             color: Color(0xFF334155),
                             fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (widget.notes.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.sticky_note_2_rounded, size: 12, color: Color(0xFFD97706)),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: Text(
+                          widget.notes.trim(),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: Color(0xFF92400E),
+                            fontWeight: FontWeight.w700,
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,

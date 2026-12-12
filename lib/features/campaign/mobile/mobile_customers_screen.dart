@@ -11,10 +11,11 @@ import 'customer_group_import.dart';
 import 'customer_style.dart';
 import 'mobile_campaign_data.dart';
 import 'mobile_customers_data.dart';
+import '../../feedback/screens/feedback_hub_screen.dart';
 
 class MobileCustomersScreen extends StatefulWidget {
   final CampaignOptions? options;
-  final VoidCallback? onBack, onNavigateToCampaigns;
+  final VoidCallback? onBack, onNavigateToCampaigns, onNavigateToFeedback;
   final MobileCustomersApi? api;
   final bool showHeader;
   const MobileCustomersScreen({
@@ -22,6 +23,7 @@ class MobileCustomersScreen extends StatefulWidget {
     this.options,
     this.onBack,
     this.onNavigateToCampaigns,
+    this.onNavigateToFeedback,
     this.api,
     this.showHeader = false,
   });
@@ -291,44 +293,6 @@ class _MobileCustomersScreenState extends State<MobileCustomersScreen> {
     }
   }
 
-  void _more() => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.refresh),
-            title: const Text('Refresh customers and groups'),
-            onTap: () {
-              Navigator.pop(sheetContext);
-              _refresh();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.person_add_alt),
-            title: const Text('Add customer'),
-            onTap: () {
-              Navigator.pop(sheetContext);
-              _switchTab(0);
-              _addCustomer();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.campaign_outlined),
-            title: const Text('Go to campaigns'),
-            onTap: () {
-              Navigator.pop(sheetContext);
-              (widget.onNavigateToCampaigns ??
-                  () => Navigator.maybePop(context))();
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final query = _search.text.trim().toLowerCase();
@@ -370,14 +334,33 @@ class _MobileCustomersScreenState extends State<MobileCustomersScreen> {
                           ),
                           const SizedBox(width: 8),
                         ],
-                        const Text(
-                          'Customers',
-                          style: TextStyle(
-                            fontFamily: 'Roboto',
-                            fontSize: 27,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF0F1E36),
-                            letterSpacing: -0.5,
+                        const Flexible(
+                          child: Text(
+                            'Customers',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 27,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF0F1E36),
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Refresh customers and groups',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 26,
+                            minHeight: 26,
+                          ),
+                          onPressed: _refresh,
+                          icon: const Icon(
+                            Icons.refresh_rounded,
+                            size: 19,
+                            color: Color(0xFF49617A),
                           ),
                         ),
                       ],
@@ -707,9 +690,28 @@ class _MobileCustomersScreenState extends State<MobileCustomersScreen> {
                   },
                 ),
                 _navItem(
-                  label: 'More',
-                  icon: Icons.more_horiz_rounded,
-                  onTap: _more,
+                  label: 'Feedback',
+                  icon: Icons.rate_review_outlined,
+                  onTap: widget.onNavigateToFeedback ??
+                      () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (ctx) => FeedbackHubScreen(
+                                showBottomNav: true,
+                                onHome: widget.onBack ??
+                                    () => Navigator.of(
+                                          ctx,
+                                        ).popUntil((r) => r.isFirst),
+                                onCampaigns: () {
+                                  Navigator.pop(ctx);
+                                  if (widget.onNavigateToCampaigns != null) {
+                                    widget.onNavigateToCampaigns!();
+                                  }
+                                },
+                                onCustomers: () => Navigator.pop(ctx),
+                                onBack: () => Navigator.pop(ctx),
+                              ),
+                            ),
+                          ),
                 ),
               ],
             ),
@@ -1168,37 +1170,46 @@ class _MobileCustomersScreenState extends State<MobileCustomersScreen> {
                       // Row 3: Ready for campaigns pill & options button
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE0F7FA),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.near_me_rounded,
-                                  size: 13,
-                                  color: Color(0xFF0284C7),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4.5,
                                 ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Ready for campaigns',
-                                  style: TextStyle(
-                                    fontFamily: 'Roboto',
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF0284C7),
-                                  ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE0F7FA),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                              ],
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.near_me_rounded,
+                                      size: 13,
+                                      color: Color(0xFF0284C7),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        'Ready for campaigns',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'Roboto',
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF0284C7),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 6),
                           Container(
                             width: 32,
                             height: 32,

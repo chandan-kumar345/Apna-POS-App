@@ -57,15 +57,23 @@ function buildTableMatcher(tableNumber, matchedTable = null) {
   };
 }
 
-function mergeOrderItems(existingItems = [], addedItems = []) {
+function mergeOrderItems(existingItems = [], addedItems = [], { markExistingPrinted = false } = {}) {
   const merged = existingItems.map((entry) => {
     const plain = entry && typeof entry.toObject === 'function' ? entry.toObject() : { ...entry };
+    const qty = Math.max(1, Number(plain.quantity) || 1);
+    const hasKotQty = plain.kotQuantity !== undefined &&
+      plain.kotQuantity !== null &&
+      Number.isFinite(Number(plain.kotQuantity));
+    const kotQty = hasKotQty
+      ? Math.max(0, Math.min(qty, Number(plain.kotQuantity)))
+      : (markExistingPrinted ? qty : 0);
     return {
       ...(plain._id ? { _id: plain._id } : {}),
       productId: plain.productId,
       name: String(plain.name || '').trim(),
       price: Number(plain.price) || 0,
-      quantity: Math.max(1, Number(plain.quantity) || 1),
+      quantity: qty,
+      kotQuantity: kotQty,
       foodType: plain.foodType || 'veg',
       note: String(plain.note || '').trim(),
     };
@@ -93,6 +101,7 @@ function mergeOrderItems(existingItems = [], addedItems = []) {
         name: String(incoming.name || '').trim(),
         price: normPrice,
         quantity: normQty,
+        kotQuantity: 0,
         foodType: normFood,
         note: normNote,
       });
@@ -236,7 +245,8 @@ class StorefrontController {
         throw ApiError.notFound('Order not found');
       }
       const order = await Order.findOne({ _id: orderId, orderNumber: number })
-        .select('businessId status paymentStatus kotStatus orderNumber whatsappDetails.acceptanceStatus').lean();
+        .select('businessId status paymentStatus kotStatus kotNumber orderNumber items subtotal discountAmount taxAmount totalAmount whatsappDetails.acceptanceStatus')
+        .lean();
       if (!order) throw ApiError.notFound('Order not found');
       const business = await Business.findById(order.businessId)
         .select('profile.name profile.companyName profile.slug slug storefront.slug').lean();
@@ -259,9 +269,18 @@ class StorefrontController {
       }
       res.set('Cache-Control', 'no-store');
       return ApiResponse.success(res, {
-        orderId, status: order.status, paymentStatus: order.paymentStatus,
+        orderId,
+        orderNumber: order.orderNumber,
+        status: order.status,
+        paymentStatus: order.paymentStatus,
         kotStatus,
+        kotNumber: order.kotNumber || 0,
         acceptanceStatus: order.whatsappDetails?.acceptanceStatus,
+        items: Array.isArray(order.items) ? order.items : [],
+        subtotal: Number(order.subtotal) || 0,
+        discountAmount: Number(order.discountAmount) || 0,
+        taxAmount: Number(order.taxAmount) || 0,
+        totalAmount: Number(order.totalAmount) || 0,
       });
     } catch (error) { next(error); }
   }
@@ -601,9 +620,12 @@ class StorefrontController {
       const businessId = business._id;
 
       let verifiedCustomer = null;
-      if (req.get('x-storefront-session')) {
+      const storefrontSessionToken = typeof req.get === 'function'
+        ? req.get('x-storefront-session')
+        : (req.headers?.['x-storefront-session'] || req.headers?.['X-Storefront-Session']);
+      if (storefrontSessionToken) {
         verifiedCustomer = (await require('../services/storefrontCustomerAuthService')
-          .authenticate(businessId, req.get('x-storefront-session'))).customer;
+          .authenticate(businessId, storefrontSessionToken)).customer;
         orderPayload.customerName = verifiedCustomer.name || 'Valued Customer';
         orderPayload.customerPhone = verifiedCustomer.phone;
       }
@@ -782,7 +804,16 @@ class StorefrontController {
           const mergedCod = Number((Number(activeTableOrder.codCharge || 0) + effectiveCodCharge).toFixed(2));
           const mergedTotal = Number((Number(activeTableOrder.totalAmount || 0) + effectiveTotalAmount).toFixed(2));
 
-          activeTableOrder.items = mergeOrderItems(activeTableOrder.items, items);
+          const isKitchenActive = ['preparing', 'ready'].includes(activeTableOrder.status) ||
+            activeTableOrder.kotStatus === 'printed' ||
+            ['runningKot', 'running_kot'].includes(matchedTable?.status);
+
+          activeTableOrder.items = mergeOrderItems(activeTableOrder.items, items, {
+            markExistingPrinted: isKitchenActive,
+          });
+          if (isKitchenActive) {
+            activeTableOrder.kotNumber = (Number(activeTableOrder.kotNumber) || 1) + 1;
+          }
           activeTableOrder.subtotal = mergedSubtotal;
           activeTableOrder.discountAmount = mergedDiscount;
           activeTableOrder.taxAmount = mergedTax;
@@ -832,9 +863,10 @@ class StorefrontController {
               const linked = matchedTable.currentOrderId &&
                 String(matchedTable.currentOrderId) === String(activeTableOrder._id);
               const isBusy = ['runningKot', 'running_kot', 'occupied'].includes(matchedTable.status);
-              if (linked || isBusy) {
+              if (linked || isBusy || activeTableOrder.status !== 'pending') {
                 await Table.findByIdAndUpdate(matchedTable._id, {
                   $set: {
+                    currentOrderId: activeTableOrder._id,
                     currentOrderTotal: activeTableOrder.totalAmount,
                     currentOrderNumber: activeTableOrder.orderNumber,
                     activeItemCount: activeTableOrder.items.length,
@@ -847,7 +879,7 @@ class StorefrontController {
             }
           }
 
-          notifyTableItemsAdded(activeTableOrder, items);
+          notifyTableItemsAdded(activeTableOrder, items, { batchKey: clientKey });
           return ApiResponse.created(
             res,
             orderReceipt(activeTableOrder, { appended: true }),

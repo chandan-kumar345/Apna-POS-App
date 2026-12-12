@@ -32,6 +32,7 @@ class IncomingOrderAcceptView extends StatelessWidget {
       customerName,
       customerPhone,
       address,
+      notes,
       orderType,
       source,
       currency;
@@ -53,6 +54,7 @@ class IncomingOrderAcceptView extends StatelessWidget {
     required this.customerName,
     required this.customerPhone,
     required this.address,
+    this.notes = '',
     required this.orderType,
     required this.source,
     required this.currency,
@@ -106,6 +108,10 @@ class IncomingOrderAcceptView extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _overviewCard(),
+                      if (notes.trim().isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        _notesCard(),
+                      ],
                       const SizedBox(height: 14),
                       _itemsCard(),
                       const SizedBox(height: 14),
@@ -203,6 +209,51 @@ class IncomingOrderAcceptView extends StatelessWidget {
             side: const BorderSide(color: _cardBorder),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             padding: const EdgeInsets.all(8),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _notesCard() => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFFBEB),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: const Color(0xFFFDE68A), width: 1.2),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(
+          Icons.sticky_note_2_rounded,
+          color: Color(0xFFD97706),
+          size: 18,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Customer / Kitchen Note',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF92400E),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                notes.trim(),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF78350F),
+                  height: 1.3,
+                ),
+              ),
+            ],
           ),
         ),
       ],

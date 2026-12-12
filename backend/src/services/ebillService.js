@@ -138,8 +138,20 @@ class EbillService {
     if (restPhone) lines.push(`Ph: ${restPhone}`);
     if (gstNo) lines.push(`GST: ${gstNo}`);
     lines.push(`================================`);
-    lines.push(`Bill No: #${order.orderNumber}`);
-    lines.push(`Date: ${order.createdAt ? new Date(order.createdAt).toLocaleString('en-IN') : new Date().toLocaleString('en-IN')}`);
+    const invoiceNum = order.invoiceNumber || `INV-${order.orderNumber}`;
+    lines.push(`Invoice: #${invoiceNum}`);
+    const billDate = order.createdAt ? new Date(order.createdAt) : new Date();
+    const formattedDate = billDate.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+    lines.push(`Date: ${formattedDate}`);
     if (order.customerName) lines.push(`Customer: ${order.customerName}`);
     if (order.tableNumber) lines.push(`Table: ${order.tableNumber}`);
     lines.push(`--------------------------------`);

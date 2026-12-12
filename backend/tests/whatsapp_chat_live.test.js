@@ -341,4 +341,172 @@ describe('WhatsApp Meta Live Chat System (/api/v1/whatsapp/chats & Webhook)', ()
     expect(listRes.body.data.chats[0].is24HourWindowActive).toBe(true);
     expect(listRes.body.data.chats[0].lastIncomingAt).toBeDefined();
   });
+
+  it('9. Deduplicates retried/concurrent/multi-entry incoming Meta webhooks so push, socket, and message record fire once', async () => {
+    const { Notification } = require('../src/models/Notification');
+    const pushNotificationService = require('../src/services/pushNotificationService');
+    const socketService = require('../src/services/socketService');
+    const whatsappChatService = require('../src/services/whatsappChatService');
+
+    whatsappChatService._processedIncomingMessageIds.clear();
+    await Notification.deleteMany({});
+
+    businessA.whatsappSettings = {
+      enabled: true,
+      phoneNumberId: '1391578214040499',
+    };
+    businessA.aiChatAgentSettings = { enabled: false };
+    await businessA.save();
+
+    const pushSpy = jest
+      .spyOn(pushNotificationService, 'sendPushNotificationToBusiness')
+      .mockResolvedValue();
+    const socketSpy = jest
+      .spyOn(socketService, 'emitWhatsAppMessageReceived')
+      .mockImplementation(() => {});
+
+    const webhookPayload = {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'waba_dedupe_1',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: {
+                  display_phone_number: '919876543210',
+                  phone_number_id: '1391578214040499',
+                },
+                contacts: [{ profile: { name: 'Customer Rohan' }, wa_id: '919811223344' }],
+                messages: [
+                  {
+                    from: '919811223344',
+                    id: 'wamid.DUPLICATE_TEST_001',
+                    timestamp: '1728640100',
+                    text: { body: 'Where is my order?' },
+                    type: 'text',
+                  },
+                  {
+                    from: '919811223344',
+                    id: 'wamid.DUPLICATE_TEST_001',
+                    timestamp: '1728640100',
+                    text: { body: 'Where is my order?' },
+                    type: 'text',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    try {
+      // Simulate two concurrent webhook deliveries + one later Meta retry
+      const [res1, res2] = await Promise.all([
+        request(app).post('/api/v1/whatsapp/webhook').send(webhookPayload),
+        request(app).post('/api/v1/whatsapp/webhook').send(webhookPayload),
+      ]);
+      const res3 = await request(app).post('/api/v1/whatsapp/webhook').send(webhookPayload);
+
+      // Even after clearing in-memory cache (simulating server restart / second worker), DB guard drops it
+      whatsappChatService._processedIncomingMessageIds.clear();
+      const res4 = await request(app).post('/api/v1/whatsapp/webhook').send(webhookPayload);
+
+      expect(res1.status).toBe(200);
+      expect(res2.status).toBe(200);
+      expect(res3.status).toBe(200);
+      expect(res4.status).toBe(200);
+      expect(res1.body.processedMessages).toBe(1);
+
+      // Wait briefly for non-blocking Notification.create promise
+      await new Promise((r) => setTimeout(r, 80));
+
+      const messages = await WhatsAppMessage.find({
+        businessId: businessA._id,
+        whatsappMessageId: 'wamid.DUPLICATE_TEST_001',
+      });
+      expect(messages).toHaveLength(1);
+
+      const chat = await WhatsAppChat.findOne({
+        businessId: businessA._id,
+        customerPhone: '919811223344',
+      });
+      expect(chat.unreadCount).toBe(1);
+
+      const notifications = await Notification.find({
+        businessId: businessA._id,
+        type: 'whatsapp_message',
+      });
+      expect(notifications).toHaveLength(1);
+
+      expect(socketSpy).toHaveBeenCalledTimes(1);
+      expect(socketSpy.mock.calls[0][1].notificationId).toBe(notifications[0]._id.toString());
+
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+      expect(pushSpy.mock.calls[0][0].data).toEqual(
+        expect.objectContaining({
+          type: 'whatsapp_message',
+          notificationId: notifications[0]._id.toString(),
+          messageId: messages[0]._id.toString(),
+          wamid: 'wamid.DUPLICATE_TEST_001',
+          whatsappMessageId: 'wamid.DUPLICATE_TEST_001',
+          chatId: chat._id.toString(),
+        })
+      );
+    } finally {
+      pushSpy.mockRestore();
+      socketSpy.mockRestore();
+      await Notification.deleteMany({});
+    }
+  });
+
+  it('10. Rejects MongoDB ObjectIds in startNewChat and filters legacy phantom ObjectId chats in getChats', async () => {
+    const fakeObjectId = new mongoose.Types.ObjectId().toString();
+
+    const invalidRes = await request(app)
+      .post('/api/v1/whatsapp/chats/new')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        customerPhone: fakeObjectId,
+      });
+
+    expect(invalidRes.status).toBe(400);
+    expect(invalidRes.body.error?.code || invalidRes.body.code).toBe('INVALID_PHONE');
+    const createdPhantomCount = await WhatsAppChat.countDocuments({ businessId: businessA._id });
+    expect(createdPhantomCount).toBe(0);
+
+    // Valid formatted phone number still works
+    const validRes = await request(app)
+      .post('/api/v1/whatsapp/chats/new')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        customerPhone: '+91 98765-43210',
+        customerName: 'Valid Customer',
+        initialMessage: 'Welcome!',
+      });
+    expect(validRes.status).toBe(200);
+    expect(validRes.body.data.chat.customerPhone).toBe('919876543210');
+
+    // Seed a legacy zero-message stripped-ObjectId phantom chat ('616645726723', 'Conversation started')
+    await WhatsAppChat.create({
+      businessId: businessA._id,
+      customerPhone: '616645726723',
+      customerName: 'Customer 6723',
+      lastMessage: 'Conversation started',
+      lastMessageAt: new Date(),
+      lastMessageDirection: 'INCOMING',
+      unreadCount: 0,
+    });
+
+    const listRes = await request(app)
+      .get('/api/v1/whatsapp/chats')
+      .set('Authorization', `Bearer ${tokenA}`);
+
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.chats.map((c) => c.customerPhone)).toEqual(['919876543210']);
+    expect(listRes.body.data.total).toBe(1);
+  });
 });

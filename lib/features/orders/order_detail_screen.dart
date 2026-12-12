@@ -113,7 +113,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   String _formatDateTime(dynamic dt) {
     try {
       if (dt == null) return '';
-      final parsed = dt is DateTime ? dt : DateTime.tryParse(dt.toString()) ?? DateTime.now();
+      final parsed = OrderModel.tryParseLocalDateTime(dt) ?? DateTime.now();
       return DateFormat('dd MMM yyyy, hh:mm a').format(parsed);
     } catch (_) {
       return dt.toString();
@@ -604,7 +604,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               const Icon(Icons.access_time_rounded, size: 14, color: Color(0xFF64748B)),
                               const SizedBox(width: 4),
                               Text(
-                                _formatDateTime(order.createdAt),
+                                _formatDateTime(order.createdDateTime),
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: Color(0xFF64748B),
@@ -623,7 +623,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 // 2. Customer & Delivery Info (if applicable)
                 if ((order.customerName != null && order.customerName!.isNotEmpty) ||
                     (order.deliveryAddress != null && order.deliveryAddress!.isNotEmpty) ||
-                    (order.customerPhone != null && order.customerPhone!.isNotEmpty)) ...[
+                    (order.customerPhone != null && order.customerPhone!.isNotEmpty) ||
+                    (order.notes != null && order.notes!.trim().isNotEmpty)) ...[
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(16),
@@ -700,6 +701,35 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ],
+                        if (order.notes != null && order.notes!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xFFFDE68A)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.sticky_note_2_rounded, size: 16, color: Color(0xFFD97706)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Kitchen / Order Note: ${order.notes!.trim()}',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF92400E),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ],
@@ -785,10 +815,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                         color: Color(0xFF0F172A),
                                       ),
                                     ),
-                                    if (item.note != null && item.note!.trim().isNotEmpty) ...[
+                                    if (item.kotDisplayNote != null && item.kotDisplayNote!.isNotEmpty) ...[
                                       const SizedBox(height: 2),
                                       Text(
-                                        'Note: ${item.note}',
+                                        'Note: ${item.kotDisplayNote}',
                                         style: const TextStyle(
                                           fontSize: 11.5,
                                           color: Color(0xFFD97706),

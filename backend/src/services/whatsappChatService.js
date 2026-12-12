@@ -12,6 +12,30 @@ class WhatsAppChatService {
   constructor() {
     this._templatesCache = new Map();
     this._avatarSyncAttemptedAt = new Map();
+    this._processedIncomingMessageIds = new Map();
+  }
+
+  /**
+   * Synchronously claim an incoming Meta messageId per business so concurrent
+   * or retried webhook deliveries do not emit duplicate messages or pushes.
+   */
+  _reserveIncomingMessageId(businessId, messageId) {
+    const cleanId = messageId ? String(messageId).trim() : '';
+    if (!cleanId) return true;
+    const key = `${String(businessId)}:${cleanId}`;
+    const now = Date.now();
+    const last = this._processedIncomingMessageIds.get(key);
+    if (last && now - last < 30 * 60 * 1000) {
+      return false;
+    }
+    this._processedIncomingMessageIds.set(key, now);
+    if (this._processedIncomingMessageIds.size > 4000) {
+      const cutoff = now - 30 * 60 * 1000;
+      for (const [k, ts] of this._processedIncomingMessageIds.entries()) {
+        if (ts < cutoff) this._processedIncomingMessageIds.delete(k);
+      }
+    }
+    return true;
   }
 
   /**
@@ -237,6 +261,10 @@ class WhatsAppChatService {
         if (bulkUpdates.length > 0) {
           WhatsAppChat.bulkWrite(bulkUpdates, { ordered: false }).catch(() => {});
         }
+
+        dedupedChats = dedupedChats.filter(
+          (ch) => !this._isPhantomObjectIdChat(ch, summaryMap.get(String(ch._id)))
+        );
       } catch (_) {
         dedupedChats.forEach((ch) => {
           ch.is24HourWindowActive = ch.lastIncomingAt
@@ -249,12 +277,24 @@ class WhatsAppChatService {
       dedupedChats.sort((a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt));
     }
 
+    const finalChats = chats && chats.length > 0 ? dedupedChats : chats;
     return {
-      chats: dedupedChats.length > 0 ? dedupedChats : chats,
-      total: dedupedChats.length > 0 ? dedupedChats.length : total,
+      chats: finalChats,
+      total: chats && chats.length > 0 ? finalChats.length : total,
       page: Number(page),
       limit: Number(limit),
     };
+  }
+
+  /**
+   * Detects legacy phantom chats created when a 24-hex ObjectId was stripped into
+   * a 12-15 digit '6...' pseudo-phone with zero messages and 'Conversation started'.
+   */
+  _isPhantomObjectIdChat(chat, msgSummary) {
+    if (!chat || msgSummary || chat.lastIncomingAt) return false;
+    if ((chat.lastMessage || '').trim() !== 'Conversation started') return false;
+    const digits = (chat.customerPhone || '').replace(/\D/g, '');
+    return /^6\d{11,14}$/.test(digits);
   }
 
   /**
@@ -670,6 +710,8 @@ class WhatsAppChatService {
       renderedText = `Hi,\n\nYour cashback redeemed for your recent purchase at *${parameters[0] || 'Our Store'}*.\n\nCashback Redeemed: *₹ ${parameters[1] || '0'}*\nCashback Earned: *₹ ${parameters[2] || '0'}*\nUpdated Balance: *₹ ${parameters[3] || '0'}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!`;
     } else if (templateName === 'loyalty_cashback_earned' && Array.isArray(parameters) && parameters.length >= 4) {
       renderedText = `Hi ${parameters[0] || 'Valued Customer'},\n\nCashback has been credited for your recent purchase at *${parameters[2] || 'Our Store'}*.\n\nCashback Earned: *₹ ${parameters[1] || '0'}*\nUpdated Balance: *₹ ${parameters[3] || '0'}*\n\nThis message confirms the cashback activity associated with your transaction.\n\nThank you!`;
+    } else if (templateName === 'apna_pos_order_feedback_utility' && Array.isArray(parameters) && parameters.length >= 3) {
+      renderedText = `Hi ${parameters[0] || 'Valued Customer'},\n\nYour recent order with *${parameters[1] || 'Our Store'}* has been successfully completed.\n\nYou are eligible for *${parameters[2] || 'rewards'}* upon submitting feedback for this order.\n\nPlease use the button below to submit your feedback.\n\nThank you!`;
     } else if (Array.isArray(parameters) && parameters.length > 0) {
       renderedText = `📋 Template: ${templateName}\n${parameters.map((p, idx) => `{{${idx + 1}}}: ${p}`).join(', ')}`;
     }
@@ -729,6 +771,10 @@ class WhatsAppChatService {
 
     if (!customerPhone) {
       throw ApiError.badRequest('Customer phone number is required', null, 'PHONE_REQUIRED');
+    }
+
+    if (!whatsappService.isValidPhoneNumber(customerPhone)) {
+      throw ApiError.badRequest('Invalid customer phone number format', null, 'INVALID_PHONE');
     }
 
     const normalizedPhone = whatsappService.normalizePhoneNumber(customerPhone);
@@ -1113,89 +1159,125 @@ class WhatsAppChatService {
 
     const bId = business._id;
     const targetUserId = targetUser?._id || null;
+    const incomingWamid = incomingMsg.messageId ? String(incomingMsg.messageId).trim() : '';
 
-    // Locate existing conversation strictly by business and normalized customer phone
-    const chatFilter = {
-      businessId: bId,
-      customerPhone: { $in: [normalizedPhone, normalizedPhone.slice(-10), `+${normalizedPhone}`, `91${normalizedPhone.slice(-10)}`] },
-    };
-
-    let chat = await WhatsAppChat.findOne(chatFilter);
-
-    // Prioritize authoritative POS Customer name over raw WhatsApp profile display name
-    let customerAvatar = '';
-    const customerRecord = await Customer.findOne({
-      businessId: bId,
-      phone: { $in: [normalizedPhone, normalizedPhone.slice(-10), `+${normalizedPhone}`, `91${normalizedPhone.slice(-10)}`] },
-    }).lean();
-
-    let customerName = '';
-    if (customerRecord && customerRecord.name && customerRecord.name.trim()) {
-      customerName = customerRecord.name.trim();
-      customerAvatar = customerRecord.avatarUrl || customerRecord.profileImage || '';
-    } else if (chat && chat.customerName && !chat.customerName.startsWith('Customer ')) {
-      customerName = chat.customerName.trim();
-    } else if (incomingMsg.customerName && incomingMsg.customerName.trim()) {
-      customerName = incomingMsg.customerName.trim();
-    }
-
-    if (customerRecord && !customerAvatar) {
-      customerAvatar = customerRecord.avatarUrl || customerRecord.profileImage || '';
-    }
-
-    const hasPendingMedia = !incomingMsg.mediaUrl && Boolean(incomingMsg.mediaId);
-    let mediaUrl = incomingMsg.mediaUrl || '';
-    const isImage = incomingMsg.type === 'image' || Boolean(mediaUrl) || Boolean(incomingMsg.mediaId);
-    const lastMsgDisplay = isImage
-      ? (incomingMsg.body && incomingMsg.body !== '[Photo]' ? `📷 ${incomingMsg.body}` : '📷 Photo')
-      : (incomingMsg.body || '[Message]');
-
-    if (!chat) {
-      chat = await WhatsAppChat.create({
+    // Atomic incoming webhook deduplication (blocks concurrent races and Meta retries
+    // BEFORE updating chat unread counts or dispatching socket/FCM notifications).
+    if (incomingWamid) {
+      if (!this._reserveIncomingMessageId(bId, incomingWamid)) {
+        console.log(`[WhatsAppChatService] ⚠️ Dropping duplicate in-flight/recent webhook message: ${incomingWamid}`);
+        return null;
+      }
+      const existingMessage = await WhatsAppMessage.findOne({
         businessId: bId,
-        userId: targetUserId || null,
-        phoneNumberId: phoneNumberId || business.whatsappSettings?.phoneNumberId || '',
-        customerPhone: normalizedPhone,
-        customerName: customerName || `Customer ${normalizedPhone.slice(-4)}`,
-        avatarUrl: customerAvatar || '',
-        lastMessage: lastMsgDisplay,
-        lastMessageAt: incomingMsg.timestamp || new Date(),
-        lastMessageDirection: 'INCOMING',
-        lastIncomingAt: incomingMsg.timestamp || new Date(),
-        unreadCount: 1,
-        status: 'ACTIVE',
-      });
-    } else {
-      if (targetUserId && !chat.userId) {
-        chat.userId = targetUserId;
+        whatsappMessageId: incomingWamid,
+        direction: 'INCOMING',
+      })
+        .select('_id')
+        .lean();
+      if (existingMessage) {
+        console.log(`[WhatsAppChatService] ⚠️ Dropping already-persisted duplicate webhook message: ${incomingWamid}`);
+        return null;
       }
-      if (customerName && (!chat.customerName || chat.customerName.startsWith('Customer ') || chat.customerName !== customerName)) {
-        chat.customerName = customerName;
-      }
-      if (customerAvatar && !chat.avatarUrl) {
-        chat.avatarUrl = customerAvatar;
-      }
-      chat.lastMessage = lastMsgDisplay;
-      chat.lastMessageAt = incomingMsg.timestamp || new Date();
-      chat.lastMessageDirection = 'INCOMING';
-      chat.lastIncomingAt = incomingMsg.timestamp || new Date();
-      chat.unreadCount = (chat.unreadCount || 0) + 1;
-      await chat.save();
     }
 
-    // Create incoming Message record immediately (<15ms)
-    const message = await WhatsAppMessage.create({
-      businessId: bId,
-      chatId: chat._id,
-      customerPhone: normalizedPhone,
-      direction: 'INCOMING',
-      messageType: isImage ? 'image' : (incomingMsg.type || 'text'),
-      text: incomingMsg.body || '',
-      mediaUrl: mediaUrl || '',
-      whatsappMessageId: incomingMsg.messageId || '',
-      status: 'DELIVERED',
-      timestamp: incomingMsg.timestamp || new Date(),
-    });
+    let chat;
+    let message;
+    let customerName = '';
+    let customerAvatar = '';
+    let hasPendingMedia = false;
+    let mediaUrl = incomingMsg.mediaUrl || '';
+    let isImage = false;
+    let lastMsgDisplay = '';
+    try {
+      // Locate existing conversation strictly by business and normalized customer phone
+      const chatFilter = {
+        businessId: bId,
+        customerPhone: { $in: [normalizedPhone, normalizedPhone.slice(-10), `+${normalizedPhone}`, `91${normalizedPhone.slice(-10)}`] },
+      };
+
+      chat = await WhatsAppChat.findOne(chatFilter);
+
+      // Prioritize authoritative POS Customer name over raw WhatsApp profile display name
+      const customerRecord = await Customer.findOne({
+        businessId: bId,
+        phone: { $in: [normalizedPhone, normalizedPhone.slice(-10), `+${normalizedPhone}`, `91${normalizedPhone.slice(-10)}`] },
+      }).lean();
+
+      if (customerRecord && customerRecord.name && customerRecord.name.trim()) {
+        customerName = customerRecord.name.trim();
+        customerAvatar = customerRecord.avatarUrl || customerRecord.profileImage || '';
+      } else if (chat && chat.customerName && !chat.customerName.startsWith('Customer ')) {
+        customerName = chat.customerName.trim();
+      } else if (incomingMsg.customerName && incomingMsg.customerName.trim()) {
+        customerName = incomingMsg.customerName.trim();
+      }
+
+      if (customerRecord && !customerAvatar) {
+        customerAvatar = customerRecord.avatarUrl || customerRecord.profileImage || '';
+      }
+
+      hasPendingMedia = !incomingMsg.mediaUrl && Boolean(incomingMsg.mediaId);
+      mediaUrl = incomingMsg.mediaUrl || '';
+      isImage = incomingMsg.type === 'image' || Boolean(mediaUrl) || Boolean(incomingMsg.mediaId);
+      lastMsgDisplay = isImage
+        ? (incomingMsg.body && incomingMsg.body !== '[Photo]' ? `📷 ${incomingMsg.body}` : '📷 Photo')
+        : (incomingMsg.body || '[Message]');
+
+      if (!chat) {
+        chat = await WhatsAppChat.create({
+          businessId: bId,
+          userId: targetUserId || null,
+          phoneNumberId: phoneNumberId || business.whatsappSettings?.phoneNumberId || '',
+          customerPhone: normalizedPhone,
+          customerName: customerName || `Customer ${normalizedPhone.slice(-4)}`,
+          avatarUrl: customerAvatar || '',
+          lastMessage: lastMsgDisplay,
+          lastMessageAt: incomingMsg.timestamp || new Date(),
+          lastMessageDirection: 'INCOMING',
+          lastIncomingAt: incomingMsg.timestamp || new Date(),
+          unreadCount: 1,
+          status: 'ACTIVE',
+        });
+      } else {
+        if (targetUserId && !chat.userId) {
+          chat.userId = targetUserId;
+        }
+        if (customerName && (!chat.customerName || chat.customerName.startsWith('Customer ') || chat.customerName !== customerName)) {
+          chat.customerName = customerName;
+        }
+        if (customerAvatar && !chat.avatarUrl) {
+          chat.avatarUrl = customerAvatar;
+        }
+        chat.lastMessage = lastMsgDisplay;
+        chat.lastMessageAt = incomingMsg.timestamp || new Date();
+        chat.lastMessageDirection = 'INCOMING';
+        chat.lastIncomingAt = incomingMsg.timestamp || new Date();
+        chat.unreadCount = (chat.unreadCount || 0) + 1;
+        await chat.save();
+      }
+
+      // Create incoming Message record immediately (<15ms)
+      message = await WhatsAppMessage.create({
+        businessId: bId,
+        chatId: chat._id,
+        customerPhone: normalizedPhone,
+        direction: 'INCOMING',
+        messageType: isImage ? 'image' : (incomingMsg.type || 'text'),
+        text: incomingMsg.body || '',
+        mediaUrl: mediaUrl || '',
+        whatsappMessageId: incomingWamid,
+        status: 'DELIVERED',
+        timestamp: incomingMsg.timestamp || new Date(),
+      });
+    } catch (persistErr) {
+      if (incomingWamid) {
+        this._processedIncomingMessageIds.delete(`${String(bId)}:${incomingWamid}`);
+      }
+      throw persistErr;
+    }
+
+    const notificationId = new mongoose.Types.ObjectId().toString();
 
     const senderDisplay = customerName && !customerName.startsWith('Customer ')
       ? customerName
@@ -1213,6 +1295,7 @@ class WhatsAppChatService {
         message,
         targetUserId,
         ownerId: business?.ownerId,
+        notificationId,
       });
     } catch (_) {}
 
@@ -1229,6 +1312,10 @@ class WhatsAppChatService {
         message: notifBody,
         data: {
           type: 'whatsapp_message',
+          notificationId,
+          messageId: message._id.toString(),
+          wamid: incomingWamid,
+          whatsappMessageId: incomingWamid,
           chatId: chat._id.toString(),
           entityId: chat._id.toString(),
           notificationTag: `chat_${chat._id.toString()}`,
@@ -1241,6 +1328,7 @@ class WhatsAppChatService {
 
       const notificationService = require('./notificationService');
       notificationService.createNotification({
+        notificationId,
         businessId: bId,
         userId: targetUserId || business?.ownerId || undefined,
         type: 'whatsapp_message',
@@ -1251,6 +1339,9 @@ class WhatsAppChatService {
         metadata: {
           chatId: chat._id.toString(),
           entityId: chat._id.toString(),
+          messageId: message._id.toString(),
+          wamid: incomingWamid,
+          whatsappMessageId: incomingWamid,
           notificationTag: `chat_${chat._id.toString()}`,
           customerPhone: normalizedPhone,
           customerName: senderDisplay,
@@ -1258,7 +1349,7 @@ class WhatsAppChatService {
           messageType: isImage ? 'image' : (incomingMsg.type || 'text'),
         },
         sendPush: false, // Direct push already dispatched above
-        idempotencyKey: incomingMsg.messageId ? `wa_notif_${incomingMsg.messageId}` : undefined,
+        idempotencyKey: incomingWamid ? `wa_notif_${bId}_${incomingWamid}` : undefined,
       }).catch((notifErr) => console.warn('[WhatsAppChatService] Notification record notice:', notifErr.message));
     } catch (notifErr) {
       console.warn('[WhatsAppChatService] Push notification dispatch notice:', notifErr.message);

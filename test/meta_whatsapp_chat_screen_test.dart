@@ -4,6 +4,7 @@ import 'package:apna_pos/core/database/database_service.dart';
 import 'package:apna_pos/features/chat/meta_whatsapp_chat_screen.dart';
 import 'package:apna_pos/features/chat/screens/send_approved_templates_screen.dart';
 import 'package:apna_pos/core/services/whatsapp_chat_service.dart';
+import 'package:apna_pos/core/widgets/neumorphic_top_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:apna_pos/core/services/network_service.dart';
@@ -275,5 +276,132 @@ void main() {
     expect(find.text('special_discount_offer'), findsWidgets);
     expect(find.text('loyalty_cashback_earned_long_template_name_check'), findsNothing);
     expect(overflowErrors, isEmpty);
+  });
+
+  test('WhatsAppChatService rejects ObjectIds/non-phone IDs and resolves notification targets safely', () async {
+    expect(WhatsAppChatService.isLikelyValidPhoneNumber('6b16645726723abcde123456'), isFalse);
+    expect(WhatsAppChatService.isLikelyValidPhoneNumber('675af01234567890abcdef12'), isFalse);
+    expect(WhatsAppChatService.isLikelyValidPhoneNumber('chat_1234567890'), isFalse);
+    expect(WhatsAppChatService.isLikelyValidPhoneNumber('9876543210'), isTrue);
+    expect(WhatsAppChatService.isLikelyValidPhoneNumber('+91 98765-43210'), isTrue);
+
+    // Top-level FCM data payload (empty nested metadata): extracts real phone and chatId
+    final fcmTarget = WhatsAppChatService.resolveNotificationTarget(
+      data: {
+        'type': 'whatsapp_message',
+        'chatId': '6b16645726723abcde123456',
+        'entityId': '6b16645726723abcde123456',
+        'customerPhone': '919876543210',
+        'customerName': 'Pawan',
+      },
+      metadata: const {},
+      entityId: '6b16645726723abcde123456',
+    );
+    expect(fcmTarget.chatId, '6b16645726723abcde123456');
+    expect(fcmTarget.customerPhone, '919876543210');
+    expect(fcmTarget.customerName, 'Pawan');
+
+    // Missing/empty phone + ObjectId entityId: never falls back to entityId as phone
+    final missingPhoneTarget = WhatsAppChatService.resolveNotificationTarget(
+      data: {'type': 'whatsapp_message', 'entityId': '6b16645726723abcde123456'},
+      metadata: {'customerPhone': ''},
+      entityId: '6b16645726723abcde123456',
+    );
+    expect(missingPhoneTarget.chatId, '6b16645726723abcde123456');
+    expect(missingPhoneTarget.customerPhone, isNull);
+    expect(missingPhoneTarget.hasTarget, isTrue);
+
+    await expectLater(
+      WhatsAppChatService().startNewChat(customerPhone: '6b16645726723abcde123456'),
+      throwsArgumentError,
+    );
+  });
+
+  testWidgets('MetaWhatsAppChatScreen removes top template grid icons while keeping menu option', (tester) async {
+    await tester.runAsync(() async {
+      final mockChat = WhatsAppChatModel(
+        id: 'chat_mobile_1',
+        customerPhone: '919876543210',
+        customerName: 'Pawan',
+        lastMessage: 'Interested',
+        lastMessageAt: DateTime.now(),
+        lastMessageDirection: 'INCOMING',
+        unreadCount: 1,
+      );
+
+      tester.view.physicalSize = const Size(412, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MetaWhatsAppChatScreen(
+            enablePolling: false,
+            autoLoad: false,
+            initialChats: [mockChat],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Top capsule header and mobile WhatsApp header no longer display the grid-plus template icon button
+      expect(find.byIcon(Icons.dashboard_customize_rounded), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(NeumorphicTopHeaderCapsule),
+          matching: find.byIcon(Icons.dashboard_customize_rounded),
+        ),
+        findsNothing,
+      );
+      expect(find.byIcon(Icons.refresh_rounded), findsWidgets);
+      expect(find.byIcon(Icons.more_vert_rounded), findsOneWidget);
+
+      // Approved templates entry remains accessible in the 3-dots popup menu
+      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Send Approved Templates'), findsOneWidget);
+    });
+  });
+
+  testWidgets('MetaWhatsAppChatScreen opens matching chat by initialChatId without phantom creation', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.runAsync(() async {
+      final existingChat = WhatsAppChatModel(
+        id: '6b16645726723abcde123456',
+        customerPhone: '919876543210',
+        customerName: 'Pawan',
+        lastMessage: 'Interested',
+        lastMessageAt: DateTime.now(),
+        lastMessageDirection: 'INCOMING',
+        unreadCount: 1,
+      );
+
+      tester.view.physicalSize = const Size(412, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MetaWhatsAppChatScreen(
+            enablePolling: false,
+            autoLoad: false,
+            initialChatId: existingChat.id,
+            initialChats: [existingChat],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Pawan'), findsWidgets);
+      expect(find.text('Type a message...'), findsOneWidget);
+      expect(find.text('Conversation started'), findsNothing);
+    });
   });
 }

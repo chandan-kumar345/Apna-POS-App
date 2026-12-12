@@ -31,6 +31,7 @@ import '../services/report_service.dart';
 import '../services/dashboard_service.dart';
 import '../services/payment_service.dart';
 import '../services/print_log_service.dart';
+import '../services/bluetooth_printer_service.dart';
 import '../services/socket_service.dart';
 import '../services/loyalty_service.dart';
 import '../services/staff_service.dart';
@@ -438,9 +439,49 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, double> _liveCartTotals = {};
   final Map<String, List<CartItemModel>> _liveTableCarts = {};
   final Map<String, String> _chotuDraftOrderBaselines = {};
+  final Map<String, String> _posDraftOrderBaselines = {};
+  final Set<String> _autoPrintedKotBatchKeys = {};
   final Map<String, Map<String, dynamic>> _liveTableDiscounts = {};
   final Map<String, Map<String, dynamic>> _liveDraftCustomerInfo = {};
   final Map<String, Map<String, dynamic>> _liveDraftDeliveryInfo = {};
+  final Map<String, String> _liveDraftOrderNotes = {};
+
+  String getLiveOrderNote(String key) {
+    final cleanKey = key.trim();
+    if (cleanKey.isEmpty) return '';
+    if (_liveDraftOrderNotes.containsKey(cleanKey)) {
+      return _liveDraftOrderNotes[cleanKey] ?? '';
+    }
+    final tbl = tables.where((t) =>
+      isSameTable(t.name, cleanKey) ||
+      isSameTable(t.tableNumber.toString(), cleanKey) ||
+      isSameTable('T-${t.tableNumber}', cleanKey)
+    ).firstOrNull;
+    if (tbl != null && _liveDraftOrderNotes.containsKey(tbl.name)) {
+      return _liveDraftOrderNotes[tbl.name] ?? '';
+    }
+    for (final entry in _liveDraftOrderNotes.entries) {
+      if (entry.key.toLowerCase().trim() == cleanKey.toLowerCase() ||
+          isSameTable(entry.key, cleanKey) ||
+          (tbl != null && isSameTable(entry.key, tbl.name))) {
+        return entry.value;
+      }
+    }
+    return '';
+  }
+
+  void setLiveOrderNote(String key, String note, {bool notify = true}) {
+    final cleanKey = key.trim();
+    if (cleanKey.isEmpty) return;
+    final cleanNote = note.trim();
+    if (cleanNote.isEmpty) {
+      _liveDraftOrderNotes.removeWhere((k, _) => isSameTable(k, cleanKey) || k.toLowerCase().trim() == cleanKey.toLowerCase());
+    } else {
+      _liveDraftOrderNotes[cleanKey] = cleanNote;
+    }
+    _saveLiveTableCartsToPrefs();
+    if (notify) notifyListeners();
+  }
 
   Map<String, dynamic>? getLiveCustomerInfo(String key) {
     final cleanKey = key.trim();
@@ -625,9 +666,12 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     ).firstOrNull;
 
     if (activeOrder != null && activeOrder.items.isNotEmpty) {
-      final agentDraft = _chotuDraftForOrder(tbl?.name ?? tableName, activeOrder);
+      final resolvedKey = tbl?.name ?? tableName;
+      final agentDraft = _chotuDraftForOrder(resolvedKey, activeOrder);
       if (agentDraft != null) return agentDraft.map((item) => item.clone()).toList();
-      return List.from(activeOrder.items);
+      final posDraft = _posDraftForOrder(resolvedKey, activeOrder) ?? _posDraftForOrder(tableName, activeOrder);
+      if (posDraft != null) return posDraft.map((item) => item.clone()).toList();
+      return activeOrder.items.map((item) => item.clone()).toList();
     }
     if (tbl != null && tbl.status == TableStatus.free) {
       return [];
@@ -654,11 +698,27 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   /// Install an authoritative agent receipt without dispatching POS mutations.
   String _chotuOrderSignature(OrderModel order) => jsonEncode({
     'id': order.id,
-    'items': order.items.map((item) => [item.item.productId, item.quantity, item.item.effectivePrice, item.note]).toList(),
+    'status': order.status.name,
+    'total': order.totalAmount.toStringAsFixed(2),
+    'kotNumber': order.kotNumber,
+    'items': order.items.map((item) => [
+      item.item.productId,
+      item.item.name.trim().toLowerCase(),
+      item.quantity,
+      item.kotQuantity,
+      item.item.effectivePrice,
+      item.note ?? '',
+    ]).toList(),
   });
 
   List<CartItemModel>? _chotuDraftForOrder(String tableName, OrderModel order) {
     final baseline = _chotuDraftOrderBaselines[tableName];
+    if (baseline == null || baseline != _chotuOrderSignature(order)) return null;
+    return _liveTableCarts[tableName];
+  }
+
+  List<CartItemModel>? _posDraftForOrder(String tableName, OrderModel order) {
+    final baseline = _posDraftOrderBaselines[tableName];
     if (baseline == null || baseline != _chotuOrderSignature(order)) return null;
     return _liveTableCarts[tableName];
   }
@@ -713,7 +773,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  void setLiveTableCart(String tableName, List<CartItemModel> items, {double? total, bool deferPersistence = false, bool notifyImmediately = true}) {
+  void setLiveTableCart(String tableName, List<CartItemModel> items, {double? total, bool deferPersistence = false, bool notifyImmediately = true, bool preserveLocalPosDraft = false}) {
     final tName = tableName.trim();
     if (tName.isEmpty) return;
 
@@ -722,8 +782,37 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     if (items.isEmpty) {
       _liveTableCarts.remove(tName);
       _liveTableCarts.remove('T-$tName');
+      _posDraftOrderBaselines.removeWhere((k, _) => isSameTable(k, tName));
     } else {
       _liveTableCarts[tName] = items.map((i) => i.clone()).toList();
+    }
+
+    final tblMatch = tables.where((t) =>
+      isSameTable(t.name, tName) ||
+      isSameTable(t.tableNumber.toString(), tName) ||
+      isSameTable('T-${t.tableNumber}', tName)
+    ).firstOrNull;
+    final String resolvedKey = tblMatch?.name ?? tName;
+    if (resolvedKey != tName && items.isNotEmpty) {
+      _liveTableCarts[resolvedKey] = items.map((i) => i.clone()).toList();
+      if (total != null) _setLiveCartTotalValue(resolvedKey, total);
+    }
+
+    if (preserveLocalPosDraft && items.isNotEmpty) {
+      final activeOrder = orders.where((o) =>
+        (isSameTable(o.tableNumber, tName) || (tblMatch != null && isSameTable(o.tableNumber, tblMatch.name))) &&
+        o.status != OrderStatus.completed &&
+        o.status != OrderStatus.cancelled
+      ).firstOrNull;
+      if (activeOrder != null) {
+        final sig = _chotuOrderSignature(activeOrder);
+        _posDraftOrderBaselines[resolvedKey] = sig;
+        if (resolvedKey != tName) {
+          _posDraftOrderBaselines[tName] = sig;
+        }
+      }
+    } else if (!preserveLocalPosDraft) {
+      _posDraftOrderBaselines.removeWhere((k, _) => isSameTable(k, tName));
     }
 
     final tIdx = tables.indexWhere((t) => isSameTable(t.name, tName));
@@ -827,6 +916,13 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
     _liveDraftDeliveryInfo.remove(sourceTable);
+
+    final srcNote = getLiveOrderNote(sourceTable);
+    final dstNote = getLiveOrderNote(targetTable);
+    if (srcNote.isNotEmpty && dstNote.isEmpty) {
+      setLiveOrderNote(targetTable, srcNote, notify: false);
+    }
+    _liveDraftOrderNotes.remove(sourceTable);
 
     // 3. Shift Active pending / preparing Orders
     final shiftedOrders = <OrderModel>[];
@@ -934,6 +1030,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       final discountsEncoded = jsonEncode(_liveTableDiscounts);
       final customerInfoEncoded = jsonEncode(_liveDraftCustomerInfo);
       final deliveryInfoEncoded = jsonEncode(_liveDraftDeliveryInfo);
+      final orderNotesEncoded = jsonEncode(_liveDraftOrderNotes);
 
       // Snapshot values AND keys before waiting: account changes cannot redirect
       // an older write into a different user's cache or overwrite a newer save.
@@ -945,6 +1042,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           '${prefix}live_table_discounts': discountsEncoded,
           '${prefix}live_draft_customer_info': customerInfoEncoded,
           '${prefix}live_draft_delivery_info': deliveryInfoEncoded,
+          '${prefix}live_draft_order_notes': orderNotesEncoded,
         },
       };
       final previous = _draftWriteTail;
@@ -1028,6 +1126,16 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           }
         });
       }
+      final orderNotesJson = _prefs?.getString(_businessKey('live_draft_order_notes')) ??
+          _prefs?.getString(_userKey('live_draft_order_notes'));
+      if (orderNotesJson != null && orderNotesJson.isNotEmpty) {
+        final Map<String, dynamic> rawNotes = jsonDecode(orderNotesJson);
+        rawNotes.forEach((key, val) {
+          if (val is String && val.trim().isNotEmpty) {
+            _liveDraftOrderNotes[key] = val.trim();
+          }
+        });
+      }
     } catch (_) {}
   }
 
@@ -1071,10 +1179,12 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     removeMatching(_liveCartTotals);
     removeMatching(_liveTableCarts);
     removeMatching(_chotuDraftOrderBaselines);
+    removeMatching(_posDraftOrderBaselines);
     if (includeDiscountsAndCustomers) {
       removeMatching(_liveTableDiscounts);
       removeMatching(_liveDraftCustomerInfo);
       removeMatching(_liveDraftDeliveryInfo);
+      removeMatching(_liveDraftOrderNotes);
     }
     return changed;
   }
@@ -1184,7 +1294,8 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       }
 
       if (activeOrder != null) {
-        final agentDraft = _chotuDraftForOrder(tbl.name, activeOrder);
+        final draftOverride = _chotuDraftForOrder(tbl.name, activeOrder) ??
+            _posDraftForOrder(tbl.name, activeOrder);
         final mappedStatus = (activeOrder.status == OrderStatus.preparing || tbl.status == TableStatus.runningKot)
             ? TableStatus.runningKot
             : TableStatus.occupied;
@@ -1198,17 +1309,19 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           status: mappedStatus,
           currentOrderId: activeOrder.id,
           activeOrderNumber: activeOrder.orderNumber,
-          activeOrderTotal: agentDraft != null ? (_liveCartTotals[tbl.name] ?? activeOrder.totalAmount) : activeOrder.totalAmount,
-          activeItemCount: agentDraft?.length ?? activeOrder.items.length,
+          activeOrderTotal: draftOverride != null ? (_liveCartTotals[tbl.name] ?? activeOrder.totalAmount) : activeOrder.totalAmount,
+          activeItemCount: draftOverride?.length ?? activeOrder.items.length,
           occupiedSince: earliestStart,
         );
-        if (agentDraft == null) {
+        if (draftOverride == null) {
           _liveCartTotals[tbl.name] = activeOrder.totalAmount;
           _liveTableCarts[tbl.name] = activeOrder.items.map((i) => i.clone()).toList();
           _chotuDraftOrderBaselines.remove(tbl.name);
+          _posDraftOrderBaselines.remove(tbl.name);
         }
       } else {
         _chotuDraftOrderBaselines.remove(tbl.name);
+        _posDraftOrderBaselines.remove(tbl.name);
         // No active pending/preparing/ready order exists for this table.
         // Only treat cached draft items as active if the table is NOT already Free.
         final hasDraftCart = tbl.status != TableStatus.free && _hasLiveDraftForTable(tbl);
@@ -1328,6 +1441,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     _liveTableDiscounts.clear();
     _liveDraftCustomerInfo.clear();
     _liveDraftDeliveryInfo.clear();
+    _liveDraftOrderNotes.clear();
     clearInMemoryWhatsAppSettings();
 
     // 1. Load Restaurant Profile (Prioritizing Business-scoped key)
@@ -1631,6 +1745,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       _liveTableDiscounts.clear();
       _liveDraftCustomerInfo.clear();
       _liveDraftDeliveryInfo.clear();
+      _liveDraftOrderNotes.clear();
       _storefrontBanners.clear();
       restaurant = null;
     }
@@ -1900,81 +2015,11 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     };
 
     _socketService.onOrderUpdated = (data) {
-      final orderId = data['orderId']?.toString() ?? data['id']?.toString() ?? '';
-      final orderNumber = data['orderNumber']?.toString() ?? '';
-      final statusStr = data['status']?.toString().toLowerCase() ?? '';
-      final tableRef = data['tableNumber']?.toString() ?? '';
+      _handleRemoteOrderUpdatedEvent(data, fromTableItemsAdded: false);
+    };
 
-      final idx = orders.indexWhere((o) =>
-          (orderId.isNotEmpty && o.id == orderId) ||
-          (orderNumber.isNotEmpty && o.orderNumber == orderNumber));
-
-      if (idx >= 0 && statusStr.isNotEmpty) {
-        final newStatus = OrderStatus.values.firstWhere(
-          (s) => s.name.toLowerCase() == statusStr,
-          orElse: () => orders[idx].status,
-        );
-        final isPaid = statusStr == 'completed' || data['paymentStatus'] == 'paid' || data['isPaid'] == true;
-        OrderModel? incomingOrder;
-        if (data['order'] is Map) {
-          try {
-            incomingOrder = OrderModel.fromJson(Map<String, dynamic>.from(data['order'] as Map));
-          } catch (_) {}
-        }
-        final existingOrder = orders[idx];
-        List<CartItemModel>? updatedItems;
-        if (incomingOrder != null && incomingOrder.items.isNotEmpty) {
-          final existingKotByKey = <String, int>{
-            for (final line in existingOrder.items)
-              '${line.item.name.trim().toLowerCase()}|${line.note?.trim() ?? ''}': line.kotQuantity,
-          };
-          updatedItems = incomingOrder.items.map((line) {
-            final key = '${line.item.name.trim().toLowerCase()}|${line.note?.trim() ?? ''}';
-            final prevKot = existingKotByKey[key] ?? 0;
-            return line.copyWith(kotQuantity: prevKot.clamp(0, line.quantity));
-          }).toList();
-        }
-        orders[idx] = existingOrder.copyWith(
-          status: newStatus,
-          isSynced: true,
-          paymentStatus: isPaid ? 'paid' : existingOrder.paymentStatus,
-          isPaid: isPaid ? true : existingOrder.isPaid,
-          items: updatedItems,
-          subtotal: incomingOrder?.subtotal,
-          taxAmount: incomingOrder?.taxAmount,
-          discountAmount: incomingOrder?.discountAmount,
-          totalAmount: incomingOrder != null && incomingOrder.totalAmount > 0 ? incomingOrder.totalAmount : null,
-        );
-        if (updatedItems != null) {
-          _reconcileTablesWithRunningOrders();
-        }
-        _saveOrdersToPrefs();
-
-        if (newStatus == OrderStatus.completed || newStatus == OrderStatus.cancelled) {
-          if (tableRef.isNotEmpty) {
-            clearTableCartAndFree(tableRef);
-          } else if (orders[idx].tableNumber != null) {
-            clearTableCartAndFree(orders[idx].tableNumber);
-          }
-        }
-        notifyListeners();
-      } else if (data['order'] is Map) {
-        try {
-          final newOrder = OrderModel.fromJson(Map<String, dynamic>.from(data['order'] as Map));
-          orders.insert(0, newOrder);
-          _saveOrdersToPrefs();
-          if (newOrder.status == OrderStatus.completed ||
-              newOrder.status == OrderStatus.cancelled) {
-            final targetTbl = tableRef.isNotEmpty
-                ? tableRef
-                : (newOrder.tableNumber ?? '');
-            if (targetTbl.isNotEmpty) {
-              clearTableCartAndFree(targetTbl, syncToBackend: false);
-            }
-          }
-          notifyListeners();
-        } catch (_) {}
-      }
+    _socketService.onTableItemsAdded = (data) {
+      _handleRemoteOrderUpdatedEvent(data, fromTableItemsAdded: true);
     };
 
     _socketService.onOrderDeleted = (data) {
@@ -2085,6 +2130,399 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     };
   }
 
+  String _itemMatchKey(CartItemModel line) =>
+      '${line.item.name.trim().toLowerCase()}|${line.note?.trim() ?? ''}';
+
+  int _findMatchingItemIndex(List<CartItemModel> list, CartItemModel target) {
+    final targetPid = target.item.productId.isNotEmpty
+        ? target.item.productId
+        : target.item.id;
+    final targetNote = target.note?.trim() ?? '';
+    final targetName = target.item.name.trim().toLowerCase();
+
+    if (targetPid.isNotEmpty) {
+      for (int i = 0; i < list.length; i++) {
+        final candidatePid = list[i].item.productId.isNotEmpty
+            ? list[i].item.productId
+            : list[i].item.id;
+        if (candidatePid == targetPid &&
+            (list[i].note?.trim() ?? '') == targetNote &&
+            (list[i].item.effectivePrice - target.item.effectivePrice).abs() < 0.01) {
+          return i;
+        }
+      }
+    }
+    for (int i = 0; i < list.length; i++) {
+      if (list[i].item.name.trim().toLowerCase() == targetName &&
+          (list[i].note?.trim() ?? '') == targetNote &&
+          (list[i].item.effectivePrice - target.item.effectivePrice).abs() < 0.01) {
+        return i;
+      }
+    }
+    for (int i = 0; i < list.length; i++) {
+      if (_itemMatchKey(list[i]) == '$targetName|$targetNote') {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  List<CartItemModel> _mergeItemsKotQty(
+    List<CartItemModel> incomingItems,
+    List<CartItemModel> existingItems,
+  ) {
+    return incomingItems.map((line) {
+      final prevIdx = _findMatchingItemIndex(existingItems, line);
+      final int prevKot = prevIdx >= 0 ? existingItems[prevIdx].kotQuantity : 0;
+      final int mergedKot = math.max(line.kotQuantity, prevKot).clamp(0, line.quantity);
+      final String? resolvedNote = (line.note != null && line.note!.trim().isNotEmpty)
+          ? line.note
+          : (prevIdx >= 0 ? existingItems[prevIdx].note : null);
+      return line.copyWith(kotQuantity: mergedKot, note: resolvedNote);
+    }).toList();
+  }
+
+  bool _hasQuantityIncrease(OrderModel before, OrderModel after) {
+    final beforeQty = before.items.fold<int>(0, (s, i) => s + i.quantity);
+    final afterQty = after.items.fold<int>(0, (s, i) => s + i.quantity);
+    if (afterQty > beforeQty || after.items.length > before.items.length) return true;
+    for (final item in after.items) {
+      final prevIdx = _findMatchingItemIndex(before.items, item);
+      if (prevIdx < 0 || item.quantity > before.items[prevIdx].quantity) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  List<CartItemModel> _extractLocalPosExtras(
+    String tableRef,
+    TableModel? matchedTbl,
+    OrderModel existingOrder,
+  ) {
+    final cleanRef = tableRef.trim();
+    if (cleanRef.isEmpty && matchedTbl == null) return const [];
+    final hasPosDraftBaseline = _posDraftOrderBaselines.keys.any(
+      (k) =>
+          (cleanRef.isNotEmpty && isSameTable(k, cleanRef)) ||
+          (matchedTbl != null && isSameTable(k, matchedTbl.name)),
+    );
+    if (!hasPosDraftBaseline) return const [];
+
+    List<CartItemModel>? draftCart;
+    if (matchedTbl != null && _liveTableCarts.containsKey(matchedTbl.name)) {
+      draftCart = _liveTableCarts[matchedTbl.name];
+    } else if (cleanRef.isNotEmpty && _liveTableCarts.containsKey(cleanRef)) {
+      draftCart = _liveTableCarts[cleanRef];
+    } else {
+      for (final entry in _liveTableCarts.entries) {
+        if ((cleanRef.isNotEmpty && isSameTable(entry.key, cleanRef)) ||
+            (matchedTbl != null && isSameTable(entry.key, matchedTbl.name))) {
+          draftCart = entry.value;
+          break;
+        }
+      }
+    }
+    if (draftCart == null || draftCart.isEmpty) return const [];
+
+    final extras = <CartItemModel>[];
+    for (final draftLine in draftCart) {
+      final exIdx = _findMatchingItemIndex(existingOrder.items, draftLine);
+      final baseQty = exIdx >= 0 ? existingOrder.items[exIdx].quantity : 0;
+      final extraQty = draftLine.quantity - baseQty;
+      final unprintedAvail = draftLine.quantity - draftLine.kotQuantity;
+      final resolvedExtra = math.min(extraQty, unprintedAvail);
+      if (resolvedExtra > 0) {
+        extras.add(draftLine.copyWith(quantity: resolvedExtra, kotQuantity: 0));
+      }
+    }
+    return extras;
+  }
+
+  List<CartItemModel> _mergeLocalExtrasIntoCart(
+    List<CartItemModel> remoteItems,
+    List<CartItemModel> extras,
+  ) {
+    final merged = remoteItems.map((i) => i.clone()).toList();
+    for (final extra in extras) {
+      final idx = _findMatchingItemIndex(merged, extra);
+      if (idx >= 0) {
+        merged[idx] = merged[idx].copyWith(
+          quantity: merged[idx].quantity + extra.quantity,
+        );
+      } else {
+        merged.add(extra.clone());
+      }
+    }
+    return merged;
+  }
+
+  TableModel? _findTableForOrderRef(String tableRef, {String? orderId}) {
+    final cleanRef = tableRef.trim();
+    return tables.where((t) {
+      if (cleanRef.isNotEmpty &&
+          (isSameTable(t.name, cleanRef) ||
+              isSameTable(t.tableNumber.toString(), cleanRef) ||
+              isSameTable('T-${t.tableNumber}', cleanRef))) {
+        return true;
+      }
+      if (orderId != null &&
+          orderId.isNotEmpty &&
+          t.currentOrderId == orderId) {
+        return true;
+      }
+      return false;
+    }).firstOrNull;
+  }
+
+  void _handleRemoteOrderUpdatedEvent(
+    Map<String, dynamic> data, {
+    required bool fromTableItemsAdded,
+  }) {
+    OrderModel? incomingOrder;
+    if (data['order'] is Map) {
+      try {
+        incomingOrder = OrderModel.fromJson(
+          Map<String, dynamic>.from(data['order'] as Map),
+        );
+      } catch (_) {}
+    }
+
+    final orderId = (data['orderId'] ?? data['id'] ?? incomingOrder?.id ?? '').toString();
+    final orderNumber = (data['orderNumber'] ?? incomingOrder?.orderNumber ?? '').toString();
+    final idx = orders.indexWhere((o) =>
+        (orderId.isNotEmpty && o.id == orderId) ||
+        (orderNumber.isNotEmpty && o.orderNumber == orderNumber));
+
+    final existingOrder = idx >= 0 ? orders[idx] : null;
+    final tableRef = (data['tableNumber'] ??
+            incomingOrder?.tableNumber ??
+            existingOrder?.tableNumber ??
+            '')
+        .toString()
+        .trim();
+    final statusStr = (data['status'] ??
+            incomingOrder?.status.name ??
+            existingOrder?.status.name ??
+            '')
+        .toString()
+        .toLowerCase()
+        .trim();
+    final matchedTbl = _findTableForOrderRef(
+      tableRef,
+      orderId: orderId.isNotEmpty ? orderId : existingOrder?.id,
+    );
+
+    if (existingOrder != null && statusStr.isNotEmpty) {
+      final newStatus = OrderStatus.values.firstWhere(
+        (s) => s.name.toLowerCase() == statusStr,
+        orElse: () => existingOrder.status,
+      );
+      final isPaid = statusStr == 'completed' ||
+          data['paymentStatus'] == 'paid' ||
+          data['isPaid'] == true;
+      final localExtras = _extractLocalPosExtras(tableRef, matchedTbl, existingOrder);
+
+      final List<CartItemModel>? updatedItems =
+          (incomingOrder != null && incomingOrder.items.isNotEmpty)
+              ? _mergeItemsKotQty(incomingOrder.items, existingOrder.items)
+              : null;
+
+      final updatedOrder = existingOrder.copyWith(
+        status: newStatus,
+        isSynced: true,
+        paymentStatus: isPaid ? 'paid' : existingOrder.paymentStatus,
+        isPaid: isPaid ? true : existingOrder.isPaid,
+        items: updatedItems,
+        notes: (incomingOrder?.notes != null && incomingOrder!.notes!.trim().isNotEmpty)
+            ? incomingOrder.notes!.trim()
+            : existingOrder.notes,
+        subtotal: incomingOrder?.subtotal,
+        taxAmount: incomingOrder?.taxAmount,
+        discountAmount: incomingOrder?.discountAmount,
+        totalAmount: incomingOrder != null && incomingOrder.totalAmount > 0
+            ? incomingOrder.totalAmount
+            : null,
+        kotNumber: incomingOrder != null && incomingOrder.kotNumber > 0
+            ? incomingOrder.kotNumber
+            : existingOrder.kotNumber,
+      );
+      orders[idx] = updatedOrder;
+
+      if (newStatus == OrderStatus.completed || newStatus == OrderStatus.cancelled) {
+        final clearTarget = tableRef.isNotEmpty
+            ? tableRef
+            : (updatedOrder.tableNumber ?? matchedTbl?.name ?? '');
+        if (clearTarget.isNotEmpty) {
+          clearTableCartAndFree(clearTarget);
+        }
+      } else {
+        final targetTblKey = matchedTbl?.name ?? tableRef;
+        if (updatedItems != null && targetTblKey.isNotEmpty) {
+          if (localExtras.isNotEmpty) {
+            final mergedCart = _mergeLocalExtrasIntoCart(updatedItems, localExtras);
+            final mergedTotal = mergedCart.fold<double>(
+              0.0,
+              (sum, i) => sum + i.totalPrice,
+            );
+            _liveTableCarts[targetTblKey] = mergedCart;
+            _setLiveCartTotalValue(targetTblKey, mergedTotal);
+            if (tableRef.isNotEmpty && tableRef != targetTblKey) {
+              _liveTableCarts[tableRef] = mergedCart.map((i) => i.clone()).toList();
+              _setLiveCartTotalValue(tableRef, mergedTotal);
+            }
+            _posDraftOrderBaselines[targetTblKey] = _chotuOrderSignature(updatedOrder);
+          } else {
+            _posDraftOrderBaselines.removeWhere(
+              (k, _) => isSameTable(k, targetTblKey) || (tableRef.isNotEmpty && isSameTable(k, tableRef)),
+            );
+          }
+        }
+        _reconcileTablesWithRunningOrders();
+      }
+
+      _saveOrdersToPrefs();
+      _saveLiveTableCartsToPrefs();
+      notifyListeners();
+
+      final bool hasAddedSignal = fromTableItemsAdded ||
+          (data['itemsAdded'] is List && (data['itemsAdded'] as List).isNotEmpty) ||
+          (data['addedItems'] is List && (data['addedItems'] as List).isNotEmpty) ||
+          _hasQuantityIncrease(existingOrder, updatedOrder);
+      final bool isKitchenActive = updatedOrder.status == OrderStatus.preparing ||
+          updatedOrder.status == OrderStatus.ready ||
+          matchedTbl?.status == TableStatus.runningKot;
+      final bool hasPendingKot = updatedOrder.items.any((i) => i.hasPendingKot);
+
+      if (updatedOrder.status != OrderStatus.completed &&
+          updatedOrder.status != OrderStatus.cancelled &&
+          hasAddedSignal &&
+          isKitchenActive &&
+          hasPendingKot) {
+        final batchKey = (data['kotBatchKey'] ?? '').toString().trim();
+        final resolvedKey = batchKey.isNotEmpty
+            ? batchKey
+            : '${updatedOrder.id}:${updatedOrder.kotNumber}:${updatedOrder.items.fold<int>(0, (s, i) => s + i.quantity)}:${updatedOrder.totalAmount.toStringAsFixed(2)}';
+        if (_autoPrintedKotBatchKeys.add(resolvedKey)) {
+          if (_autoPrintedKotBatchKeys.length > 200) {
+            _autoPrintedKotBatchKeys.remove(_autoPrintedKotBatchKeys.first);
+          }
+          unawaited(_triggerAutoKotForAddedItems(
+            updatedOrder,
+            tableRef: matchedTbl?.name ?? tableRef,
+          ));
+        }
+      }
+    } else if (incomingOrder != null) {
+      final inserted = incomingOrder.copyWith(isSynced: true);
+      orders.insert(0, inserted);
+      if (inserted.status == OrderStatus.completed ||
+          inserted.status == OrderStatus.cancelled) {
+        final targetTbl = tableRef.isNotEmpty ? tableRef : (inserted.tableNumber ?? '');
+        if (targetTbl.isNotEmpty) {
+          clearTableCartAndFree(targetTbl, syncToBackend: false);
+        }
+      } else {
+        _reconcileTablesWithRunningOrders();
+      }
+      _saveOrdersToPrefs();
+      _saveLiveTableCartsToPrefs();
+      notifyListeners();
+
+      final bool isKitchenActive = inserted.status == OrderStatus.preparing ||
+          inserted.status == OrderStatus.ready ||
+          matchedTbl?.status == TableStatus.runningKot;
+      if (fromTableItemsAdded &&
+          isKitchenActive &&
+          inserted.items.any((i) => i.hasPendingKot)) {
+        final batchKey = (data['kotBatchKey'] ?? '').toString().trim();
+        final resolvedKey = batchKey.isNotEmpty
+            ? batchKey
+            : '${inserted.id}:${inserted.kotNumber}:${inserted.items.fold<int>(0, (s, i) => s + i.quantity)}:${inserted.totalAmount.toStringAsFixed(2)}';
+        if (_autoPrintedKotBatchKeys.add(resolvedKey)) {
+          if (_autoPrintedKotBatchKeys.length > 200) {
+            _autoPrintedKotBatchKeys.remove(_autoPrintedKotBatchKeys.first);
+          }
+          unawaited(_triggerAutoKotForAddedItems(
+            inserted,
+            tableRef: matchedTbl?.name ?? tableRef,
+          ));
+        }
+      }
+    }
+  }
+
+  Future<void> _triggerAutoKotForAddedItems(
+    OrderModel updatedOrder, {
+    String tableRef = '',
+  }) async {
+    try {
+      final kotOrder = updatedOrder.copyWith(
+        items: updatedOrder.items.map((i) => i.clone()).toList(),
+      );
+      if (!kotOrder.items.any((i) => i.hasPendingKot)) return;
+      final kotNumLabel = kotOrder.kotNumber > 0 ? 'KOT #${kotOrder.kotNumber}' : null;
+      await BluetoothPrinterService().printKotIfConnected(
+        order: kotOrder,
+        restaurant: restaurant,
+        kotNumber: kotNumLabel,
+      );
+    } catch (e) {
+      debugPrint('[DatabaseService] _triggerAutoKotForAddedItems error: $e');
+    }
+  }
+
+  void markOrderKotPrintedLocal(
+    String orderId, {
+    String? orderNumber,
+    required List<CartItemModel> items,
+    int? kotNumber,
+  }) {
+    final idx = orders.indexWhere((o) =>
+        (orderId.isNotEmpty && o.id == orderId) ||
+        (orderNumber != null && orderNumber.isNotEmpty && o.orderNumber == orderNumber));
+    if (idx < 0) return;
+
+    final existing = orders[idx];
+    final updatedOrderItems = _mergeItemsKotQty(existing.items, items);
+    final nextKotNum = (kotNumber != null && kotNumber > existing.kotNumber)
+        ? kotNumber
+        : existing.kotNumber;
+    final updatedOrder = existing.copyWith(
+      items: updatedOrderItems,
+      kotNumber: nextKotNum,
+    );
+    orders[idx] = updatedOrder;
+
+    final tblRef = updatedOrder.tableNumber ?? '';
+    if (tblRef.isNotEmpty) {
+      for (final entry in _liveTableCarts.entries.toList()) {
+        if (isSameTable(entry.key, tblRef)) {
+          _liveTableCarts[entry.key] = _mergeItemsKotQty(entry.value, items);
+          if (_posDraftOrderBaselines.containsKey(entry.key)) {
+            _posDraftOrderBaselines[entry.key] = _chotuOrderSignature(updatedOrder);
+          }
+        }
+      }
+    }
+
+    _saveOrdersToPrefs();
+    _saveLiveTableCartsToPrefs();
+    notifyListeners();
+
+    if (updatedOrder.id.length == 24) {
+      _authService.isAuthenticated().then((isAuth) {
+        if (isAuth) {
+          unawaited(_orderService.markKotPrinted(
+            updatedOrder.id,
+            items: updatedOrder.items,
+            kotNumber: nextKotNum > 0 ? nextKotNum : null,
+          ));
+        }
+      }).catchError((_) {});
+    }
+  }
+
   /// Starts periodic background auto-sync for live tables and active orders across devices
   /// Optimized to 15 seconds for rapid fallback synchronization alongside Socket.IO
   void startAutoSync({Duration interval = const Duration(seconds: 15)}) {
@@ -2120,9 +2558,19 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           a.totalAmount != b.totalAmount ||
           a.tableNumber != b.tableNumber ||
           a.isSynced != b.isSynced ||
+          a.kotNumber != b.kotNumber ||
+          a.notes != b.notes ||
           a.items.length != b.items.length ||
           a.createdAt != b.createdAt) {
         return true;
+      }
+      for (int j = 0; j < a.items.length; j++) {
+        if (a.items[j].quantity != b.items[j].quantity ||
+            a.items[j].kotQuantity != b.items[j].kotQuantity ||
+            a.items[j].item.name != b.items[j].item.name ||
+            a.items[j].note != b.items[j].note) {
+          return true;
+        }
       }
     }
     return false;
@@ -3174,6 +3622,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     _liveTableDiscounts.clear();
     _liveDraftCustomerInfo.clear();
     _liveDraftDeliveryInfo.clear();
+    _liveDraftOrderNotes.clear();
 
     final uid = currentUser?.id ?? 'new_user';
 
@@ -4008,6 +4457,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _publishStorefrontConfiguration() {
     final rest = restaurant;
     if (rest == null) return Future<void>.value();
+
     final payload = {
       'slug': rest.storefrontSlug,
       'storefrontOnline': isStorefrontOnline,
@@ -4214,6 +4664,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       if (showIncomingAlert) {
         try {
           SoundService.playOrderRingtone();
+          final orderNotes = cleanOrder.notes?.trim() ?? '';
           final orderMap = {
             'type': 'whatsapp_order_request',
             'orderId': cleanOrder.id,
@@ -4226,6 +4677,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
             'deliveryAddress': cleanOrder.deliveryAddress,
             'tableNumber': cleanOrder.tableNumber,
             'items': cleanOrder.items.map((i) => i.toJson()).toList(),
+            if (orderNotes.isNotEmpty) 'notes': orderNotes,
           };
 
           LocalNotificationService()
@@ -4246,6 +4698,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
                   'orderNumber': cleanOrder.orderNumber,
                   'type': 'whatsapp_order_request',
                   'orderSource': cleanOrder.orderSource ?? (isTable ? 'storefront' : 'profile'),
+                  if (orderNotes.isNotEmpty) 'notes': orderNotes,
                 },
                 playSound: true,
               )
@@ -4321,6 +4774,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
         }
 
+        final orderNotes = order.notes?.trim() ?? '';
         final orderMap = {
           'type': 'whatsapp_order_request',
           'orderId': order.id,
@@ -4333,6 +4787,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           'deliveryAddress': order.deliveryAddress,
           'tableNumber': order.tableNumber,
           'items': order.items.map((i) => i.toJson()).toList(),
+          if (orderNotes.isNotEmpty) 'notes': orderNotes,
         };
 
         LocalNotificationService()
@@ -4351,6 +4806,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
                 'orderNumber': order.orderNumber,
                 'type': 'whatsapp_order_request',
                 'orderSource': order.orderSource ?? 'storefront',
+                if (orderNotes.isNotEmpty) 'notes': orderNotes,
               },
               playSound: true,
             )
@@ -5844,6 +6300,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     OrderStatus? status,
     String? customerName,
     String? customerPhone,
+    String? notes,
     String? staffId,
     String? staffName,
     String? staffRole,
@@ -5929,7 +6386,9 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           ).firstOrNull
         : null;
 
-    final String initialStart = tMatch?.occupiedSince ?? DateTime.now().toIso8601String();
+    final String initialStart = (tMatch != null && tMatch.status != TableStatus.free)
+        ? (tMatch.occupiedSince ?? DateTime.now().toIso8601String())
+        : DateTime.now().toIso8601String();
 
     final resolvedStaffId = staffId ?? (currentUser != null ? (currentUser!.employeeId?.isNotEmpty == true ? currentUser!.employeeId! : currentUser!.id) : null);
     final resolvedStaffName = staffName ?? (currentUser != null ? (currentUser!.name.isNotEmpty ? currentUser!.name : (currentUser!.isOwner ? 'Owner' : 'Staff')) : 'Cashier / Counter');
@@ -5953,6 +6412,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       totalAmount: finalTotalAmount,
       paymentMethod: paymentMethod,
       deliveryAddress: deliveryAddress,
+      notes: (notes != null && notes.trim().isNotEmpty) ? notes.trim() : null,
       createdAt: initialStart,
       customerName: customerName,
       customerPhone: customerPhone,
@@ -5964,8 +6424,16 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       loyaltyDiscountAmount: loyaltyDiscountAmount,
       loyaltyPointsRedeemed: loyaltyPointsRedeemed,
       loyaltyStageId: loyaltyStageId,
+      kotNumber: (status == OrderStatus.preparing) ? 1 : 0,
       orderSource: 'pos',
     );
+
+    if (tableNumber != null && tableNumber.isNotEmpty && orderType == OrderType.dineIn) {
+      _posDraftOrderBaselines.removeWhere((k, _) => isSameTable(k, tableNumber));
+      if (status != OrderStatus.completed && status != OrderStatus.cancelled) {
+        setLiveTableCart(tableNumber, items, total: finalTotalAmount, notifyImmediately: false);
+      }
+    }
 
     orders.insert(0, newOrder);
     orders = deduplicateOrdersList(orders);
@@ -6022,7 +6490,11 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           registerPosOrderIdentifier(remoteOrder.orderNumber);
           final idx = orders.indexWhere((o) => o.id == orderId);
           if (idx >= 0) {
-            orders[idx] = remoteOrder.copyWith(isSynced: true);
+            final localItems = orders[idx].items;
+            final mergedItems = remoteOrder.items.isNotEmpty
+                ? _mergeItemsKotQty(remoteOrder.items, localItems)
+                : localItems;
+            orders[idx] = remoteOrder.copyWith(isSynced: true, items: mergedItems);
             await _saveOrdersToPrefs();
             notifyListeners();
           }
@@ -6246,7 +6718,14 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           (!local.isSynced && local.status.index > remote.status.index);
       merged[index] = !remoteIsTerminal && hasLocalStatusChange
           ? local.copyWith(id: remote.id, orderNumber: remote.orderNumber, isSynced: false)
-          : remote.copyWith(items: remote.items.isNotEmpty ? remote.items : local.items);
+          : remote.copyWith(
+              items: remote.items.isNotEmpty
+                  ? _mergeItemsKotQty(remote.items, local.items)
+                  : local.items,
+              notes: (remote.notes != null && remote.notes!.trim().isNotEmpty)
+                  ? remote.notes
+                  : local.notes,
+            );
     }
     for (final remote in remoteOrders) {
       if (remote.status != OrderStatus.pending) {
@@ -6480,6 +6959,8 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
               'deliveryAddress': r.deliveryAddress,
               'tableNumber': r.tableNumber,
               'items': r.items.map((i) => i.toJson()).toList(),
+              if (r.notes != null && r.notes!.trim().isNotEmpty)
+                'notes': r.notes!.trim(),
               'createdAt': r.createdDateTime.toIso8601String(),
             };
           }
@@ -6563,6 +7044,8 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
               'deliveryAddress': r.deliveryAddress,
               'tableNumber': r.tableNumber,
               'items': r.items.map((i) => i.toJson()).toList(),
+              if (r.notes != null && r.notes!.trim().isNotEmpty)
+                'notes': r.notes!.trim(),
               'createdAt': r.createdDateTime.toIso8601String(),
             });
             break;
@@ -6598,6 +7081,7 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
     String? staffId,
     String? staffName,
     String? staffRole,
+    bool forcePreparing = false,
   }) async {
     final double subtotal = subtotalOverride ?? items.fold<double>(0.0, (double sum, i) => sum + i.totalPrice);
     final double defaultTaxRate = (restaurant?.billingType == 'Non-GST') ? 0.0 : (restaurant?.taxRate ?? 5.0);
@@ -6654,19 +7138,27 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
           ).firstOrNull
         : null;
 
-    final bool isKotRunning = (existingOrder?.status == OrderStatus.preparing) || (tMatch?.status == TableStatus.runningKot);
+    final bool isKotRunning = forcePreparing || (existingOrder?.status == OrderStatus.preparing) || (tMatch?.status == TableStatus.runningKot);
     final OrderStatus effectiveOrderStatus = isKotRunning ? OrderStatus.preparing : (existingOrder?.status ?? OrderStatus.pending);
 
     final resolvedStaffId = staffId ?? existingOrder?.staffId ?? (currentUser != null ? (currentUser!.employeeId?.isNotEmpty == true ? currentUser!.employeeId! : currentUser!.id) : null);
     final resolvedStaffName = staffName ?? existingOrder?.staffName ?? (currentUser != null ? (currentUser!.name.isNotEmpty ? currentUser!.name : (currentUser!.isOwner ? 'Owner' : 'Staff')) : 'Cashier / Counter');
     final resolvedStaffRole = staffRole ?? existingOrder?.staffRole ?? currentUser?.role;
+    final resolvedSource = existingOrder?.orderSource ?? 'pos';
+
+    final String? resolvedNotes = (notes != null && notes.trim().isNotEmpty)
+        ? notes.trim()
+        : (existingOrder?.notes != null && existingOrder!.notes!.trim().isNotEmpty
+            ? existingOrder.notes!.trim()
+            : null);
 
     final payload = {
       'orderId': resolvedOrderId,
       'orderNumber': safeOrderNum,
       'orderType': orderType.name,
-      'orderSource': 'pos',
-      'isKot': true,
+      'orderSource': resolvedSource,
+      'isKot': isKotRunning,
+      'kotNumber': existingOrder?.kotNumber ?? 0,
       'status': effectiveOrderStatus.name,
       'paymentStatus': 'pending',
       'paymentMethod': 'unpaid',
@@ -6677,13 +7169,19 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       'staffId': resolvedStaffId,
       'staffName': resolvedStaffName,
       'staffRole': resolvedStaffRole,
-      'items': items.map((i) => {
-        'productId': i.item.id.length == 24 ? i.item.id : null,
-        'name': i.item.name,
-        'price': i.item.price,
-        'quantity': i.quantity,
-        'foodType': i.item.itemType.toLowerCase().replaceAll('-', '_'),
-        'note': i.note ?? '',
+      'items': items.map((i) {
+        final pidCandidate = i.item.productId.isNotEmpty
+            ? i.item.productId
+            : i.item.id.split('_var_').first;
+        return {
+          'productId': pidCandidate.length == 24 ? pidCandidate : null,
+          'name': i.item.name,
+          'price': i.item.effectivePrice > 0 ? i.item.effectivePrice : i.item.price,
+          'quantity': i.quantity,
+          'kotQuantity': i.kotQuantity,
+          'foodType': i.item.itemType.toLowerCase().replaceAll('-', '_'),
+          'note': i.note ?? '',
+        };
       }).toList(),
       'subtotal': subtotal,
       'discountAmount': discountAmount,
@@ -6692,8 +7190,10 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       'deliveryCharge': deliveryCharge,
       'roundOff': roundOff,
       'totalAmount': finalTotalAmount,
-      'notes': notes ?? '',
-      'occupiedSince': tMatch?.occupiedSince ?? existingOrder?.createdAt ?? DateTime.now().toIso8601String(),
+      'notes': resolvedNotes ?? '',
+      'occupiedSince': existingOrder?.createdAt ??
+          ((tMatch != null && tMatch.status != TableStatus.free) ? tMatch.occupiedSince : null) ??
+          DateTime.now().toIso8601String(),
     };
 
     OrderModel currentOrder = OrderModel(
@@ -6715,7 +7215,10 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       totalAmount: finalTotalAmount,
       paymentMethod: 'unpaid',
       deliveryAddress: deliveryAddress,
-      createdAt: existingOrder?.createdAt ?? tMatch?.occupiedSince ?? DateTime.now().toIso8601String(),
+      notes: resolvedNotes,
+      createdAt: existingOrder?.createdAt ??
+          ((tMatch != null && tMatch.status != TableStatus.free) ? tMatch.occupiedSince : null) ??
+          DateTime.now().toIso8601String(),
       customerName: customerName,
       customerPhone: customerPhone,
       invoiceNumber: 'INV-$safeOrderNum',
@@ -6724,8 +7227,14 @@ class DatabaseService extends ChangeNotifier with WidgetsBindingObserver {
       staffId: resolvedStaffId,
       staffName: resolvedStaffName,
       staffRole: resolvedStaffRole,
-      orderSource: 'pos',
+      orderSource: resolvedSource,
+      kotNumber: existingOrder?.kotNumber ?? 0,
     );
+
+    if (tableNumber != null && tableNumber.isNotEmpty && orderType == OrderType.dineIn) {
+      _posDraftOrderBaselines.removeWhere((k, _) => isSameTable(k, tableNumber));
+      setLiveTableCart(tableNumber, items, total: finalTotalAmount, notifyImmediately: false);
+    }
 
     // If table assigned, keep table in runningKot if KOT is active, else occupied
     if (tableNumber != null && tableNumber.isNotEmpty && orderType == OrderType.dineIn) {

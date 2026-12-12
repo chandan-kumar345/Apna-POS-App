@@ -291,9 +291,8 @@ class StorefrontCartItem {
         ? ' + [${selectedAddons.where((a) => a.isSelected).map((a) => a.name).join(', ')}]'
         : '';
     final noteCombined = [
-      if (sizeStr.isNotEmpty) sizeStr.trim(),
       if (addonsStr.isNotEmpty) addonsStr.trim(),
-      if (instructions.trim().isNotEmpty) 'Note: ${instructions.trim()}',
+      if (instructions.trim().isNotEmpty) instructions.trim(),
     ].join(' • ');
 
     final adjustedItem = item.copyWith(

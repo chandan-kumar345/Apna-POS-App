@@ -562,4 +562,161 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     },
   );
+
+  testWidgets(
+    'Android UI isolate checkAndReserveNotification returning false allows first WhatsApp notification and suppresses second twin',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      AndroidFlutterLocalNotificationsPlugin.registerWith();
+      final showCalls = <Map<dynamic, dynamic>>[];
+      final displayedIds = <String>[];
+      LocalNotificationService.onNotificationDisplayed = displayedIds.add;
+
+      final nativeSeenKeys = <String>{};
+      final nativeBodyMsgIds = <String, String>{};
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        localNotifChannel,
+        (call) async {
+          if (call.method == 'show') {
+            showCalls.add(Map<dynamic, dynamic>.from(call.arguments as Map));
+          } else if (call.method == 'initialize') {
+            return true;
+          }
+          return null;
+        },
+      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        incomingOrderChannel,
+        (call) async {
+          if (call.method == 'checkAndReserveNotification') {
+            final args = Map<String, dynamic>.from(call.arguments as Map);
+            final keyMap = Map<String, dynamic>.from(args['keyWindowsMs'] as Map);
+            final bodyKeys = (args['chatBodyKeys'] as List).map((e) => e.toString()).toSet();
+            final msgId = (args['messageId'] ?? '').toString();
+            final hit = keyMap.keys.any((k) {
+              if (!nativeSeenKeys.contains(k)) return false;
+              if (bodyKeys.contains(k) &&
+                  msgId.isNotEmpty &&
+                  (nativeBodyMsgIds[k] ?? '').isNotEmpty &&
+                  nativeBodyMsgIds[k] != msgId) {
+                return false;
+              }
+              return true;
+            });
+            if (hit) return true;
+            nativeSeenKeys.addAll(keyMap.keys);
+            for (final bk in bodyKeys) {
+              nativeBodyMsgIds[bk] = msgId;
+            }
+            return false;
+          }
+          return null;
+        },
+      );
+
+      SharedPreferences.setMockInitialValues({'sound_feedback_enabled': false});
+      await SoundService().init();
+      await SoundService().updateSoundPreferences(soundEnabled: false);
+      await LocalNotificationService().init();
+
+      // 1. Socket whatsapp:message arrives first
+      await SocketService().handleWhatsAppMessageForTest({
+        'notificationId': 'notif_wa_701',
+        'chat': {
+          '_id': 'chat_wa_701',
+          'customerPhone': '919709593705',
+          'customerName': 'Chandan',
+        },
+        'message': {
+          '_id': 'msg_wa_701',
+          'whatsappMessageId': 'wamid.701',
+          'chatId': 'chat_wa_701',
+          'customerPhone': '919709593705',
+          'direction': 'INCOMING',
+          'messageType': 'text',
+          'text': '👍',
+        },
+      });
+
+      // 2. FCM foreground push for the exact same emoji message arrives second
+      await FcmService().handleForegroundMessageForTest(
+        const RemoteMessage(
+          messageId: '0:1796489565999',
+          data: {
+            'type': 'whatsapp_message',
+            'notificationId': 'notif_wa_701',
+            'messageId': 'msg_wa_701',
+            'wamid': 'wamid.701',
+            'chatId': 'chat_wa_701',
+            'entityId': 'chat_wa_701',
+            'notificationTag': 'chat_chat_wa_701',
+            'title': 'WhatsApp: Chandan',
+            'message': '👍',
+            'customerPhone': '919709593705',
+            'customerName': 'Chandan',
+          },
+        ),
+      );
+
+      expect(showCalls, hasLength(1));
+      expect(displayedIds, contains('notif_wa_701'));
+
+      // 3. A second distinct emoji message "👍" with new wamid/messageId IS delivered
+      await SocketService().handleWhatsAppMessageForTest({
+        'notificationId': 'notif_wa_702',
+        'chat': {
+          '_id': 'chat_wa_701',
+          'customerPhone': '919709593705',
+          'customerName': 'Chandan',
+        },
+        'message': {
+          '_id': 'msg_wa_702',
+          'whatsappMessageId': 'wamid.702',
+          'chatId': 'chat_wa_701',
+          'customerPhone': '919709593705',
+          'direction': 'INCOMING',
+          'messageType': 'text',
+          'text': '👍',
+        },
+      });
+
+      expect(showCalls, hasLength(2));
+      expect(showCalls[0]['id'], showCalls[1]['id']);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  test(
+    'NotificationService never re-pushes whatsapp_message items during inbox list refresh',
+    () {
+      final service = NotificationService();
+      service.stopPollingForTests();
+
+      final waItem = NotificationItem(
+        id: 'notif_wa_poll_1',
+        title: 'WhatsApp: Rahul',
+        message: 'Hello',
+        type: NotificationType.whatsappMessage,
+        rawType: 'whatsapp_message',
+        timestamp: DateTime.now(),
+        isRead: false,
+        entityType: 'whatsapp_chat',
+        entityId: 'chat_1',
+      );
+      final systemItem = NotificationItem(
+        id: 'notif_sys_poll_1',
+        title: 'Low Stock Alert',
+        message: 'Cheese is low',
+        type: NotificationType.lowStock,
+        rawType: 'low_stock',
+        timestamp: DateTime.now(),
+        isRead: false,
+        entityType: 'inventory',
+        entityId: 'inv_1',
+      );
+
+      expect(service.shouldAlertFetchedNotification(waItem), isFalse);
+      expect(service.shouldAlertFetchedNotification(systemItem), isTrue);
+    },
+  );
 }

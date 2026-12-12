@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiEndpoints {
   /// Current local development LAN IP (auto-updated to your machine's IP)
-  static const String defaultLanIp = '172.16.2.4';
+  static const String defaultLanIp = '172.16.2.5';
   static const int defaultPort = 5000;
 
   /// Compile-time environment variable support e.g. flutter run --dart-define=API_URL=https://api.apnapos.com/api/v1
@@ -140,26 +140,44 @@ class ApiEndpoints {
         (defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.linux);
-    final primaryCandidates = [
+    final localCandidates = [
       'http://$defaultLanIp:$defaultPort/api/v1',
+      'http://172.16.2.4:$defaultPort/api/v1',
       'http://172.16.2.2:$defaultPort/api/v1',
       'http://172.16.2.3:$defaultPort/api/v1',
-      'http://172.16.2.4:$defaultPort/api/v1',
       if (isDesktop) 'http://127.0.0.1:$defaultPort/api/v1',
       if (isDesktop) 'http://localhost:$defaultPort/api/v1',
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) 'http://10.0.2.2:$defaultPort/api/v1',
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+        'http://10.0.2.2:$defaultPort/api/v1',
       'http://127.0.0.1:$defaultPort/api/v1',
       'http://localhost:$defaultPort/api/v1',
+    ];
+
+    // Prefer reachable local/LAN dev backend first so local updates win over remote cloud
+    final activeLocal = await _scanCandidatesParallel(
+      localCandidates,
+      timeoutMs: 650,
+    );
+    if (activeLocal != null) {
+      _resolvedBaseUrl = activeLocal;
+      debugPrint('[ApiEndpoints] Connected to local backend at: $activeLocal');
+      return;
+    }
+
+    final remoteCandidates = [
       productionApiUrl,
       cloudflareTunnelUrl,
       publicTunnelUrl,
     ];
 
-    // Fast parallel probe across all primary candidates
-    final activeCandidate = await _scanCandidatesParallel(primaryCandidates, timeoutMs: 1200);
-    if (activeCandidate != null) {
-      _resolvedBaseUrl = activeCandidate;
-      debugPrint('[ApiEndpoints] Connected to active backend at: $activeCandidate');
+    // Fast parallel probe across remote cloud/tunnel candidates
+    final activeRemote = await _scanCandidatesParallel(
+      remoteCandidates,
+      timeoutMs: 1200,
+    );
+    if (activeRemote != null) {
+      _resolvedBaseUrl = activeRemote;
+      debugPrint('[ApiEndpoints] Connected to active backend at: $activeRemote');
       return;
     }
 
@@ -448,6 +466,24 @@ class ApiEndpoints {
   static String pauseCampaign(String id) => '/campaigns/$id/pause';
   static String resumeCampaign(String id) => '/campaigns/$id/resume';
   static String toggleAutoCampaign(String id) => '/campaigns/auto/$id/toggle';
+
+  // Customer Feedback & Automated Review endpoints
+  static const String feedbackOverview = '/feedback/overview';
+  static const String feedbackCampaigns = '/feedback/campaigns';
+  static String feedbackCampaignById(String id) => '/feedback/campaigns/$id';
+  static String feedbackCampaignStatus(String id) => '/feedback/campaigns/$id/status';
+  static const String feedbackTemplateStatus = '/feedback/whatsapp-template/status';
+  static const String feedbackTemplateSubmit = '/feedback/whatsapp-template/submit';
+  static const String feedbackGoogleLookup = '/feedback/google-review/lookup';
+  static const String feedbackPerformance = '/feedback/performance';
+  static const String feedbackSummary = '/feedback/summary';
+  static const String feedbackResponses = '/feedback/responses';
+  static String feedbackResponseAiReply(String id) => '/feedback/responses/$id/ai-reply';
+  static String feedbackResponseReply(String id) => '/feedback/responses/$id/reply';
+  static const String feedbackExport = '/feedback/export';
+  static String feedbackPublicForm(String token) => '/feedback/public/$token';
+  static String feedbackPublicSubmit(String token) => '/feedback/public/$token/submit';
+  static String feedbackPublicGoogleClaim(String token) => '/feedback/public/$token/google-claim';
 
   // Sales & Reports endpoints
 

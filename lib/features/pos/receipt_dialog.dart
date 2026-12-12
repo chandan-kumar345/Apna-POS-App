@@ -4,12 +4,15 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/database/database_service.dart';
 import '../../core/models/order_model.dart';
 import '../../core/models/user_model.dart';
 import '../../core/models/restaurant_model.dart';
+import '../../core/models/printer_settings_model.dart';
 import '../../core/services/bluetooth_printer_service.dart';
+import '../../core/services/printer_settings_service.dart';
 import '../../core/services/windows_printer_service.dart';
 import '../../core/services/ebill_service.dart';
 import '../../core/services/order_service.dart';
@@ -747,12 +750,11 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
 
           // Bill Metadata
           Text(
-            order.createdAt.isNotEmpty ? order.createdAt : '07/08/2026 09:20:58 PM',
+            DateFormat('dd-MM-yyyy hh:mm:ss a').format(order.createdDateTime),
             style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF000000)),
           ),
           const SizedBox(height: 4),
-          Text('Bill: #${order.orderNumber}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF000000))),
-          Text('Invoice: #INV-${order.orderNumber}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF000000))),
+          Text('Invoice: #${order.displayInvoiceNumber}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF000000))),
           Text('Order No: #${order.id.isNotEmpty ? order.id : order.orderNumber}', style: const TextStyle(fontSize: 10, color: Color(0xFF334155))),
           Text('GST: #$gstNumber', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF000000))),
           const SizedBox(height: 4),
@@ -1034,6 +1036,38 @@ class _ReceiptDialogState extends State<ReceiptDialog> {
     final dbInstance = DatabaseService();
     final currentRest = rest ?? dbInstance.restaurant;
     final user = currentUser ?? dbInstance.currentUser;
+
+    // 0. Configured role-based bill printer route (LAN / USB / Bluetooth / Windows)
+    await PrinterSettingsService().ensureInitialized();
+    final configuredBillRoute = PrinterSettingsService().resolveRouteForRole(PrinterRole.bill);
+    if (configuredBillRoute.primary != null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Printing to ${configuredBillRoute.primary!.name}...'),
+            backgroundColor: const Color(0xFF051C48),
+            duration: const Duration(seconds: 1),
+          ),
+        );
+      }
+      final success = await printerService.printBill(
+        order: order,
+        restaurant: currentRest,
+        user: user,
+        currency: widget.currency,
+      );
+      if (!context.mounted) return;
+      if (success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Bill printed successfully on ${configuredBillRoute.primary!.name}!'),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
+    }
 
     // 1. Windows Native / Bluetooth Flow
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {

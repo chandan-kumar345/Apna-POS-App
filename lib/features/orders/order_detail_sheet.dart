@@ -130,7 +130,7 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
   String _formatDateTime(dynamic dt) {
     try {
       if (dt == null) return '';
-      final parsed = dt is DateTime ? dt : DateTime.tryParse(dt.toString()) ?? DateTime.now();
+      final parsed = OrderModel.tryParseLocalDateTime(dt) ?? DateTime.now();
       return DateFormat('dd MMM, hh:mm a').format(parsed);
     } catch (_) {
       return dt.toString();
@@ -715,7 +715,8 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
           // 2. Customer details (if available)
           if ((order.customerName != null && order.customerName!.isNotEmpty) ||
               (order.deliveryAddress != null && order.deliveryAddress!.isNotEmpty) ||
-              (order.customerPhone != null && order.customerPhone!.isNotEmpty)) ...[
+              (order.customerPhone != null && order.customerPhone!.isNotEmpty) ||
+              (order.notes != null && order.notes!.trim().isNotEmpty)) ...[
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
@@ -762,6 +763,37 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
                           ),
                         ),
                       ],
+                    ),
+                  ],
+                  if (order.notes != null && order.notes!.trim().isNotEmpty) ...[
+                    if ((order.customerName != null && order.customerName!.isNotEmpty) ||
+                        (order.deliveryAddress != null && order.deliveryAddress!.isNotEmpty))
+                      const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.sticky_note_2_rounded, size: 13, color: Color(0xFFD97706)),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              'Note: ${order.notes!.trim()}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF92400E),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -854,10 +886,10 @@ class _OrderDetailSheetState extends State<OrderDetailSheet> {
                             fontWeight: FontWeight.w500,
                           ),
                         ),
-                        if (item.note != null && item.note!.trim().isNotEmpty) ...[
+                        if (item.kotDisplayNote != null && item.kotDisplayNote!.isNotEmpty) ...[
                           const SizedBox(height: 1),
                           Text(
-                            'Note: ${item.note}',
+                            'Note: ${item.kotDisplayNote}',
                             style: const TextStyle(
                               fontSize: 10,
                               color: Color(0xFFD97706),

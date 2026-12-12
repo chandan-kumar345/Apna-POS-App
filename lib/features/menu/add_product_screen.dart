@@ -15,6 +15,103 @@ import '../../core/services/upload_service.dart';
 import '../../core/services/youtube_service.dart';
 import '../../core/utils/image_compress_helper.dart';
 
+/// Light-Porcelain Neumorphism design tokens matching the app's redesigned
+/// Settings & Inventory screens.
+class _ProductFormTheme {
+  static const Color pageTop = Color(0xFFEDF4FC);
+  static const Color pageMid = Color(0xFFF3F8FF);
+  static const Color pageBottom = Color(0xFFEAF1FA);
+
+  static const Color headerWaveTop = Color(0xFFD6E6FC);
+  static const Color headerWaveBottom = Color(0xFFEEF5FE);
+
+  static const Color cardTop = Color(0xFFFFFFFF);
+  static const Color cardBottom = Color(0xFFF6FAFF);
+  static const Color cardBorder = Color(0xFFDCE6F3);
+
+  static const Color sunkenSurface = Color(0xFFF8FBFF);
+  static const Color disabledSurface = Color(0xFFF1F5FB);
+  static const Color fieldBorder = Color(0xFFCDE0F5);
+  static const Color divider = Color(0xFFE2EAF4);
+
+  static const Color ink = Color(0xFF0D172A);
+  static const Color inkSecondary = Color(0xFF5D6B82);
+  static const Color inkMuted = Color(0xFF8392A7);
+
+  static const Color cobalt = Color(0xFF156EF5);
+  static const Color cobaltStart = Color(0xFF2889FF);
+  static const Color cobaltEnd = Color(0xFF0A66FF);
+  static const Color cobaltSoft = Color(0xFFEAF2FF);
+  static const Color cobaltBorder = Color(0xFF9AC5FF);
+
+  static const Color emerald = Color(0xFF16A34A);
+  static const Color emeraldSoft = Color(0xFFEAFBF0);
+  static const Color emeraldBorder = Color(0xFFBBF7D0);
+
+  static const Color amber = Color(0xFFD97706);
+  static const Color amberSoft = Color(0xFFFFF4E3);
+
+  static const Color violet = Color(0xFF6366F1);
+  static const Color violetSoft = Color(0xFFEEECFF);
+
+  static const Color rose = Color(0xFFE11D48);
+  static const Color roseSoft = Color(0xFFFFEDF1);
+
+  static const Color teal = Color(0xFF0284C7);
+  static const Color tealSoft = Color(0xFFE3F4FF);
+
+  static const Color mint = Color(0xFF0F766E);
+  static const Color mintSoft = Color(0xFFE6FBF7);
+
+  static const List<BoxShadow> cardShadows = [
+    BoxShadow(
+      color: Color(0x28B8CBE4),
+      blurRadius: 16,
+      offset: Offset(0, 7),
+    ),
+    BoxShadow(
+      color: Color(0xF5FFFFFF),
+      blurRadius: 12,
+      offset: Offset(-3, -3),
+    ),
+  ];
+
+  static const List<BoxShadow> controlShadows = [
+    BoxShadow(
+      color: Color(0x22B4C7E0),
+      blurRadius: 10,
+      offset: Offset(0, 4),
+    ),
+    BoxShadow(
+      color: Color(0xF5FFFFFF),
+      blurRadius: 8,
+      offset: Offset(-2, -2),
+    ),
+  ];
+
+  static ThemeData lightTheme() {
+    final base = ThemeData.light(useMaterial3: true);
+    return base.copyWith(
+      brightness: Brightness.light,
+      scaffoldBackgroundColor: pageTop,
+      canvasColor: cardTop,
+      colorScheme: base.colorScheme.copyWith(
+        brightness: Brightness.light,
+        primary: cobalt,
+        onPrimary: Colors.white,
+        surface: cardTop,
+        onSurface: ink,
+        outline: cardBorder,
+      ),
+      textTheme: base.textTheme.apply(
+        bodyColor: ink,
+        displayColor: ink,
+      ),
+      iconTheme: const IconThemeData(color: ink),
+    );
+  }
+}
+
 class ProductImageItem {
   final String? path;
   Uint8List? bytes;
@@ -249,6 +346,9 @@ class _AddProductScreenState extends State<AddProductScreen> {
     }
 
     _isUpdatingDiscount = false;
+    if (mounted && _addDiscount) {
+      setState(() {});
+    }
   }
 
   void _onSalePriceChanged(String val) {
@@ -264,6 +364,9 @@ class _AddProductScreenState extends State<AddProductScreen> {
     }
 
     _isUpdatingDiscount = false;
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -713,13 +816,33 @@ class _AddProductScreenState extends State<AddProductScreen> {
     return content;
   }
 
-  void _addVariantDialog() {
-    final vNameCtrl = TextEditingController();
-    final vPriceCtrl = TextEditingController();
-    final vDiscCtrl = TextEditingController();
-    final vSalePriceCtrl = TextEditingController();
-    bool vAddDiscount = false;
+  void _addVariantDialog({ProductVariant? existing, int? editIndex}) {
+    final isEditingVariant = existing != null && editIndex != null;
+    final vNameCtrl = TextEditingController(text: existing?.name ?? '');
+    final vPriceCtrl = TextEditingController(
+      text: existing != null
+          ? (existing.price % 1 == 0
+              ? existing.price.toStringAsFixed(0)
+              : existing.price.toStringAsFixed(2))
+          : '',
+    );
+    final vDiscCtrl = TextEditingController(
+      text: existing != null && existing.discountPercent > 0
+          ? (existing.discountPercent % 1 == 0
+              ? existing.discountPercent.toStringAsFixed(0)
+              : existing.discountPercent.toStringAsFixed(1))
+          : '',
+    );
+    final vSalePriceCtrl = TextEditingController(
+      text: existing?.salePrice != null
+          ? (existing!.salePrice! % 1 == 0
+              ? existing.salePrice!.toStringAsFixed(0)
+              : existing.salePrice!.toStringAsFixed(2))
+          : '',
+    );
+    bool vAddDiscount = existing?.hasDiscount ?? false;
     bool isCalcVariant = false;
+    final currency = db.restaurant?.currencySymbol ?? '₹';
 
     showDialog(
       context: context,
@@ -748,22 +871,66 @@ class _AddProductScreenState extends State<AddProductScreen> {
           }
 
           final screenWidth = MediaQuery.sizeOf(context).width;
-          final dialogWidth = screenWidth > 600 ? 460.0 : (screenWidth * 0.9).clamp(300.0, 460.0);
+          final dialogWidth =
+              screenWidth > 600 ? 460.0 : (screenWidth * 0.9).clamp(290.0, 460.0);
 
           return AlertDialog(
-            backgroundColor: const Color(0xFFF0F4F8),
+            backgroundColor: _ProductFormTheme.cardTop,
+            surfaceTintColor: Colors.transparent,
             insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: const BorderSide(color: Colors.white, width: 1.5),
+              borderRadius: BorderRadius.circular(24),
+              side: const BorderSide(
+                color: _ProductFormTheme.cardBorder,
+                width: 1.2,
+              ),
             ),
-            titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            contentPadding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-            title: const Text(
-              'Add Variant',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 16),
+            titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+            actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+            title: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: _ProductFormTheme.violetSoft,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: _ProductFormTheme.violet.withValues(alpha: 0.2),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.layers_rounded,
+                    color: _ProductFormTheme.violet,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isEditingVariant ? 'Edit Variant' : 'Add Variant',
+                        style: const TextStyle(
+                          color: _ProductFormTheme.ink,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16.5,
+                        ),
+                      ),
+                      const Text(
+                        'Configure size, portion price & offer',
+                        style: TextStyle(
+                          color: _ProductFormTheme.inkSecondary,
+                          fontWeight: FontWeight.w500,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
             content: SizedBox(
               width: dialogWidth,
@@ -773,33 +940,68 @@ class _AddProductScreenState extends State<AddProductScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Variant Name*', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                    const SizedBox(height: 5),
+                    _buildFieldLabel('Variant Name', required: true),
+                    const SizedBox(height: 6),
                     _buildNeumorphicInputField(
                       controller: vNameCtrl,
                       hintText: 'e.g. Half, Full, 500g, Regular',
+                      prefixIcon: Icons.label_outline_rounded,
                     ),
-                    const SizedBox(height: 10),
-                    Text('Variant Price (${db.restaurant?.currencySymbol ?? "₹"})*', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 12),
+                    _buildFieldLabel('Variant Price ($currency)', required: true),
+                    const SizedBox(height: 6),
                     _buildNeumorphicInputField(
                       controller: vPriceCtrl,
-                      hintText: 'Price',
-                      keyboardType: TextInputType.number,
+                      hintText: '0.00',
+                      prefixLabel: currency,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       onChanged: (_) {
                         if (vAddDiscount) calcVariantSalePrice();
                       },
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Transform.scale(
-                          scale: 0.8,
-                          child: Switch(
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _ProductFormTheme.sunkenSurface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: _ProductFormTheme.cardBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: _ProductFormTheme.emeraldSoft,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: const Icon(
+                              Icons.local_offer_outlined,
+                              size: 16,
+                              color: _ProductFormTheme.emerald,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Add Discount',
+                              style: TextStyle(
+                                color: _ProductFormTheme.ink,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Switch.adaptive(
                             value: vAddDiscount,
-                            activeTrackColor: const Color(0xFF021B54),
+                            activeTrackColor: _ProductFormTheme.cobalt,
                             activeThumbColor: Colors.white,
-                            inactiveTrackColor: const Color(0xFFCBD5E1),
+                            inactiveTrackColor: const Color(0xFFD5E1F0),
                             onChanged: (val) {
                               setDialogState(() {
                                 vAddDiscount = val;
@@ -807,41 +1009,47 @@ class _AddProductScreenState extends State<AddProductScreen> {
                               });
                             },
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Text('Add Discount', style: TextStyle(color: Color(0xFF0F172A), fontSize: 12.5, fontWeight: FontWeight.w800)),
-                      ],
+                        ],
+                      ),
                     ),
                     if (vAddDiscount) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Discount (%)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                                const SizedBox(height: 4),
+                                _buildFieldLabel('Discount (%)'),
+                                const SizedBox(height: 6),
                                 _buildNeumorphicInputField(
                                   controller: vDiscCtrl,
-                                  hintText: '10%',
-                                  keyboardType: TextInputType.number,
+                                  hintText: '10',
+                                  prefixIcon: Icons.percent_rounded,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                                   onChanged: (_) => calcVariantSalePrice(),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Sale Price', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                                const SizedBox(height: 4),
+                                _buildFieldLabel('Sale Price'),
+                                const SizedBox(height: 6),
                                 _buildNeumorphicInputField(
                                   controller: vSalePriceCtrl,
                                   hintText: 'Sale Price',
-                                  keyboardType: TextInputType.number,
+                                  prefixLabel: currency,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
                                   onChanged: (val) => calcVariantDiscountPct(val),
                                 ),
                               ],
@@ -855,43 +1063,96 @@ class _AddProductScreenState extends State<AddProductScreen> {
               ),
             ),
             actions: [
-              TextButton(
+              OutlinedButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Cancel', style: TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.w700, fontSize: 12.5)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _ProductFormTheme.inkSecondary,
+                  side: const BorderSide(color: _ProductFormTheme.cardBorder),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 11,
+                  ),
+                ),
+                child: const Text(
+                  'Cancel',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
               ),
-              ElevatedButton(
-                onPressed: () {
-                  final name = vNameCtrl.text.trim();
-                  final price = double.tryParse(vPriceCtrl.text.trim()) ?? 0.0;
-                  final discPct = double.tryParse(vDiscCtrl.text.trim()) ?? 0.0;
+              Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [
+                      _ProductFormTheme.cobaltStart,
+                      _ProductFormTheme.cobaltEnd,
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x300A66FF),
+                      blurRadius: 8,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: ElevatedButton(
+                  onPressed: () {
+                    final name = vNameCtrl.text.trim();
+                    final price = double.tryParse(vPriceCtrl.text.trim()) ?? 0.0;
+                    final discPct = double.tryParse(vDiscCtrl.text.trim()) ?? 0.0;
 
-                  if (name.isEmpty) {
-                    _showErrorSnackBar('Please enter variant name');
-                    return;
-                  }
-                  if (price <= 0) {
-                    _showErrorSnackBar('Please enter valid variant price');
-                    return;
-                  }
+                    if (name.isEmpty) {
+                      _showErrorSnackBar('Please enter variant name');
+                      return;
+                    }
+                    if (price <= 0) {
+                      _showErrorSnackBar('Please enter valid variant price');
+                      return;
+                    }
 
-                  setState(() {
-                    _variants.add(ProductVariant(
+                    final updatedVariant = ProductVariant(
                       name: name,
                       price: price,
                       hasDiscount: vAddDiscount,
                       discountPercent: discPct,
-                      salePrice: vAddDiscount && discPct > 0 ? price * (1 - discPct / 100) : null,
-                    ));
-                    _priceController.text = '0';
-                  });
-                  Navigator.pop(context);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF021B54),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      salePrice: vAddDiscount && discPct > 0
+                          ? price * (1 - discPct / 100)
+                          : null,
+                    );
+
+                    setState(() {
+                      if (isEditingVariant) {
+                        _variants[editIndex] = updatedVariant;
+                      } else {
+                        _variants.add(updatedVariant);
+                      }
+                      _priceController.text = '0';
+                    });
+                    Navigator.pop(context);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 11,
+                    ),
+                  ),
+                  child: Text(
+                    isEditingVariant ? 'Save Changes' : 'Add Variant',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
                 ),
-                child: const Text('Add Variant', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5)),
               ),
             ],
           );
@@ -905,12 +1166,16 @@ class _AddProductScreenState extends State<AddProductScreen> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        backgroundColor: const Color(0xFFF0F4F8),
+        backgroundColor: _ProductFormTheme.cardTop,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: Colors.white, width: 1.5),
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(
+            color: _ProductFormTheme.cardBorder,
+            width: 1.2,
+          ),
         ),
-        contentPadding: const EdgeInsets.all(18),
+        contentPadding: const EdgeInsets.all(20),
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -918,46 +1183,130 @@ class _AddProductScreenState extends State<AddProductScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Center(
-                child: Text(
-                  'New Category',
-                  style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 16),
-                ),
+              Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: _ProductFormTheme.cobaltSoft,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: _ProductFormTheme.cobalt.withValues(alpha: 0.2),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.category_rounded,
+                      color: _ProductFormTheme.cobalt,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'New Category',
+                          style: TextStyle(
+                            color: _ProductFormTheme.ink,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16.5,
+                          ),
+                        ),
+                        Text(
+                          'Organize dishes across POS & web menu',
+                          style: TextStyle(
+                            color: _ProductFormTheme.inkSecondary,
+                            fontWeight: FontWeight.w500,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              const Text('Category Name*', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-              const SizedBox(height: 5),
+              const SizedBox(height: 16),
+              _buildFieldLabel('Category Name', required: true),
+              const SizedBox(height: 6),
               _buildNeumorphicInputField(
                 controller: _categoryController,
                 hintText: 'e.g. Desserts, Beverages, Starters',
+                prefixIcon: Icons.folder_open_rounded,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
+                  OutlinedButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Cancel', style: TextStyle(color: Color(0xFF64748B), fontWeight: FontWeight.w700, fontSize: 12.5)),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: () async {
-                      final cat = _categoryController.text.trim();
-                      if (cat.isNotEmpty) {
-                        await db.addCategory(cat);
-                        setState(() {
-                          _selectedCategory = cat;
-                        });
-                        if (!mounted) return;
-                        Navigator.pop(context);
-                      }
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF021B54),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _ProductFormTheme.inkSecondary,
+                      side: const BorderSide(color: _ProductFormTheme.cardBorder),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 11,
+                      ),
                     ),
-                    child: const Text('Create', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          _ProductFormTheme.cobaltStart,
+                          _ProductFormTheme.cobaltEnd,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x300A66FF),
+                          blurRadius: 8,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final cat = _categoryController.text.trim();
+                        if (cat.isNotEmpty) {
+                          await db.addCategory(cat);
+                          setState(() {
+                            _selectedCategory = cat;
+                          });
+                          if (!mounted) return;
+                          Navigator.pop(context);
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 11,
+                        ),
+                      ),
+                      child: const Text(
+                        'Create',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -1163,135 +1512,298 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      backgroundColor: const Color(0xFF021B54),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540),
-          child: Column(
-            children: [
-              // Top Header Bar
-              _buildTopHeader(),
+    final mediaQuery = MediaQuery.of(context);
+    final isWide = mediaQuery.size.width >= 680;
 
-              // Curved Neumorphic Sheet Container
-              Expanded(
-                child: Container(
-                  width: double.infinity,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF0F4F8),
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Color(0x30001C55),
-                        blurRadius: 18,
-                        offset: Offset(0, -4),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-                    child: Column(
-                      children: [
-                        // Scrollable Content
-                        Expanded(
-                          child: SingleChildScrollView(
-                            physics: const BouncingScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // 1. Basic Info Card (Title, Description, Category)
-                                _buildBasicInfoCard(),
-
-                                // 2. Food Type Selector Card
-                                _buildFoodTypeCard(),
-
-                                // 3. Pricing & Discount Card
-                                _buildPricingCard(),
-
-                                // 4. Images Gallery Card
-                                _buildImagesCard(),
-
-                                // 5. Video Card (Optional)
-                                _buildVideoCard(),
-
-                                // 6. Variants Accordion Card
-                                _buildVariantsAccordion(),
-
-                                // 7. GST Accordion Card
-                                _buildGstAccordion(),
-
-                                // 8. Inventory Accordion Card
-                                _buildInventoryAccordion(),
-
-                                const SizedBox(height: 10),
-                              ],
-                            ),
-                          ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+        systemNavigationBarColor: _ProductFormTheme.pageBottom,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: Theme(
+        data: _ProductFormTheme.lightTheme(),
+        child: Scaffold(
+          resizeToAvoidBottomInset: true,
+          backgroundColor: _ProductFormTheme.pageTop,
+          body: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  _ProductFormTheme.pageTop,
+                  _ProductFormTheme.pageMid,
+                  _ProductFormTheme.pageBottom,
+                ],
+                stops: [0.0, 0.45, 1.0],
+              ),
+            ),
+            child: Column(
+              children: [
+                _buildTopHeader(),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 620),
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          isWide ? 20 : 14,
+                          14,
+                          isWide ? 20 : 14,
+                          24,
                         ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // 1. Basic Info Card (Title, Description, Category)
+                            _buildBasicInfoCard(),
 
-                        // Sticky Bottom Save Action Bar
-                        _buildStickyBottomBar(),
-                      ],
+                            // 2. Food Type Selector Card
+                            _buildFoodTypeCard(),
+
+                            // 3. Pricing & Discount Card
+                            _buildPricingCard(),
+
+                            // 4. Images Gallery Card
+                            _buildImagesCard(),
+
+                            // 5. Video Card (Optional)
+                            _buildVideoCard(),
+
+                            // 6. Variants Accordion Card
+                            _buildVariantsAccordion(),
+
+                            // 7. GST Accordion Card
+                            _buildGstAccordion(),
+
+                            // 8. Inventory Accordion Card
+                            _buildInventoryAccordion(),
+
+                            const SizedBox(height: 6),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+                _buildStickyBottomBar(),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  // --- Top Header ---
+  // --- Hero Top Header Banner ---
   Widget _buildTopHeader() {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.2), width: 1),
+    final isEditing = widget.editItem != null;
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x20B4C7E0),
+                blurRadius: 16,
+                offset: Offset(0, 6),
               ),
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white, size: 18),
-                onPressed: () => Navigator.pop(context),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+            child: SafeArea(
+              bottom: false,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 370;
+                  final artSize = compact ? 74.0 : 88.0;
+                  final waveFlatEnd =
+                      (constraints.maxWidth - artSize - 38).clamp(130.0, 430.0);
+                  final waveTopEnd =
+                      (waveFlatEnd + 62).clamp(waveFlatEnd + 24, constraints.maxWidth - artSize + 6);
+
+                  return SizedBox(
+                    height: compact ? 88 : 96,
+                    child: Stack(
+                      children: [
+                        const Positioned.fill(child: ColoredBox(color: Colors.white)),
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _ProductHeaderWavePainter(
+                              waveFlatEndX: waveFlatEnd,
+                              waveTopEndX: waveTopEnd,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          right: compact ? 10 : 16,
+                          top: 4,
+                          bottom: 4,
+                          child: SizedBox(
+                            width: artSize,
+                            child: Center(
+                              child: Image.asset(
+                                'assets/images/add_product_header_porcelain.jpg',
+                                width: artSize,
+                                height: artSize,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Image.asset(
+                                  'assets/images/order_header_porcelain.png',
+                                  width: artSize,
+                                  height: artSize,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, _, _) => Container(
+                                    width: 58,
+                                    height: 58,
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          _ProductFormTheme.cobaltStart,
+                                          _ProductFormTheme.cobaltEnd,
+                                        ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                      ),
+                                      borderRadius: BorderRadius.circular(18),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x300A66FF),
+                                          blurRadius: 12,
+                                          offset: Offset(0, 5),
+                                        ),
+                                      ],
+                                    ),
+                                    child: const Icon(
+                                      Icons.restaurant_menu_rounded,
+                                      color: Colors.white,
+                                      size: 28,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              14,
+                              10,
+                              artSize + (compact ? 18 : 26),
+                              12,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                GestureDetector(
+                                  onTap: () => Navigator.pop(context),
+                                  child: Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: const Color(0xFFD9E5F5),
+                                        width: 1,
+                                      ),
+                                      boxShadow: _ProductFormTheme.controlShadows,
+                                    ),
+                                    child: const Icon(
+                                      Icons.arrow_back_rounded,
+                                      color: _ProductFormTheme.ink,
+                                      size: 19,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              isEditing ? 'Edit Product' : 'Add Product',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: compact ? 17.5 : 19,
+                                                fontWeight: FontWeight.w800,
+                                                color: _ProductFormTheme.ink,
+                                                letterSpacing: -0.35,
+                                                height: 1.1,
+                                              ),
+                                            ),
+                                          ),
+                                          if (isEditing) ...[
+                                            const SizedBox(width: 8),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: _ProductFormTheme.cobaltSoft,
+                                                borderRadius: BorderRadius.circular(20),
+                                                border: Border.all(
+                                                  color: _ProductFormTheme.cobaltBorder,
+                                                ),
+                                              ),
+                                              child: const Text(
+                                                'Editing',
+                                                style: TextStyle(
+                                                  color: _ProductFormTheme.cobalt,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        isEditing
+                                            ? 'Update menu details, pricing, tax & stock settings.'
+                                            : 'Create dish details, pricing, photos, GST & stock.',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: _ProductFormTheme.inkSecondary,
+                                          height: 1.25,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
-            const SizedBox(width: 12),
-            Text(
-              widget.editItem != null ? 'Edit Product' : 'Add Product',
-              style: const TextStyle(
-                fontSize: 17.5,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-                letterSpacing: 0.2,
-              ),
-            ),
-            const Spacer(),
-            if (widget.editItem != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0066FF).withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFF0066FF).withValues(alpha: 0.5), width: 1),
-                ),
-                child: const Text(
-                  'Editing',
-                  style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -1300,103 +1812,140 @@ class _AddProductScreenState extends State<AddProductScreen> {
   // --- Sticky Bottom Save Button ---
   Widget _buildStickyBottomBar() {
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
+    final isEditing = widget.editItem != null;
 
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        12,
-        8,
-        12,
-        bottomPadding > 0 ? bottomPadding + 6 : 12,
-      ),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0F4F8),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.06),
-            blurRadius: 8,
-            offset: const Offset(0, -3),
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: Container(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            10,
+            16,
+            bottomPadding > 0 ? bottomPadding + 8 : 14,
           ),
-        ],
-      ),
-      child: Container(
-        width: double.infinity,
-        height: 48,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: const LinearGradient(
-            colors: [
-              Color(0xFF021B54),
-              Color(0xFF002B7A),
-              Color(0xFF003D9E),
-            ],
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF021B54).withValues(alpha: 0.35),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+          decoration: BoxDecoration(
+            color: const Color(0xF5F4F8FD),
+            border: const Border(
+              top: BorderSide(color: _ProductFormTheme.cardBorder, width: 1),
             ),
-          ],
-        ),
-        child: ElevatedButton(
-          onPressed: _isSaving ? null : _saveProduct,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x180F172A),
+                blurRadius: 12,
+                offset: Offset(0, -4),
+              ),
+            ],
           ),
-          child: _isSaving
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2),
-                )
-              : Text(
-                  widget.editItem != null ? 'Update Product' : 'Save Product',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: 0.3,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Container(
+              width: double.infinity,
+              height: 48,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: LinearGradient(
+                  colors: _isSaving
+                      ? const [Color(0xFF93C5FD), Color(0xFF60A5FA)]
+                      : const [
+                          _ProductFormTheme.cobaltStart,
+                          _ProductFormTheme.cobaltEnd,
+                        ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: _isSaving
+                    ? null
+                    : const [
+                        BoxShadow(
+                          color: Color(0x420A66FF),
+                          blurRadius: 14,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
+              ),
+              child: ElevatedButton(
+                onPressed: _isSaving ? null : _saveProduct,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  disabledBackgroundColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
                   ),
                 ),
+                child: _isSaving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2.2,
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isEditing
+                                ? Icons.check_circle_outline_rounded
+                                : Icons.save_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              isEditing ? 'Update Product' : 'Save Product',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 
-  // --- Helper: Neumorphic Outer Card ---
-  Widget _buildNeumorphicCard({required Widget child, EdgeInsetsGeometry? padding, EdgeInsetsGeometry? margin}) {
+  // --- Helper: Light-Porcelain Outer Card ---
+  Widget _buildNeumorphicCard({
+    required Widget child,
+    EdgeInsetsGeometry? padding,
+    EdgeInsetsGeometry? margin,
+  }) {
     return RepaintBoundary(
       child: Container(
-        margin: margin ?? const EdgeInsets.only(bottom: 10),
-        padding: padding ?? const EdgeInsets.all(12),
+        margin: margin ?? const EdgeInsets.only(bottom: 14),
+        padding: padding ?? const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: const Color(0xFFEFF5FB),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_ProductFormTheme.cardTop, _ProductFormTheme.cardBottom],
+          ),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white, width: 1.5),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x16002870),
-              blurRadius: 7,
-              offset: Offset(2, 3),
-            ),
-            BoxShadow(
-              color: Colors.white,
-              blurRadius: 5,
-              offset: Offset(-2, -2),
-            ),
-          ],
+          border: Border.all(color: _ProductFormTheme.cardBorder, width: 1.2),
+          boxShadow: _ProductFormTheme.cardShadows,
         ),
         child: child,
       ),
     );
   }
 
-  // --- Helper: Neumorphic Input Field (Left-Aligned, Vertically Centered) ---
+  // --- Helper: Clean Porcelain Input Field ---
   Widget _buildNeumorphicInputField({
     required TextEditingController controller,
     required String hintText,
@@ -1405,68 +1954,248 @@ class _AddProductScreenState extends State<AddProductScreen> {
     int maxLines = 1,
     ValueChanged<String>? onChanged,
     Widget? suffix,
+    IconData? prefixIcon,
+    String? prefixLabel,
+    Color? prefixColor,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: enabled ? const Color(0xFFE5EDF6) : const Color(0xFFDCE5EE),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white, width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x12002870),
-            blurRadius: 4,
-            offset: Offset(1, 2),
-          ),
-          BoxShadow(
-            color: Colors.white,
-            blurRadius: 3,
-            offset: Offset(-1, -1),
-          ),
-        ],
-      ),
-      child: TextField(
-        controller: controller,
-        enabled: enabled,
-        textAlign: TextAlign.start,
-        textAlignVertical: TextAlignVertical.center,
-        maxLines: maxLines,
-        keyboardType: keyboardType,
-        onChanged: onChanged,
-        style: TextStyle(
-          color: enabled ? const Color(0xFF0F172A) : const Color(0xFF64748B),
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
+    final effectivePrefixColor = prefixColor ?? _ProductFormTheme.inkSecondary;
+    Widget? prefixWidget;
+    if (prefixLabel != null) {
+      prefixWidget = Padding(
+        padding: const EdgeInsets.only(left: 2, right: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              alignment: Alignment.center,
+              child: Text(
+                prefixLabel,
+                style: TextStyle(
+                  color: enabled
+                      ? _ProductFormTheme.cobalt
+                      : _ProductFormTheme.inkMuted,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            Container(
+              width: 1,
+              height: 22,
+              color: _ProductFormTheme.divider,
+            ),
+          ],
         ),
-        decoration: InputDecoration(
-          hintText: hintText,
-          hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12.5, fontWeight: FontWeight.w500),
-          suffixIcon: suffix,
-          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: maxLines > 1 ? 10 : 11),
-          border: InputBorder.none,
-          isDense: true,
+      );
+    } else if (prefixIcon != null) {
+      prefixWidget = Padding(
+        padding: const EdgeInsets.only(left: 2, right: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 38,
+              child: Icon(
+                prefixIcon,
+                size: 18,
+                color: enabled
+                    ? effectivePrefixColor
+                    : _ProductFormTheme.inkMuted,
+              ),
+            ),
+            Container(
+              width: 1,
+              height: 22,
+              color: _ProductFormTheme.divider,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return TextField(
+      controller: controller,
+      enabled: enabled,
+      textAlign: TextAlign.start,
+      textAlignVertical:
+          maxLines > 1 ? TextAlignVertical.top : TextAlignVertical.center,
+      maxLines: maxLines,
+      keyboardType: keyboardType,
+      onChanged: onChanged,
+      style: TextStyle(
+        color: enabled ? _ProductFormTheme.ink : _ProductFormTheme.inkSecondary,
+        fontSize: 13.5,
+        fontWeight: FontWeight.w600,
+      ),
+      decoration: InputDecoration(
+        filled: true,
+        fillColor: enabled
+            ? _ProductFormTheme.sunkenSurface
+            : _ProductFormTheme.disabledSurface,
+        hintText: hintText,
+        hintStyle: const TextStyle(
+          color: _ProductFormTheme.inkMuted,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        prefixIcon: prefixWidget,
+        prefixIconConstraints: prefixWidget != null
+            ? const BoxConstraints(minWidth: 48, minHeight: 44)
+            : null,
+        suffixIcon: suffix,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: prefixWidget != null ? 10 : 14,
+          vertical: maxLines > 1 ? 12 : 13,
+        ),
+        isDense: true,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(
+            color: _ProductFormTheme.fieldBorder,
+            width: 1.15,
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(
+            color: _ProductFormTheme.fieldBorder,
+            width: 1.15,
+          ),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(
+            color: _ProductFormTheme.cardBorder,
+            width: 1.0,
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(13),
+          borderSide: const BorderSide(
+            color: _ProductFormTheme.cobalt,
+            width: 1.6,
+          ),
         ),
       ),
     );
   }
 
-  // --- Helper: Section Title Header (NO ICONS, INCREASED FONT SIZE) ---
-  Widget _buildSectionTitle(String title, {Widget? trailing}) {
+  // --- Helper: Section Title Header with Pastel Icon Badge ---
+  Widget _buildSectionTitle(
+    String title, {
+    String? subtitle,
+    IconData? icon,
+    Color iconColor = _ProductFormTheme.cobalt,
+    Color iconBg = _ProductFormTheme.cobaltSoft,
+    Widget? trailing,
+  }) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 14.5,
-            fontWeight: FontWeight.w900,
-            color: Color(0xFF0F172A),
-            letterSpacing: 0.1,
+        if (icon != null) ...[
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: iconBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: iconColor.withValues(alpha: 0.18),
+                width: 1,
+              ),
+            ),
+            child: Icon(icon, size: 18, color: iconColor),
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: _ProductFormTheme.ink,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              if (subtitle != null && subtitle.isNotEmpty) ...[
+                const SizedBox(height: 1.5),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11.2,
+                    fontWeight: FontWeight.w500,
+                    color: _ProductFormTheme.inkSecondary,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         if (trailing != null) ...[
-          const Spacer(),
+          const SizedBox(width: 8),
           trailing,
         ],
       ],
+    );
+  }
+
+  Widget _buildFieldLabel(String text, {bool required = false}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: _ProductFormTheme.ink,
+            ),
+          ),
+        ),
+        if (required)
+          const Text(
+            ' *',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: _ProductFormTheme.rose,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildStatusPill(
+    String label, {
+    Color textColor = _ProductFormTheme.cobalt,
+    Color bgColor = _ProductFormTheme.cobaltSoft,
+    Color? borderColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: borderColor ?? textColor.withValues(alpha: 0.24),
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      ),
     );
   }
 
@@ -1476,33 +2205,43 @@ class _AddProductScreenState extends State<AddProductScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // _buildSectionTitle('Basic Info'),
-          // const SizedBox(height: 10),
+          _buildSectionTitle(
+            'Basic Information',
+            subtitle: 'Product name, notes & menu category',
+            icon: Icons.restaurant_menu_rounded,
+            iconColor: _ProductFormTheme.cobalt,
+            iconBg: _ProductFormTheme.cobaltSoft,
+            trailing: _buildStatusPill('Required'),
+          ),
+          const SizedBox(height: 14),
 
           // Title Field
-          const Text('Title*', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-          const SizedBox(height: 5),
+          _buildFieldLabel('Title', required: true),
+          const SizedBox(height: 6),
           _buildNeumorphicInputField(
             controller: _titleController,
             hintText: 'Product Name',
+            prefixIcon: Icons.fastfood_rounded,
+            prefixColor: _ProductFormTheme.cobalt,
           ),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           // Description Field
-          const Text('Description (Optional)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-          const SizedBox(height: 5),
+          _buildFieldLabel('Description (Optional)'),
+          const SizedBox(height: 6),
           _buildNeumorphicInputField(
             controller: _descriptionController,
             hintText: 'Product Description',
             maxLines: 2,
+            prefixIcon: Icons.notes_rounded,
           ),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           // Category Selector Row
-          const Text('Category*', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-          const SizedBox(height: 5),
+          _buildFieldLabel('Category', required: true),
+          const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
@@ -1519,20 +2258,24 @@ class _AddProductScreenState extends State<AddProductScreen> {
                       ),
                       child: PopupMenuButton<String>(
                         position: PopupMenuPosition.under,
-                        offset: const Offset(0, 4),
-                        elevation: 6,
-                        shadowColor: const Color(0x25002870),
-                        color: const Color(0xFFEFF5FB),
+                        offset: const Offset(0, 6),
+                        elevation: 8,
+                        shadowColor: const Color(0x28B8CBE4),
+                        color: _ProductFormTheme.cardTop,
+                        surfaceTintColor: Colors.transparent,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
-                          side: const BorderSide(color: Colors.white, width: 1.2),
+                          side: const BorderSide(
+                            color: _ProductFormTheme.cardBorder,
+                            width: 1.2,
+                          ),
                         ),
                         constraints: BoxConstraints(
                           minWidth: constraints.maxWidth,
                           maxWidth: constraints.maxWidth,
-                          maxHeight: 250,
+                          maxHeight: 260,
                         ),
-                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
                         onSelected: (val) {
                           setState(() => _selectedCategory = val);
                         },
@@ -1541,37 +2284,35 @@ class _AddProductScreenState extends State<AddProductScreen> {
                             final isSelected = cat == currentCat;
                             return PopupMenuItem<String>(
                               value: cat,
-                              height: 38,
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                              height: 44,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: isSelected ? const Color(0xFF021B54) : const Color(0xFFE5EDF6),
-                                  borderRadius: BorderRadius.circular(12),
+                                  gradient: isSelected
+                                      ? const LinearGradient(
+                                          colors: [
+                                            _ProductFormTheme.cobaltStart,
+                                            _ProductFormTheme.cobaltEnd,
+                                          ],
+                                        )
+                                      : null,
+                                  color: isSelected
+                                      ? null
+                                      : _ProductFormTheme.sunkenSurface,
+                                  borderRadius: BorderRadius.circular(11),
                                   border: Border.all(
-                                    color: isSelected ? const Color(0xFF021B54) : Colors.white.withValues(alpha: 0.9),
+                                    color: isSelected
+                                        ? _ProductFormTheme.cobaltEnd
+                                        : _ProductFormTheme.cardBorder,
                                     width: 1,
                                   ),
-                                  boxShadow: isSelected
-                                      ? const [
-                                          BoxShadow(
-                                            color: Color(0x30021B54),
-                                            blurRadius: 4,
-                                            offset: Offset(0, 2),
-                                          ),
-                                        ]
-                                      : const [
-                                          BoxShadow(
-                                            color: Color(0x10002870),
-                                            blurRadius: 2,
-                                            offset: Offset(1, 1),
-                                          ),
-                                          BoxShadow(
-                                            color: Colors.white,
-                                            blurRadius: 2,
-                                            offset: Offset(-1, -1),
-                                          ),
-                                        ],
                                 ),
                                 child: Row(
                                   children: [
@@ -1579,9 +2320,13 @@ class _AddProductScreenState extends State<AddProductScreen> {
                                       child: Text(
                                         cat,
                                         style: TextStyle(
-                                          color: isSelected ? Colors.white : const Color(0xFF0F172A),
-                                          fontSize: 12,
-                                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                          color: isSelected
+                                              ? Colors.white
+                                              : _ProductFormTheme.ink,
+                                          fontSize: 13,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -1590,7 +2335,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
                                       const Icon(
                                         Icons.check_circle_rounded,
                                         color: Colors.white,
-                                        size: 14,
+                                        size: 16,
                                       ),
                                   ],
                                 ),
@@ -1599,35 +2344,49 @@ class _AddProductScreenState extends State<AddProductScreen> {
                           }).toList();
                         },
                         child: Container(
-                          height: 40,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          height: 46,
+                          padding: const EdgeInsets.only(left: 2, right: 12),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE5EDF6),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: Colors.white, width: 1.2),
-                            boxShadow: const [
-                              BoxShadow(color: Color(0x12002870), blurRadius: 4, offset: Offset(1, 2)),
-                              BoxShadow(color: Colors.white, blurRadius: 3, offset: Offset(-1, -1)),
-                            ],
+                            color: _ProductFormTheme.sunkenSurface,
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(
+                              color: _ProductFormTheme.fieldBorder,
+                              width: 1.15,
+                            ),
                           ),
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
+                              const SizedBox(
+                                width: 38,
+                                child: Icon(
+                                  Icons.category_outlined,
+                                  color: _ProductFormTheme.cobalt,
+                                  size: 18,
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 22,
+                                color: _ProductFormTheme.divider,
+                              ),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   currentCat ?? 'Select Category',
-                                  style: const TextStyle(
-                                    color: Color(0xFF0F172A),
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
+                                  style: TextStyle(
+                                    color: currentCat != null
+                                        ? _ProductFormTheme.ink
+                                        : _ProductFormTheme.inkMuted,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               const Icon(
                                 Icons.keyboard_arrow_down_rounded,
-                                color: Color(0xFF021B54),
-                                size: 18,
+                                color: _ProductFormTheme.cobalt,
+                                size: 20,
                               ),
                             ],
                           ),
@@ -1640,18 +2399,43 @@ class _AddProductScreenState extends State<AddProductScreen> {
               const SizedBox(width: 8),
               InkWell(
                 onTap: _addNewCategoryDialog,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(13),
                 child: Container(
-                  width: 40,
-                  height: 40,
+                  height: 46,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF021B54),
-                    borderRadius: BorderRadius.circular(16),
+                    gradient: const LinearGradient(
+                      colors: [
+                        _ProductFormTheme.cobaltStart,
+                        _ProductFormTheme.cobaltEnd,
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(13),
                     boxShadow: const [
-                      BoxShadow(color: Color(0x20002870), blurRadius: 4, offset: Offset(0, 2)),
+                      BoxShadow(
+                        color: Color(0x300A66FF),
+                        blurRadius: 8,
+                        offset: Offset(0, 3),
+                      ),
                     ],
                   ),
-                  child: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_rounded, color: Colors.white, size: 18),
+                      SizedBox(width: 4),
+                      Text(
+                        'New',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -1663,24 +2447,72 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
   // 2. Food Type Selector Card
   Widget _buildFoodTypeCard() {
+    Color activeColor = _ProductFormTheme.emerald;
+    Color activeBg = _ProductFormTheme.emeraldSoft;
+    switch (_selectedType) {
+      case 'Non-Veg':
+        activeColor = _ProductFormTheme.rose;
+        activeBg = _ProductFormTheme.roseSoft;
+        break;
+      case 'Egg':
+        activeColor = _ProductFormTheme.amber;
+        activeBg = _ProductFormTheme.amberSoft;
+        break;
+      case 'Beverage':
+        activeColor = _ProductFormTheme.teal;
+        activeBg = _ProductFormTheme.tealSoft;
+        break;
+    }
+
     return _buildNeumorphicCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Food Type*', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-          const SizedBox(height: 8),
+          _buildSectionTitle(
+            'Food Type',
+            subtitle: 'Dietary mark for POS, KOT & storefront',
+            icon: Icons.eco_rounded,
+            iconColor: _ProductFormTheme.emerald,
+            iconBg: _ProductFormTheme.emeraldSoft,
+            trailing: _buildStatusPill(
+              _selectedType,
+              textColor: activeColor,
+              bgColor: activeBg,
+            ),
+          ),
+          const SizedBox(height: 12),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             child: Row(
               children: [
-                _buildDietaryOption('Veg', const Color(0xFF10B981), _selectedType == 'Veg', () => setState(() => _selectedType = 'Veg')),
+                _buildDietaryOption(
+                  'Veg',
+                  const Color(0xFF16A34A),
+                  _selectedType == 'Veg',
+                  () => setState(() => _selectedType = 'Veg'),
+                ),
                 const SizedBox(width: 8),
-                _buildDietaryOption('Non-Veg', const Color(0xFFEF4444), _selectedType == 'Non-Veg', () => setState(() => _selectedType = 'Non-Veg')),
+                _buildDietaryOption(
+                  'Non-Veg',
+                  const Color(0xFFE11D48),
+                  _selectedType == 'Non-Veg',
+                  () => setState(() => _selectedType = 'Non-Veg'),
+                ),
                 const SizedBox(width: 8),
-                _buildDietaryOption('Egg', const Color(0xFFD97706), _selectedType == 'Egg', () => setState(() => _selectedType = 'Egg')),
+                _buildDietaryOption(
+                  'Egg',
+                  const Color(0xFFD97706),
+                  _selectedType == 'Egg',
+                  () => setState(() => _selectedType = 'Egg'),
+                ),
                 const SizedBox(width: 8),
-                _buildDietaryOption('Beverage', const Color(0xFF0284C7), _selectedType == 'Beverage', () => setState(() => _selectedType = 'Beverage')),
+                _buildDietaryOption(
+                  'Beverage',
+                  const Color(0xFF0284C7),
+                  _selectedType == 'Beverage',
+                  () => setState(() => _selectedType = 'Beverage'),
+                ),
               ],
             ),
           ),
@@ -1689,60 +2521,82 @@ class _AddProductScreenState extends State<AddProductScreen> {
     );
   }
 
-  Widget _buildDietaryOption(String label, Color color, bool isSelected, VoidCallback onTap) {
+  Widget _buildDietaryOption(
+    String label,
+    Color color,
+    bool isSelected,
+    VoidCallback onTap,
+  ) {
+    final isBeverage = label == 'Beverage';
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? color : const Color(0xFFE5EDF6),
+          color: isSelected
+              ? color.withValues(alpha: 0.11)
+              : _ProductFormTheme.sunkenSurface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: isSelected ? color : Colors.white, width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: isSelected ? color.withValues(alpha: 0.35) : const Color(0x12002870),
-              blurRadius: isSelected ? 5 : 3,
-              offset: const Offset(1, 2),
-            ),
-            if (!isSelected)
-              const BoxShadow(
-                color: Colors.white,
-                blurRadius: 3,
-                offset: Offset(-1, -1),
-              ),
-          ],
+          border: Border.all(
+            color: isSelected ? color : _ProductFormTheme.cardBorder,
+            width: isSelected ? 1.5 : 1.1,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.14),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : _ProductFormTheme.controlShadows,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(
-                color: isSelected ? Colors.white : Colors.transparent,
-                border: Border.all(color: isSelected ? Colors.white : color, width: 1.5),
-                borderRadius: BorderRadius.circular(3.5),
-              ),
-              child: Center(
-                child: Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
+            if (isBeverage)
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Icon(
+                  Icons.local_cafe_rounded,
+                  size: 12,
+                  color: color,
+                ),
+              )
+            else
+              Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: color, width: 1.6),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Center(
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 7),
             Text(
               label,
               style: TextStyle(
-                fontWeight: FontWeight.w800,
+                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
                 fontSize: 12.5,
-                color: isSelected ? Colors.white : const Color(0xFF0F172A),
+                color: isSelected ? color : _ProductFormTheme.ink,
               ),
             ),
           ],
@@ -1755,87 +2609,184 @@ class _AddProductScreenState extends State<AddProductScreen> {
   Widget _buildPricingCard() {
     final currency = db.restaurant?.currencySymbol ?? '₹';
     final hasVariants = _variants.isNotEmpty;
+    final basePrice = double.tryParse(_priceController.text.trim()) ?? 0.0;
+    final discPct = double.tryParse(_discountController.text.trim()) ?? 0.0;
+    final salePrice = double.tryParse(_salePriceController.text.trim()) ?? 0.0;
+    final showSavings =
+        !hasVariants && _addDiscount && basePrice > 0 && discPct > 0 && salePrice >= 0;
 
     return _buildNeumorphicCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // _buildSectionTitle('Pricing & Discount'),
-          // const SizedBox(height: 10),
+          _buildSectionTitle(
+            'Pricing & Discount',
+            subtitle: 'Selling price & promotional offer',
+            icon: Icons.sell_rounded,
+            iconColor: _ProductFormTheme.violet,
+            iconBg: _ProductFormTheme.violetSoft,
+            trailing: hasVariants
+                ? _buildStatusPill(
+                    'Variant Priced',
+                    textColor: _ProductFormTheme.teal,
+                    bgColor: _ProductFormTheme.tealSoft,
+                  )
+                : (_addDiscount && discPct > 0
+                    ? _buildStatusPill(
+                        '${discPct.toStringAsFixed(discPct % 1 == 0 ? 0 : 1)}% OFF',
+                        textColor: _ProductFormTheme.emerald,
+                        bgColor: _ProductFormTheme.emeraldSoft,
+                      )
+                    : null),
+          ),
+          const SizedBox(height: 14),
 
           // Price Field
-          Text('Price ($currency)*', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-          const SizedBox(height: 5),
+          _buildFieldLabel('Price ($currency)', required: true),
+          const SizedBox(height: 6),
           _buildNeumorphicInputField(
             controller: _priceController,
             enabled: !hasVariants,
-            hintText: hasVariants ? '0 (Managed by variants)' : '$currency 100',
-            keyboardType: TextInputType.number,
+            hintText: hasVariants ? '0 (Managed by variants)' : '100',
+            prefixLabel: currency,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
           ),
           if (hasVariants) ...[
-            const SizedBox(height: 3),
-            const Text(
-              'Price is locked to 0 because variants are active.',
-              style: TextStyle(color: Color(0xFF0284C7), fontSize: 10.5, fontWeight: FontWeight.w700),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _ProductFormTheme.tealSoft,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: _ProductFormTheme.teal.withValues(alpha: 0.22),
+                ),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: _ProductFormTheme.teal,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Base price is locked to 0 because variant prices are active.',
+                      style: TextStyle(
+                        color: _ProductFormTheme.teal,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
-          // Discount Switch Row
-          Row(
-            children: [
-              Transform.scale(
-                scale: 0.8,
-                child: Switch(
+          // Discount Switch Container
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: _addDiscount
+                  ? _ProductFormTheme.cobaltSoft.withValues(alpha: 0.6)
+                  : _ProductFormTheme.sunkenSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _addDiscount
+                    ? _ProductFormTheme.cobaltBorder
+                    : _ProductFormTheme.cardBorder,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: _ProductFormTheme.emeraldSoft,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(
+                    Icons.local_offer_outlined,
+                    size: 17,
+                    color: _ProductFormTheme.emerald,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Add Discount',
+                        style: TextStyle(
+                          color: _ProductFormTheme.ink,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'Enter discount % or final sale price',
+                        style: TextStyle(
+                          color: _ProductFormTheme.inkSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch.adaptive(
                   value: _addDiscount,
-                  activeTrackColor: const Color(0xFF021B54),
+                  activeTrackColor: _ProductFormTheme.cobalt,
                   activeThumbColor: Colors.white,
-                  inactiveTrackColor: const Color(0xFFCBD5E1),
+                  inactiveTrackColor: const Color(0xFFD5E1F0),
                   onChanged: (val) => setState(() => _addDiscount = val),
                 ),
-              ),
-              const SizedBox(width: 4),
-              const Text(
-                'Add Discount',
-                style: TextStyle(
-                  color: Color(0xFF0F172A),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
 
           if (_addDiscount) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Discount (%)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                      const SizedBox(height: 4),
+                      _buildFieldLabel('Discount (%)'),
+                      const SizedBox(height: 6),
                       _buildNeumorphicInputField(
                         controller: _discountController,
-                        hintText: 'e.g. 15%',
-                        keyboardType: TextInputType.number,
+                        hintText: 'e.g. 15',
+                        prefixIcon: Icons.percent_rounded,
+                        prefixColor: _ProductFormTheme.cobalt,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Sale Price', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                      const SizedBox(height: 4),
+                      _buildFieldLabel('Sale Price'),
+                      const SizedBox(height: 6),
                       _buildNeumorphicInputField(
                         controller: _salePriceController,
                         hintText: 'Sale Price',
-                        keyboardType: TextInputType.number,
+                        prefixLabel: currency,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         onChanged: _onSalePriceChanged,
                       ),
                     ],
@@ -1843,6 +2794,41 @@ class _AddProductScreenState extends State<AddProductScreen> {
                 ),
               ],
             ),
+            if (showSavings) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: _ProductFormTheme.emeraldSoft,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: _ProductFormTheme.emeraldBorder,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      size: 16,
+                      color: _ProductFormTheme.emerald,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Customer pays $currency${salePrice.toStringAsFixed(salePrice % 1 == 0 ? 0 : 2)} (Save $currency${(basePrice - salePrice).clamp(0, basePrice).toStringAsFixed((basePrice - salePrice) % 1 == 0 ? 0 : 2)})',
+                        style: const TextStyle(
+                          color: _ProductFormTheme.emerald,
+                          fontSize: 11.8,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -1857,140 +2843,246 @@ class _AddProductScreenState extends State<AddProductScreen> {
         children: [
           _buildSectionTitle(
             'Images (${_selectedImages.length})',
+            subtitle: 'Add dish photos (first image is cover)',
+            icon: Icons.collections_rounded,
+            iconColor: _ProductFormTheme.amber,
+            iconBg: _ProductFormTheme.amberSoft,
             trailing: _selectedImages.isNotEmpty
                 ? InkWell(
                     onTap: _pickImagesFromGallery,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(20),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF021B54),
-                        borderRadius: BorderRadius.circular(10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
                       ),
-                      child: const Text('+ Add', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [
+                            _ProductFormTheme.cobaltStart,
+                            _ProductFormTheme.cobaltEnd,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x280A66FF),
+                            blurRadius: 6,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.add_rounded,
+                            color: Colors.white,
+                            size: 14,
+                          ),
+                          SizedBox(width: 3),
+                          Text(
+                            'Add',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   )
-                : null,
+                : _buildStatusPill('Optional'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
 
           if (_isImageLoading) ...[
             Container(
-              height: 100,
+              height: 132,
               width: double.infinity,
               decoration: BoxDecoration(
-                color: const Color(0xFFE5EDF6),
+                color: _ProductFormTheme.sunkenSurface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white, width: 1.2),
+                border: Border.all(
+                  color: _ProductFormTheme.cardBorder,
+                  width: 1.2,
+                ),
               ),
               child: const Center(
                 child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF021B54)),
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: _ProductFormTheme.cobalt,
+                  ),
                 ),
               ),
             ),
           ] else if (_selectedImages.isNotEmpty) ...[
             // Main Preview Box
-            Builder(builder: (context) {
-              final safeIndex = _activeImagePreviewIndex < _selectedImages.length ? _activeImagePreviewIndex : 0;
-              final activeItem = _selectedImages[safeIndex];
-              final bool isCover = safeIndex == 0;
+            Builder(
+              builder: (context) {
+                final safeIndex =
+                    _activeImagePreviewIndex < _selectedImages.length
+                        ? _activeImagePreviewIndex
+                        : 0;
+                final activeItem = _selectedImages[safeIndex];
+                final bool isCover = safeIndex == 0;
 
-              return RepaintBoundary(
-                child: Stack(
-                  children: [
-                    Container(
-                      height: 140,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE5EDF6),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white, width: 1.2),
-                        boxShadow: const [
-                          BoxShadow(color: Color(0x10002870), blurRadius: 4, offset: Offset(0, 2)),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: _buildProductImageItem(activeItem, isThumbnail: false),
-                      ),
-                    ),
-                    Positioned(
-                      top: 6,
-                      left: 6,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                return RepaintBoundary(
+                  child: Stack(
+                    children: [
+                      Container(
+                        height: 170,
+                        width: double.infinity,
                         decoration: BoxDecoration(
-                          color: isCover ? const Color(0xFF16A34A) : Colors.black.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(6),
+                          color: _ProductFormTheme.sunkenSurface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _ProductFormTheme.cardBorder,
+                            width: 1.2,
+                          ),
+                          boxShadow: _ProductFormTheme.controlShadows,
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              isCover ? 'PRIMARY COVER' : 'Image ${safeIndex + 1} of ${_selectedImages.length}',
-                              style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
-                            ),
-                            if (activeItem.isUploading) ...[
-                              const SizedBox(width: 5),
-                              const Text('• Uploading...', style: TextStyle(color: Color(0xFFFDE047), fontSize: 9, fontWeight: FontWeight.bold)),
-                            ] else if (activeItem.error != null) ...[
-                              const SizedBox(width: 5),
-                              GestureDetector(
-                                onTap: () {
-                                  activeItem.uploadFuture = _startBackgroundUpload(activeItem);
-                                  setState(() {});
-                                },
-                                child: const Text(
-                                  '• Tap to Retry',
-                                  style: TextStyle(color: Color(0xFFFCA5A5), fontSize: 9, fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ] else if (activeItem.remoteUrl != null && activeItem.remoteUrl!.isNotEmpty) ...[
-                              const SizedBox(width: 5),
-                              const Text('• Ready', style: TextStyle(color: Color(0xFF86EFAC), fontSize: 9, fontWeight: FontWeight.bold)),
-                            ],
-                          ],
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(15),
+                          child: _buildProductImageItem(
+                            activeItem,
+                            isThumbnail: false,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              );
-            }),
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        right: 8,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isCover
+                                  ? _ProductFormTheme.emerald
+                                  : const Color(0xCC0D172A),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    isCover
+                                        ? 'PRIMARY COVER'
+                                        : 'Image ${safeIndex + 1} of ${_selectedImages.length}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+                                if (activeItem.isUploading) ...[
+                                  const SizedBox(width: 6),
+                                  const Text(
+                                    '• Uploading...',
+                                    style: TextStyle(
+                                      color: Color(0xFFFDE047),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ] else if (activeItem.error != null) ...[
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () {
+                                      activeItem.uploadFuture =
+                                          _startBackgroundUpload(activeItem);
+                                      setState(() {});
+                                    },
+                                    child: const Text(
+                                      '• Tap to Retry',
+                                      style: TextStyle(
+                                        color: Color(0xFFFCA5A5),
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ] else if (activeItem.remoteUrl != null &&
+                                    activeItem.remoteUrl!.isNotEmpty) ...[
+                                  const SizedBox(width: 6),
+                                  const Text(
+                                    '• Ready',
+                                    style: TextStyle(
+                                      color: Color(0xFFD1FAE5),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
 
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
 
             // Thumbnail Strip
             RepaintBoundary(
               child: SizedBox(
-                height: 60,
+                height: 66,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(),
                   itemCount: _selectedImages.length + 1,
-                  separatorBuilder: (context, index) => const SizedBox(width: 6),
+                  separatorBuilder: (context, index) => const SizedBox(width: 8),
                   itemBuilder: (context, index) {
                     if (index == _selectedImages.length) {
                       return InkWell(
                         onTap: _pickImagesFromGallery,
                         borderRadius: BorderRadius.circular(14),
                         child: Container(
-                          width: 58,
-                          height: 58,
+                          width: 64,
+                          height: 64,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE5EDF6),
+                            color: _ProductFormTheme.cobaltSoft,
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.white, width: 1.2),
+                            border: Border.all(
+                              color: _ProductFormTheme.cobaltBorder,
+                              width: 1.2,
+                            ),
                           ),
                           child: const Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.add_photo_alternate_rounded, color: Color(0xFF021B54), size: 18),
+                              Icon(
+                                Icons.add_photo_alternate_rounded,
+                                color: _ProductFormTheme.cobalt,
+                                size: 20,
+                              ),
                               SizedBox(height: 2),
-                              Text('+ Add', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF021B54))),
+                              Text(
+                                'Add',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: _ProductFormTheme.cobalt,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -2006,52 +3098,83 @@ class _AddProductScreenState extends State<AddProductScreen> {
                         clipBehavior: Clip.none,
                         children: [
                           GestureDetector(
-                            onTap: () => setState(() => _activeImagePreviewIndex = index),
+                            onTap: () =>
+                                setState(() => _activeImagePreviewIndex = index),
                             child: Container(
-                              width: 58,
-                              height: 58,
+                              width: 64,
+                              height: 64,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: isSelected ? const Color(0xFF021B54) : Colors.white,
+                                  color: isSelected
+                                      ? _ProductFormTheme.cobalt
+                                      : _ProductFormTheme.cardBorder,
                                   width: isSelected ? 2 : 1.2,
                                 ),
+                                boxShadow: isSelected
+                                    ? const [
+                                        BoxShadow(
+                                          color: Color(0x300A66FF),
+                                          blurRadius: 6,
+                                          offset: Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(12),
-                                child: _buildProductImageItem(item, isThumbnail: true),
+                                child: _buildProductImageItem(
+                                  item,
+                                  isThumbnail: true,
+                                ),
                               ),
                             ),
                           ),
                           if (isCover)
                             Positioned(
-                              top: 2,
-                              left: 2,
+                              top: 3,
+                              left: 3,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF16A34A),
-                                  borderRadius: BorderRadius.circular(4),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1.5,
                                 ),
-                                child: const Text('Cover', style: TextStyle(color: Colors.white, fontSize: 7, fontWeight: FontWeight.bold)),
+                                decoration: BoxDecoration(
+                                  color: _ProductFormTheme.emerald,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  'Cover',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 7.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
                             ),
-                          if (!item.isUploading && item.remoteUrl != null && item.remoteUrl!.isNotEmpty)
+                          if (!item.isUploading &&
+                              item.remoteUrl != null &&
+                              item.remoteUrl!.isNotEmpty)
                             Positioned(
-                              top: 2,
-                              right: 2,
+                              top: 3,
+                              right: 3,
                               child: Container(
-                                padding: const EdgeInsets.all(1.5),
+                                padding: const EdgeInsets.all(2),
                                 decoration: const BoxDecoration(
-                                  color: Color(0xFF16A34A),
+                                  color: _ProductFormTheme.emerald,
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(Icons.check, color: Colors.white, size: 8),
+                                child: const Icon(
+                                  Icons.check,
+                                  color: Colors.white,
+                                  size: 8.5,
+                                ),
                               ),
                             ),
                           Positioned(
-                            bottom: 2,
-                            right: 2,
+                            bottom: 3,
+                            right: 3,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -2059,38 +3182,54 @@ class _AddProductScreenState extends State<AddProductScreen> {
                                   GestureDetector(
                                     onTap: () {
                                       setState(() {
-                                        final selected = _selectedImages.removeAt(index);
+                                        final selected =
+                                            _selectedImages.removeAt(index);
                                         _selectedImages.insert(0, selected);
                                         _activeImagePreviewIndex = 0;
                                       });
-                                      _showSuccessSnackBar('Set as primary cover image!');
+                                      _showSuccessSnackBar(
+                                        'Set as primary cover image!',
+                                      );
                                     },
                                     child: Container(
-                                      padding: const EdgeInsets.all(1),
-                                      margin: const EdgeInsets.only(right: 2),
+                                      padding: const EdgeInsets.all(2),
+                                      margin: const EdgeInsets.only(right: 3),
                                       decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.65),
+                                        color: const Color(0xCC0D172A),
                                         shape: BoxShape.circle,
                                       ),
-                                      child: const Icon(Icons.star, color: Colors.amber, size: 10),
+                                      child: const Icon(
+                                        Icons.star,
+                                        color: Colors.amber,
+                                        size: 10.5,
+                                      ),
                                     ),
                                   ),
                                 GestureDetector(
                                   onTap: () {
                                     setState(() {
                                       _selectedImages.removeAt(index);
-                                      if (_activeImagePreviewIndex >= _selectedImages.length) {
-                                        _activeImagePreviewIndex = _selectedImages.isNotEmpty ? _selectedImages.length - 1 : 0;
+                                      if (_activeImagePreviewIndex >=
+                                          _selectedImages.length) {
+                                        _activeImagePreviewIndex =
+                                            _selectedImages.isNotEmpty
+                                                ? _selectedImages.length - 1
+                                                : 0;
                                       }
                                     });
                                   },
                                   child: Container(
-                                    padding: const EdgeInsets.all(1),
+                                    padding: const EdgeInsets.all(2),
                                     decoration: BoxDecoration(
-                                      color: Colors.red.withValues(alpha: 0.85),
+                                      color: _ProductFormTheme.rose
+                                          .withValues(alpha: 0.9),
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.close, color: Colors.white, size: 10),
+                                    child: const Icon(
+                                      Icons.close,
+                                      color: Colors.white,
+                                      size: 10.5,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -2110,29 +3249,49 @@ class _AddProductScreenState extends State<AddProductScreen> {
               borderRadius: BorderRadius.circular(16),
               child: Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE5EDF6),
+                  color: _ProductFormTheme.sunkenSurface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white, width: 1.2),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x10002870), blurRadius: 4, offset: Offset(1, 2)),
-                    BoxShadow(color: Colors.white, blurRadius: 3, offset: Offset(-1, -1)),
-                  ],
+                  border: Border.all(
+                    color: _ProductFormTheme.cobaltBorder,
+                    width: 1.2,
+                  ),
                 ),
-                child: const Column(
+                child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.add_photo_alternate_outlined, color: Color(0xFF021B54), size: 28),
-                    SizedBox(height: 4),
-                    Text(
-                      'Upload Product Images',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: _ProductFormTheme.cobaltSoft,
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(
+                        Icons.add_photo_alternate_outlined,
+                        color: _ProductFormTheme.cobalt,
+                        size: 24,
+                      ),
                     ),
-                    SizedBox(height: 2),
-                    Text(
-                      'JPG, PNG, WEBP',
-                      style: TextStyle(fontSize: 10, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Upload Product Images',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: _ProductFormTheme.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'JPG, PNG, WEBP • Tap to select photos',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: _ProductFormTheme.inkSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
@@ -2146,31 +3305,51 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
   // 5. Video Card (Optional)
   Widget _buildVideoCard() {
-    final bool hasVideo = (_selectedVideoBytes != null && _selectedVideoBytes!.isNotEmpty) ||
-        (_selectedVideoPath != null && _selectedVideoPath!.isNotEmpty) ||
-        (_remoteVideoUrl != null && _remoteVideoUrl!.trim().isNotEmpty);
+    final bool hasVideo =
+        (_selectedVideoBytes != null && _selectedVideoBytes!.isNotEmpty) ||
+            (_selectedVideoPath != null && _selectedVideoPath!.isNotEmpty) ||
+            (_remoteVideoUrl != null && _remoteVideoUrl!.trim().isNotEmpty);
 
     return _buildNeumorphicCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionTitle('Video (Optional)'),
-          const SizedBox(height: 8),
+          _buildSectionTitle(
+            'Product Video',
+            subtitle: 'Attach dish reel or YouTube URL',
+            icon: Icons.smart_display_rounded,
+            iconColor: _ProductFormTheme.rose,
+            iconBg: _ProductFormTheme.roseSoft,
+            trailing: hasVideo
+                ? _buildStatusPill(
+                    'Attached',
+                    textColor: _ProductFormTheme.emerald,
+                    bgColor: _ProductFormTheme.emeraldSoft,
+                  )
+                : _buildStatusPill('Optional'),
+          ),
+          const SizedBox(height: 12),
 
           if (_isVideoLoading) ...[
             Container(
-              height: 90,
+              height: 100,
               width: double.infinity,
               decoration: BoxDecoration(
-                color: const Color(0xFFE5EDF6),
+                color: _ProductFormTheme.sunkenSurface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white, width: 1.2),
+                border: Border.all(
+                  color: _ProductFormTheme.cardBorder,
+                  width: 1.2,
+                ),
               ),
               child: const Center(
                 child: SizedBox(
                   width: 22,
                   height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF021B54)),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: _ProductFormTheme.cobalt,
+                  ),
                 ),
               ),
             ),
@@ -2185,24 +3364,43 @@ class _AddProductScreenState extends State<AddProductScreen> {
               ),
             ] else ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE5EDF6),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white, width: 1.2),
-                ),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _selectedVideoFileName ?? _remoteVideoUrl ?? 'Video Attached',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                  color: _ProductFormTheme.sunkenSurface,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: _ProductFormTheme.cardBorder,
+                    width: 1.2,
                   ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.videocam_rounded,
+                      size: 18,
+                      color: _ProductFormTheme.cobalt,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _selectedVideoFileName ??
+                            _remoteVideoUrl ??
+                            'Video Attached',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: _ProductFormTheme.ink,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -2210,25 +3408,73 @@ class _AddProductScreenState extends State<AddProductScreen> {
                   onTap: _pickVideo,
                   borderRadius: BorderRadius.circular(10),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF021B54),
-                      borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
                     ),
-                    child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                    decoration: BoxDecoration(
+                      color: _ProductFormTheme.cobaltSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _ProductFormTheme.cobaltBorder,
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.swap_horiz_rounded,
+                          color: _ProductFormTheme.cobalt,
+                          size: 15,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          'Change',
+                          style: TextStyle(
+                            color: _ProductFormTheme.cobalt,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 InkWell(
                   onTap: _removeVideo,
                   borderRadius: BorderRadius.circular(10),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEF4444),
-                      borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
                     ),
-                    child: const Text('Remove', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                    decoration: BoxDecoration(
+                      color: _ProductFormTheme.roseSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _ProductFormTheme.rose.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          color: _ProductFormTheme.rose,
+                          size: 15,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          'Remove',
+                          style: TextStyle(
+                            color: _ProductFormTheme.rose,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -2240,10 +3486,12 @@ class _AddProductScreenState extends State<AddProductScreen> {
                   child: _buildNeumorphicInputField(
                     controller: _videoUrlController,
                     hintText: 'YouTube or Video link',
+                    prefixIcon: Icons.link_rounded,
+                    prefixColor: _ProductFormTheme.cobalt,
                     onChanged: (val) {},
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 InkWell(
                   onTap: () {
                     final url = _videoUrlController.text.trim();
@@ -2252,28 +3500,57 @@ class _AddProductScreenState extends State<AddProductScreen> {
                       _initPreviewVideo(url, isFile: false);
                     }
                   },
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(13),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF021B54),
-                      borderRadius: BorderRadius.circular(14),
+                      gradient: const LinearGradient(
+                        colors: [
+                          _ProductFormTheme.cobaltStart,
+                          _ProductFormTheme.cobaltEnd,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(13),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x300A66FF),
+                          blurRadius: 8,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
                     ),
-                    child: const Text('Link', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                    child: const Text(
+                      'Link',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 InkWell(
                   onTap: _pickVideo,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(13),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                    width: 46,
+                    height: 46,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE5EDF6),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white, width: 1.2),
+                      color: _ProductFormTheme.cobaltSoft,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: _ProductFormTheme.cobaltBorder,
+                        width: 1.2,
+                      ),
                     ),
-                    child: const Icon(Icons.file_upload_outlined, color: Color(0xFF021B54), size: 16),
+                    child: const Icon(
+                      Icons.file_upload_outlined,
+                      color: _ProductFormTheme.cobalt,
+                      size: 20,
+                    ),
                   ),
                 ),
               ],
@@ -2288,287 +3565,572 @@ class _AddProductScreenState extends State<AddProductScreen> {
   Widget _buildVariantsAccordion() {
     final currency = db.restaurant?.currencySymbol ?? '₹';
 
-    return Column(
-      children: [
-        _buildAccordionHeader(
-          title: 'Variants (Optional) (${_variants.length})',
-          isExpanded: _isVariantsExpanded,
-          onToggle: () => setState(() => _isVariantsExpanded = !_isVariantsExpanded),
-        ),
-        if (_isVariantsExpanded)
-          _buildNeumorphicCard(
-            margin: const EdgeInsets.only(top: 4, bottom: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Variant Options', style: TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 13)),
-                    InkWell(
-                      onTap: _addVariantDialog,
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF021B54),
-                          borderRadius: BorderRadius.circular(10),
+    return _buildAccordionCard(
+      title: 'Variants',
+      subtitle: 'Add sizes, portions or combo pricing',
+      icon: Icons.layers_rounded,
+      iconColor: _ProductFormTheme.violet,
+      iconBg: _ProductFormTheme.violetSoft,
+      badgeLabel: _variants.isEmpty
+          ? 'Optional'
+          : '${_variants.length} ${_variants.length == 1 ? 'Variant' : 'Variants'}',
+      badgeColor: _variants.isEmpty
+          ? _ProductFormTheme.inkSecondary
+          : _ProductFormTheme.cobalt,
+      badgeBg: _variants.isEmpty
+          ? _ProductFormTheme.disabledSurface
+          : _ProductFormTheme.cobaltSoft,
+      isExpanded: _isVariantsExpanded,
+      onToggle: () => setState(() => _isVariantsExpanded = !_isVariantsExpanded),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'Variant Options',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _ProductFormTheme.ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                onTap: _addVariantDialog,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [
+                        _ProductFormTheme.cobaltStart,
+                        _ProductFormTheme.cobaltEnd,
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x280A66FF),
+                        blurRadius: 6,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_rounded, color: Colors.white, size: 15),
+                      SizedBox(width: 4),
+                      Text(
+                        'Add Variant',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
                         ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_variants.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                color: _ProductFormTheme.sunkenSurface,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: _ProductFormTheme.cardBorder),
+              ),
+              child: const Text(
+                'No variants added yet. Add options such as Half, Full, or Regular.',
+                style: TextStyle(
+                  color: _ProductFormTheme.inkSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            )
+          else
+            Column(
+              children: _variants.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final v = entry.value;
+                final effectivePrice = v.hasDiscount && v.discountPercent > 0
+                    ? v.price * (1 - v.discountPercent / 100)
+                    : v.price;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _ProductFormTheme.sunkenSurface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: _ProductFormTheme.cardBorder,
+                      width: 1.1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(Icons.add_rounded, color: Colors.white, size: 14),
-                            SizedBox(width: 2),
-                            Text('Add', style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                            Text(
+                              v.name,
+                              style: const TextStyle(
+                                color: _ProductFormTheme.ink,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            if (v.hasDiscount && v.discountPercent > 0) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                '${v.discountPercent.toStringAsFixed(v.discountPercent % 1 == 0 ? 0 : 1)}% OFF',
+                                style: const TextStyle(
+                                  color: _ProductFormTheme.emerald,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                if (_variants.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Column(
-                    children: _variants.asMap().entries.map((entry) {
-                      final idx = entry.key;
-                      final v = entry.value;
-                      final effectivePrice = v.hasDiscount && v.discountPercent > 0
-                          ? v.price * (1 - v.discountPercent / 100)
-                          : v.price;
-
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE5EDF6),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white, width: 1.2),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(v.name, style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800, fontSize: 12)),
-                                  if (v.hasDiscount && v.discountPercent > 0)
-                                    Text('${v.discountPercent.toStringAsFixed(0)}% OFF', style: const TextStyle(color: Color(0xFF10B981), fontSize: 10, fontWeight: FontWeight.bold)),
-                                ],
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$currency${effectivePrice.toStringAsFixed(effectivePrice % 1 == 0 ? 0 : 2)}',
+                            style: const TextStyle(
+                              color: _ProductFormTheme.cobalt,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          if (v.hasDiscount && v.discountPercent > 0)
+                            Text(
+                              '$currency${v.price.toStringAsFixed(v.price % 1 == 0 ? 0 : 2)}',
+                              style: const TextStyle(
+                                color: _ProductFormTheme.inkMuted,
+                                fontSize: 10.5,
+                                decoration: TextDecoration.lineThrough,
                               ),
                             ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  '$currency ${effectivePrice.toStringAsFixed(0)}',
-                                  style: const TextStyle(color: Color(0xFF021B54), fontWeight: FontWeight.w900, fontSize: 12.5),
-                                ),
-                                if (v.hasDiscount && v.discountPercent > 0)
-                                  Text(
-                                    '$currency ${v.price.toStringAsFixed(0)}',
-                                    style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10, decoration: TextDecoration.lineThrough),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(width: 6),
-                            GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _variants.removeAt(idx);
-                                  if (_variants.isEmpty && widget.editItem != null) {
-                                    _priceController.text = widget.editItem!.price.toStringAsFixed(0);
-                                  }
-                                });
-                              },
-                              child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 17),
-                            ),
-                          ],
+                        ],
+                      ),
+                      const SizedBox(width: 10),
+                      InkWell(
+                        onTap: () => _addVariantDialog(
+                          existing: v,
+                          editIndex: idx,
                         ),
-                      );
-                    }).toList(),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: _ProductFormTheme.cobaltSoft,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.edit_outlined,
+                            color: _ProductFormTheme.cobalt,
+                            size: 16,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () {
+                          setState(() {
+                            _variants.removeAt(idx);
+                            if (_variants.isEmpty && widget.editItem != null) {
+                              _priceController.text =
+                                  widget.editItem!.price.toStringAsFixed(0);
+                            }
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: _ProductFormTheme.roseSoft,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: _ProductFormTheme.rose,
+                            size: 16,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ],
+                );
+              }).toList(),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
   // 7. GST Accordion Card
   Widget _buildGstAccordion() {
-    return Column(
-      children: [
-        _buildAccordionHeader(
-          title: 'GST Tax (Optional)',
-          isExpanded: _isGstExpanded,
-          onToggle: () => setState(() => _isGstExpanded = !_isGstExpanded),
-        ),
-        if (_isGstExpanded)
-          _buildNeumorphicCard(
-            margin: const EdgeInsets.only(top: 4, bottom: 10),
-            child: SizedBox(
-              height: 34,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                child: Row(
-                  children: [0.0, 5.0, 12.0, 18.0, 28.0].map((rate) {
-                    final bool isNonGst = db.restaurant?.billingType == 'Non-GST';
-                    final isSel = _selectedGstPercent == rate ||
-                        (_selectedGstPercent == null && rate == (isNonGst ? 0.0 : (db.restaurant?.taxRate ?? 5.0)));
-                    final label = rate == 0.0 ? '0% GST' : '$rate%';
+    final bool isNonGst = db.restaurant?.billingType == 'Non-GST';
+    final effectiveGst = _selectedGstPercent ??
+        (isNonGst ? 0.0 : (db.restaurant?.taxRate ?? 5.0));
+    final gstText =
+        '${effectiveGst % 1 == 0 ? effectiveGst.toStringAsFixed(0) : effectiveGst}% GST';
 
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: InkWell(
-                        onTap: () => setState(() => _selectedGstPercent = rate),
+    return _buildAccordionCard(
+      title: 'GST Tax',
+      subtitle: 'Tax slab applied on itemized customer bills',
+      icon: Icons.receipt_long_rounded,
+      iconColor: _ProductFormTheme.teal,
+      iconBg: _ProductFormTheme.tealSoft,
+      badgeLabel: gstText,
+      badgeColor: _ProductFormTheme.teal,
+      badgeBg: _ProductFormTheme.tealSoft,
+      isExpanded: _isGstExpanded,
+      onToggle: () => setState(() => _isGstExpanded = !_isGstExpanded),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [0.0, 5.0, 12.0, 18.0, 28.0].map((rate) {
+                final isSel = _selectedGstPercent == rate ||
+                    (_selectedGstPercent == null &&
+                        rate ==
+                            (isNonGst
+                                ? 0.0
+                                : (db.restaurant?.taxRate ?? 5.0)));
+                final label =
+                    '${rate % 1 == 0 ? rate.toStringAsFixed(0) : rate}% GST';
+
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InkWell(
+                    onTap: () => setState(() => _selectedGstPercent = rate),
+                    borderRadius: BorderRadius.circular(14),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: isSel
+                            ? const LinearGradient(
+                                colors: [
+                                  _ProductFormTheme.cobaltStart,
+                                  _ProductFormTheme.cobaltEnd,
+                                ],
+                              )
+                            : null,
+                        color: isSel ? null : _ProductFormTheme.sunkenSurface,
                         borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: isSel ? const Color(0xFF021B54) : const Color(0xFFE5EDF6),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: isSel ? const Color(0xFF021B54) : Colors.white, width: 1.2),
-                            boxShadow: [
-                              BoxShadow(
-                                color: isSel ? const Color(0x25002870) : const Color(0x12002870),
-                                blurRadius: 3,
-                                offset: const Offset(1, 1),
-                              ),
-                              if (!isSel)
-                                const BoxShadow(
-                                  color: Colors.white,
-                                  blurRadius: 3,
-                                  offset: Offset(-1, -1),
+                        border: Border.all(
+                          color: isSel
+                              ? _ProductFormTheme.cobaltEnd
+                              : _ProductFormTheme.cardBorder,
+                          width: 1.2,
+                        ),
+                        boxShadow: isSel
+                            ? const [
+                                BoxShadow(
+                                  color: Color(0x280A66FF),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 3),
                                 ),
-                            ],
-                          ),
-                          child: Center(
-                            child: Text(
-                              label,
-                              style: TextStyle(
-                                color: isSel ? Colors.white : const Color(0xFF0F172A),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
+                              ]
+                            : _ProductFormTheme.controlShadows,
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          color: isSel ? Colors.white : _ProductFormTheme.ink,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                    );
-                  }).toList(),
-                ),
-              ),
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
           ),
-      ],
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            decoration: BoxDecoration(
+              color: _ProductFormTheme.cobaltSoft.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: _ProductFormTheme.cobaltBorder.withValues(alpha: 0.6),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.calculate_outlined,
+                  size: 16,
+                  color: _ProductFormTheme.cobalt,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    effectiveGst == 0
+                        ? 'Tax-exempt item ($gstText applied)'
+                        : 'Applies ${(effectiveGst / 2).toStringAsFixed(effectiveGst % 2 == 0 ? 0 : 1)}% CGST + ${(effectiveGst / 2).toStringAsFixed(effectiveGst % 2 == 0 ? 0 : 1)}% SGST on tax bills',
+                    style: const TextStyle(
+                      color: _ProductFormTheme.ink,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   // 8. Inventory Accordion Card
   Widget _buildInventoryAccordion() {
-    return Column(
-      children: [
-        _buildAccordionHeader(
-          title: 'Inventory Stock (Optional)',
-          isExpanded: _isInventoryExpanded,
-          onToggle: () => setState(() => _isInventoryExpanded = !_isInventoryExpanded),
-        ),
-        if (_isInventoryExpanded)
-          _buildNeumorphicCard(
-            margin: const EdgeInsets.only(top: 4, bottom: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Transform.scale(
-                      scale: 0.8,
-                      child: Switch(
-                        value: _trackInventory,
-                        activeTrackColor: const Color(0xFF021B54),
-                        activeThumbColor: Colors.white,
-                        inactiveTrackColor: const Color(0xFFCBD5E1),
-                        onChanged: (val) => setState(() => _trackInventory = val),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Text(
-                      'Track Stock Inventory',
-                      style: TextStyle(color: Color(0xFF0F172A), fontSize: 13, fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
-                if (_trackInventory) ...[
-                  const SizedBox(height: 8),
-                  const Text('Initial Stock Quantity', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                  const SizedBox(height: 5),
-                  _buildNeumorphicInputField(
-                    controller: _stockController,
-                    hintText: '50',
-                    keyboardType: TextInputType.number,
-                  ),
-                ],
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  // --- Accordion Header Bar (NO ICONS, INCREASED FONT SIZE) ---
-  Widget _buildAccordionHeader({
-    required String title,
-    required bool isExpanded,
-    required VoidCallback onToggle,
-  }) {
-    return RepaintBoundary(
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        child: InkWell(
-          onTap: onToggle,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+    return _buildAccordionCard(
+      title: 'Inventory Stock',
+      subtitle: 'Track live available portion count',
+      icon: Icons.inventory_2_rounded,
+      iconColor: _ProductFormTheme.mint,
+      iconBg: _ProductFormTheme.mintSoft,
+      badgeLabel: _trackInventory ? 'Tracked' : 'Optional',
+      badgeColor: _trackInventory
+          ? _ProductFormTheme.emerald
+          : _ProductFormTheme.inkSecondary,
+      badgeBg: _trackInventory
+          ? _ProductFormTheme.emeraldSoft
+          : _ProductFormTheme.disabledSurface,
+      isExpanded: _isInventoryExpanded,
+      onToggle: () =>
+          setState(() => _isInventoryExpanded = !_isInventoryExpanded),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: isExpanded ? const Color(0xFF021B54) : const Color(0xFFE5EDF6),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: isExpanded ? const Color(0xFF021B54) : Colors.white, width: 1.2),
-              boxShadow: [
-                BoxShadow(
-                  color: isExpanded ? const Color(0x20002870) : const Color(0x12002870),
-                  blurRadius: 4,
-                  offset: const Offset(1, 2),
-                ),
-                if (!isExpanded)
-                  const BoxShadow(
-                    color: Colors.white,
-                    blurRadius: 3,
-                    offset: Offset(-1, -1),
-                  ),
-              ],
+              color: _trackInventory
+                  ? _ProductFormTheme.emeraldSoft.withValues(alpha: 0.55)
+                  : _ProductFormTheme.sunkenSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _trackInventory
+                    ? _ProductFormTheme.emeraldBorder
+                    : _ProductFormTheme.cardBorder,
+              ),
             ),
             child: Row(
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: isExpanded ? Colors.white : const Color(0xFF0F172A),
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: _ProductFormTheme.mintSoft,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(
+                    Icons.track_changes_rounded,
+                    size: 17,
+                    color: _ProductFormTheme.mint,
                   ),
                 ),
-                const Spacer(),
-                Icon(
-                  isExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                  color: isExpanded ? Colors.white : const Color(0xFF021B54),
-                  size: 19,
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Track Stock Inventory',
+                        style: TextStyle(
+                          color: _ProductFormTheme.ink,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'Automatically deduct quantity on each order',
+                        style: TextStyle(
+                          color: _ProductFormTheme.inkSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch.adaptive(
+                  value: _trackInventory,
+                  activeTrackColor: _ProductFormTheme.cobalt,
+                  activeThumbColor: Colors.white,
+                  inactiveTrackColor: const Color(0xFFD5E1F0),
+                  onChanged: (val) => setState(() => _trackInventory = val),
                 ),
               ],
             ),
           ),
-        ),
+          if (_trackInventory) ...[
+            const SizedBox(height: 12),
+            _buildFieldLabel('Initial Stock Quantity'),
+            const SizedBox(height: 6),
+            _buildNeumorphicInputField(
+              controller: _stockController,
+              hintText: '50',
+              prefixIcon: Icons.numbers_rounded,
+              prefixColor: _ProductFormTheme.mint,
+              keyboardType: TextInputType.number,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // --- Shared Light-Porcelain Expandable Card ---
+  Widget _buildAccordionCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String badgeLabel,
+    required Color badgeColor,
+    required Color badgeBg,
+    required bool isExpanded,
+    required VoidCallback onToggle,
+    required Widget child,
+  }) {
+    return _buildNeumorphicCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onToggle,
+            borderRadius: isExpanded
+                ? const BorderRadius.vertical(top: Radius.circular(20))
+                : BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: iconBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: iconColor.withValues(alpha: 0.18),
+                      ),
+                    ),
+                    child: Icon(icon, size: 18, color: iconColor),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: _ProductFormTheme.ink,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 1.5),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            fontSize: 11.2,
+                            fontWeight: FontWeight.w500,
+                            color: _ProductFormTheme.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildStatusPill(
+                    badgeLabel,
+                    textColor: badgeColor,
+                    bgColor: badgeBg,
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: isExpanded
+                          ? _ProductFormTheme.cobaltSoft
+                          : _ProductFormTheme.sunkenSurface,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isExpanded
+                            ? _ProductFormTheme.cobaltBorder
+                            : _ProductFormTheme.cardBorder,
+                      ),
+                    ),
+                    child: Icon(
+                      isExpanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      color: isExpanded
+                          ? _ProductFormTheme.cobalt
+                          : _ProductFormTheme.inkSecondary,
+                      size: 18,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isExpanded) ...[
+            const Divider(
+              height: 1,
+              thickness: 1,
+              color: _ProductFormTheme.divider,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: child,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -2720,6 +4282,55 @@ class _ProductVideoPlayerPreviewState extends State<_ProductVideoPlayerPreview> 
         ],
       ),
     );
+  }
+}
+
+class _ProductHeaderWavePainter extends CustomPainter {
+  final double waveFlatEndX;
+  final double waveTopEndX;
+
+  const _ProductHeaderWavePainter({
+    required this.waveFlatEndX,
+    required this.waveTopEndX,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final flatY = size.height;
+    final flatEnd = waveFlatEndX.clamp(80.0, size.width);
+    final topEnd = waveTopEndX.clamp(flatEnd + 24, size.width);
+
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(topEnd, 0)
+      ..cubicTo(
+        topEnd - 18,
+        flatY * 0.34,
+        flatEnd + 26,
+        flatY,
+        flatEnd,
+        flatY,
+      )
+      ..lineTo(0, flatY)
+      ..close();
+
+    final fillPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          _ProductFormTheme.headerWaveTop,
+          _ProductFormTheme.headerWaveBottom,
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, topEnd, flatY));
+
+    canvas.drawPath(path, fillPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ProductHeaderWavePainter oldDelegate) {
+    return oldDelegate.waveFlatEndX != waveFlatEndX ||
+        oldDelegate.waveTopEndX != waveTopEndX;
   }
 }
 

@@ -84,6 +84,16 @@ const stockReceiptSchema = new mongoose.Schema(
         'Stock receipt must contain at least one item',
       ],
     },
+    subtotalAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    taxAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     totalAmount: {
       type: Number,
       default: 0,

@@ -688,12 +688,11 @@ class BluetoothPrinterService {
       bytes += generator.text('Customer Mobile: ${_toAscii(order.customerPhone!)}', styles: const PosStyles(align: PosAlign.center, bold: true));
     }
 
-    final dt = DateTime.tryParse(order.createdAt) ?? DateTime.now();
+    final dt = order.createdDateTime;
     final dateStr = DateFormat('dd-MM-yyyy hh:mm:ss a').format(dt);
     bytes += generator.text(dateStr, styles: const PosStyles(align: PosAlign.center));
 
-    bytes += generator.text('Bill: #${_toAscii(order.orderNumber)}', styles: const PosStyles(align: PosAlign.center, bold: true));
-    bytes += generator.text('Invoice: #INV-${_toAscii(order.orderNumber)}', styles: const PosStyles(align: PosAlign.center));
+    bytes += generator.text('Invoice: #${_toAscii(order.displayInvoiceNumber)}', styles: const PosStyles(align: PosAlign.center, bold: true));
     if (gstNumber.isNotEmpty) {
       bytes += generator.text('GST: #$gstNumber', styles: const PosStyles(align: PosAlign.center, bold: true));
     }
@@ -725,13 +724,6 @@ class BluetoothPrinterService {
         PosColumn(text: rateStr, width: 2, styles: const PosStyles(align: PosAlign.right)),
         PosColumn(text: lineTotalStr, width: 3, styles: const PosStyles(bold: true, align: PosAlign.right)),
       ]);
-
-      if (cartItem.note != null && cartItem.note!.trim().isNotEmpty) {
-        bytes += generator.text(
-          '  * ${_toAscii(cartItem.note!.trim())}',
-          styles: const PosStyles(align: PosAlign.left, fontType: PosFontType.fontB),
-        );
-      }
     }
 
     bytes += generator.hr(ch: '-');
@@ -972,18 +964,22 @@ class BluetoothPrinterService {
 
     final restName = restaurant?.name.isNotEmpty == true ? restaurant!.name : 'Apna POS Kitchen';
 
-    final dt = DateTime.tryParse(order.createdAt) ?? DateTime.now();
+    final dt = order.createdDateTime;
     final formattedDateTime = DateFormat('dd-MM-yyyy,hh:mm:ss a').format(dt).toLowerCase();
 
     final orderTypeStr = order.orderType == OrderType.dineIn
         ? 'DineIn'
         : (order.orderType == OrderType.takeaway ? 'Takeaway' : 'Delivery');
 
+    final rawTable = order.tableNumber?.trim() ?? '';
+    final tableDigits = rawTable.replaceAll(RegExp(r'[^0-9]'), '');
     final tableTitle = order.orderType == OrderType.dineIn
-        ? (order.tableNumber != null && order.tableNumber!.isNotEmpty
-            ? (order.tableNumber!.toLowerCase().startsWith('table')
-                ? 'Dine In-${order.tableNumber}'
-                : 'Dine In-Table ${order.tableNumber!.replaceAll(RegExp(r'[^0-9]'), '').padLeft(2, '0')}')
+        ? (rawTable.isNotEmpty
+            ? (rawTable.toLowerCase().startsWith('table')
+                ? 'Dine In-$rawTable'
+                : (tableDigits.isNotEmpty
+                    ? 'Dine In-Table ${tableDigits.padLeft(2, '0')}'
+                    : 'Dine In-$rawTable'))
             : 'Dine In-Table 01')
         : orderTypeStr;
 
@@ -1129,14 +1125,47 @@ class BluetoothPrinterService {
         ),
       ]);
 
-      if (cartItem.note != null && cartItem.note!.trim().isNotEmpty) {
+      final cleanItemNote = cartItem.kotDisplayNote;
+      if (cleanItemNote != null && cleanItemNote.isNotEmpty) {
         bytes += generator.text(
-          '  * Note: ${_toAscii(cartItem.note!.trim())}',
+          '  * Note: ${_toAscii(cleanItemNote)}',
           styles: const PosStyles(
             align: PosAlign.left,
             fontType: PosFontType.fontB,
           ),
         );
+      }
+    }
+
+    final cleanOrderNote = order.notes?.trim() ?? '';
+    if (cleanOrderNote.isNotEmpty) {
+      final noteLines = cleanOrderNote
+          .split(RegExp(r'\r?\n|\s+\|\s+'))
+          .map((s) => _toAscii(s.trim()))
+          .where((s) => s.isNotEmpty)
+          .toList();
+      if (noteLines.isNotEmpty) {
+        bytes += generator.hr(ch: '-');
+        bytes += generator.text(
+          'CUSTOMER NOTE:',
+          styles: const PosStyles(
+            align: PosAlign.left,
+            bold: true,
+            height: PosTextSize.size1,
+            width: PosTextSize.size1,
+          ),
+        );
+        for (final line in noteLines) {
+          bytes += generator.text(
+            '  * $line',
+            styles: const PosStyles(
+              align: PosAlign.left,
+              bold: true,
+              height: PosTextSize.size1,
+              width: PosTextSize.size1,
+            ),
+          );
+        }
       }
     }
 
@@ -1282,11 +1311,20 @@ class BluetoothPrinterService {
     required OrderModel order,
     RestaurantModel? restaurant,
     String? kotNumber,
+    List<CartItemModel>? customItemsToPrint,
   }) async {
-    if (order.items.isEmpty) return false;
-    if (!order.items.any((i) => i.hasPendingKot)) return false;
+    final bool hasCustom = customItemsToPrint != null && customItemsToPrint.isNotEmpty;
+    if (order.items.isEmpty && !hasCustom) return false;
+    if (!hasCustom && !order.items.any((i) => i.hasPendingKot)) return false;
 
-    final guardKey = (order.id.isNotEmpty ? order.id : order.orderNumber).trim();
+    final int pendingUnits = hasCustom
+        ? customItemsToPrint.fold<int>(
+            0,
+            (s, i) => s + (i.pendingKotQuantity > 0 ? i.pendingKotQuantity : i.quantity),
+          )
+        : order.items.fold<int>(0, (s, i) => s + i.pendingKotQuantity);
+    final baseKey = (order.id.isNotEmpty ? order.id : order.orderNumber).trim();
+    final guardKey = baseKey.isNotEmpty ? '$baseKey:$pendingUnits' : '';
     if (guardKey.isNotEmpty && !_inFlightAutoKotKeys.add(guardKey)) {
       return false;
     }
@@ -1314,6 +1352,7 @@ class BluetoothPrinterService {
               order: order,
               restaurant: restaurant,
               kotNumber: kotNumber,
+              customItemsToPrint: customItemsToPrint,
             ),
           );
           if (routed == true) printed = true;
@@ -1366,6 +1405,7 @@ class BluetoothPrinterService {
               restaurant: restaurant,
               kotNumber: kotNumber,
               windowsPrinter: target,
+              customItemsToPrint: customItemsToPrint,
             );
           } else {
             // Android / iOS Bluetooth Thermal Flow
@@ -1390,6 +1430,7 @@ class BluetoothPrinterService {
               order: order,
               restaurant: restaurant,
               kotNumber: kotNumber,
+              customItemsToPrint: customItemsToPrint,
             );
             printed = await PrintBluetoothThermal.writeBytes(bytes)
                 .timeout(const Duration(seconds: 4), onTimeout: () => false);
@@ -1403,8 +1444,13 @@ class BluetoothPrinterService {
             item.kotQuantity = item.quantity;
           }
         }
-        if (order.id.isNotEmpty) {
-          DatabaseService().upsertOrderLocally(order);
+        if (order.id.isNotEmpty || order.orderNumber.isNotEmpty) {
+          DatabaseService().markOrderKotPrintedLocal(
+            order.id,
+            orderNumber: order.orderNumber,
+            items: order.items,
+            kotNumber: order.kotNumber,
+          );
         }
       }
       return printed;
@@ -1637,5 +1683,43 @@ class BluetoothPrinterService {
     // 6. Feed & Tear Margin
     bytes += generator.feed(3);
     return bytes;
+  }
+
+  @visibleForTesting
+  Future<List<int>> buildBillBytesForTest({
+    required OrderModel order,
+    RestaurantModel? restaurant,
+    UserModel? user,
+    String currency = '₹',
+    PaperSize paperSize = PaperSize.mm58,
+  }) async {
+    final profile = await getCapabilityProfile();
+    return _buildBillBytes(
+      generator: Generator(paperSize, profile),
+      order: order,
+      restaurant: restaurant,
+      user: user,
+      currency: currency,
+    );
+  }
+
+  @visibleForTesting
+  Future<List<int>> buildKotBytesForTest({
+    required OrderModel order,
+    RestaurantModel? restaurant,
+    String? kotNumber,
+    bool isReprint = false,
+    List<CartItemModel>? customItemsToPrint,
+    PaperSize paperSize = PaperSize.mm58,
+  }) async {
+    final profile = await getCapabilityProfile();
+    return _buildKotBytes(
+      generator: Generator(paperSize, profile),
+      order: order,
+      restaurant: restaurant,
+      kotNumber: kotNumber,
+      isReprint: isReprint,
+      customItemsToPrint: customItemsToPrint,
+    );
   }
 }

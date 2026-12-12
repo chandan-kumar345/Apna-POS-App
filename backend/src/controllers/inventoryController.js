@@ -242,6 +242,15 @@ class InventoryController {
       next(error);
     }
   }
+
+  async getStockReceipts(req, res, next) {
+    try {
+      const data = await inventoryService.getStockReceipts(req.businessId, req.query);
+      return ApiResponse.success(res, data);
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new InventoryController();

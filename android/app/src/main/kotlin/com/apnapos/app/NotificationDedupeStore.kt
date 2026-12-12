@@ -19,6 +19,20 @@ internal object NotificationDedupeStore {
     private val recentTimestamps = LinkedHashMap<String, Long>()
     private val recentChatBodyMsgIds = LinkedHashMap<String, String>()
 
+    private fun bodyFingerprint(raw: String, maxLen: Int): String {
+        val trimmed = raw.trim().lowercase(java.util.Locale.ROOT)
+        if (trimmed.isEmpty()) return ""
+        val alnum = trimmed.replace(nonAlnumRegex, "")
+        if (alnum.isNotEmpty()) {
+            return alnum.take(maxLen)
+        }
+        var hash = 5381L
+        for (i in 0 until trimmed.length) {
+            hash = ((hash * 33L) + trimmed[i].code.toLong()) and 0xffffffffL
+        }
+        return "u${hash.toString(16)}"
+    }
+
     fun hasNotificationBlock(extras: Bundle?, remoteMessage: RemoteMessage): Boolean {
         if (remoteMessage.notification != null) return true
         if (extras == null) return false
@@ -130,7 +144,12 @@ internal object NotificationDedupeStore {
             ?.trim()
             ?.lowercase()
             .orEmpty()
-        val domainMsgId = listOf(normalized["messageId"], normalized["wamid"], normalized["msgId"])
+        val domainMsgId = listOf(normalized["messageId"], normalized["msgId"])
+            .firstOrNull { !it.isNullOrBlank() && it != "null" && it != "undefined" }
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+        val wamid = listOf(normalized["wamid"], normalized["whatsappMessageId"])
             .firstOrNull { !it.isNullOrBlank() && it != "null" && it != "undefined" }
             ?.trim()
             ?.lowercase()
@@ -145,6 +164,7 @@ internal object NotificationDedupeStore {
             ?.trim()
             ?.lowercase()
             .orEmpty()
+        val chatIdentity = wamid.ifEmpty { domainMsgId }
 
         val title = (remoteMessage.notification?.title
             ?: extras.getString("gcm.n.title")
@@ -168,6 +188,7 @@ internal object NotificationDedupeStore {
 
         if (notifId.isNotEmpty()) keys.add("notif_doc_$notifId")
         if (domainMsgId.isNotEmpty()) keys.add("msg_$domainMsgId")
+        if (wamid.isNotEmpty()) keys.add("wamid_$wamid")
         remoteMessage.messageId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let {
             keys.add("fcm_$it")
         }
@@ -177,18 +198,16 @@ internal object NotificationDedupeStore {
             if (tag.isNotEmpty()) keys.add("tag_${tag.lowercase()}")
         }
 
-        val cleanTitle = title.lowercase().replace(nonAlnumRegex, "")
+        val tPart = bodyFingerprint(title, 25)
         for (rawBody in bodies) {
-            val cleanBody = rawBody.lowercase().replace(nonAlnumRegex, "")
-            if (cleanTitle.isNotEmpty()) {
-                val tPart = cleanTitle.take(25)
-                val bPart = cleanBody.take(35)
-                if (!isChat || (domainMsgId.isEmpty() && entityId.isEmpty())) {
-                    keys.add("content_${tPart}_$bPart")
+            val bPart35 = bodyFingerprint(rawBody, 35)
+            if (tPart.isNotEmpty()) {
+                if (!isChat || (chatIdentity.isEmpty() && entityId.isEmpty())) {
+                    keys.add("content_${tPart}_$bPart35")
                 }
             }
-            if (cleanBody.isNotEmpty()) {
-                val bPart = cleanBody.take(30)
+            val bPart = bodyFingerprint(rawBody, 30)
+            if (bPart.isNotEmpty()) {
                 if (entityId.isNotEmpty()) {
                     val k = "body_${entityId}_$bPart"
                     keys.add(k)
@@ -215,8 +234,8 @@ internal object NotificationDedupeStore {
             recentTimestamps[key] = nowMs
             editor.putLong("$PREF_PREFIX$key", nowMs)
             if (chatBodyKeys.contains(key)) {
-                recentChatBodyMsgIds[key] = domainMsgId
-                editor.putString("$PREF_MSG_PREFIX$key", domainMsgId)
+                recentChatBodyMsgIds[key] = chatIdentity
+                editor.putString("$PREF_MSG_PREFIX$key", chatIdentity)
             }
         }
         editor.apply()

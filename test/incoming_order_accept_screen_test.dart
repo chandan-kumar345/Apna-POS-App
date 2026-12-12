@@ -290,4 +290,56 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('openFromPayload displays customer/kitchen note and persists it on accept', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        home: const Scaffold(body: Text('home')),
+      ),
+    );
+    await tester.pump();
+
+    final route = IncomingOrderAcceptScreen.openFromPayload(
+      navKey.currentContext!,
+      {
+        'orderId': 'noted-order-$id',
+        'orderNumber': 'ORD-NOTE-$id',
+        'customerName': 'Karan',
+        'customerPhone': '9988776655',
+        'orderType': 'dineIn',
+        'orderSource': 'qr',
+        'tableNumber': '4',
+        'totalAmount': '299',
+        'notes': 'Extra spicy, no onions',
+        'items': [
+          {
+            'name': 'Veg Noodles',
+            'quantity': 1,
+            'price': 299,
+            'note': 'Less oil',
+          },
+        ],
+      },
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Customer / Kitchen Note'), findsOneWidget);
+    expect(find.text('Extra spicy, no onions'), findsOneWidget);
+    expect(db.orders.single.notes, 'Extra spicy, no onions');
+    expect(db.orders.single.items.single.note, 'Less oil');
+
+    Navigator.of(tester.element(find.byType(IncomingOrderAcceptView))).pop();
+    await tester.pumpAndSettle();
+    await route;
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

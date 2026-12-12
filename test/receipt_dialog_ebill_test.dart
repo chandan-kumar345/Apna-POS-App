@@ -79,8 +79,10 @@ void main() {
     // 3. Verify "Print Thermal" is PRESENT and intact
     expect(find.text('Print Thermal'), findsOneWidget);
 
-    // 4. Verify preview bill number & totals
-    expect(find.text('Bill: #INV-2026-00102'), findsOneWidget);
+    // 4. Verify Bill No is removed, Invoice number & totals are visible, and timing is formatted
+    expect(find.textContaining('Bill:'), findsNothing);
+    expect(find.text('Invoice: #INV-2026-00102'), findsOneWidget);
+    expect(find.text('10-10-2026 08:35:00 PM'), findsOneWidget);
     expect(find.text('Total :'), findsOneWidget);
 
     // Flush any pending network check timers

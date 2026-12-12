@@ -27,6 +27,7 @@ import 'package:video_player_win/video_player_win.dart';
 import 'features/super_admin/screens/auth/super_admin_login_screen.dart';
 import 'features/super_admin/widgets/super_admin_layout.dart';
 import 'features/storefront/screens/customer_storefront_screen.dart';
+import 'features/feedback/screens/customer_feedback_web_screen.dart';
 import 'features/pos/widgets/chotu_assistant_overlay_screen.dart';
 
 /// Resolve API base URL immediately and warm Firebase in background so public
@@ -129,9 +130,11 @@ class ChotuAssistantApp extends StatelessWidget {
 
 void main() async {
   final entryUri = Uri.base;
-  final webStoreParams = parseStorefrontRoute(entryUri, isWeb: kIsWeb);
+  final feedbackToken = parseFeedbackRouteToken(entryUri, isWeb: kIsWeb);
+  final webStoreParams =
+      feedbackToken == null ? parseStorefrontRoute(entryUri, isWeb: kIsWeb) : null;
   // The first platform route read initializes web history for the document.
-  if (kIsWeb && webStoreParams == null && !_isAdminEntry(entryUri)) {
+  if (kIsWeb && feedbackToken == null && webStoreParams == null && !_isAdminEntry(entryUri)) {
     usePathUrlStrategy();
   }
   WidgetsFlutterBinding.ensureInitialized();
@@ -177,7 +180,10 @@ void main() async {
   // navigation. A protected merchant URL must never skip session restoration.
   Uri? merchantWebLocation;
   Widget initialHome;
-    if (kIsWeb && webStoreParams != null && webStoreParams.slug.isNotEmpty) {
+    if (kIsWeb && feedbackToken != null && feedbackToken.isNotEmpty) {
+      await _initializePublicStorefrontServices();
+      initialHome = CustomerFeedbackWebScreen(token: feedbackToken);
+    } else if (kIsWeb && webStoreParams != null && webStoreParams.slug.isNotEmpty) {
       await _initializePublicStorefrontServices();
       initialHome = CustomerStorefrontScreen(
         slug: webStoreParams.slug,
@@ -305,6 +311,15 @@ class _ApnaPosAppState extends State<ApnaPosApp> {
       );
     }
     final uri = Uri.tryParse(name ?? '');
+    final fbToken = uri == null
+        ? null
+        : parseFeedbackRouteToken(uri, isWeb: true);
+    if (fbToken != null && fbToken.isNotEmpty) {
+      return MaterialPageRoute(
+        builder: (_) => CustomerFeedbackWebScreen(token: fbToken),
+        settings: settings,
+      );
+    }
     final storefront = uri == null
         ? null
         : parseStorefrontRoute(uri, isWeb: true);

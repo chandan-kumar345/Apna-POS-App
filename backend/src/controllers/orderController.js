@@ -156,6 +156,19 @@ class OrderController {
     }
   }
 
+  async markKotPrinted(req, res, next) {
+    try {
+      const order = await orderService.markKotPrinted(
+        req.businessId,
+        req.params.id,
+        req.body || {}
+      );
+      return ApiResponse.success(res, { order }, 'KOT quantities synchronized');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async deleteOrder(req, res, next) {
     try {
       const result = await orderService.deleteOrder(req.businessId, req.params.id, req.user);

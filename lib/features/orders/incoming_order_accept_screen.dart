@@ -29,6 +29,7 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
   final String orderType;
   final String deliveryAddress;
   final String? tableNumber;
+  final String notes;
   final List<Map<String, dynamic>> items;
   final DateTime createdAt;
   final String source;
@@ -48,6 +49,7 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
     this.orderType = 'takeaway',
     this.deliveryAddress = '',
     this.tableNumber,
+    this.notes = '',
     this.items = const [],
     required this.createdAt,
     this.source = 'whatsapp',
@@ -103,6 +105,7 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
     String? orderType,
     String? deliveryAddress,
     String? tableNumber,
+    String? notes,
     dynamic itemsPayload,
     DateTime? createdAt,
     String? source,
@@ -230,6 +233,7 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
               orderType: orderType ?? 'takeaway',
               deliveryAddress: deliveryAddress ?? '',
               tableNumber: tableNumber,
+              notes: notes ?? '',
               items: parsedItems,
               createdAt: effectiveCreatedAt,
               source: source ?? 'whatsapp',
@@ -319,6 +323,14 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
 
     final tableNumber = IncomingOrderPayload.tableNumber(data);
     final deliveryAddress = (data['deliveryAddress'] ?? '').toString();
+    final notes = (data['notes'] ??
+            data['specialInstructions'] ??
+            data['deliveryInstructions'] ??
+            data['kitchenNotes'] ??
+            data['remarks'] ??
+            '')
+        .toString()
+        .trim();
 
     final orderType = (tableNumber != null && tableNumber.trim().isNotEmpty)
         ? 'dineIn'
@@ -362,6 +374,7 @@ class IncomingOrderAcceptScreen extends StatefulWidget {
       orderType: orderType,
       deliveryAddress: deliveryAddress,
       tableNumber: tableNumber,
+      notes: notes,
       itemsPayload: itemsPayload,
       createdAt: createdAt,
       source: source,
@@ -758,6 +771,9 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
         customerPhone: widget.customerPhone.isNotEmpty
             ? widget.customerPhone
             : existing.customerPhone,
+        notes: widget.notes.trim().isNotEmpty
+            ? widget.notes.trim()
+            : existing.notes,
       );
       _db.upsertOrderLocally(updated);
       return updated;
@@ -822,6 +838,7 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
       customerPhone: widget.customerPhone,
       deliveryAddress: widget.deliveryAddress,
       tableNumber: tableNum,
+      notes: widget.notes.trim().isNotEmpty ? widget.notes.trim() : null,
       orderType: resolvedType,
       status: targetStatus,
       items: cartItems,
@@ -945,6 +962,12 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
             phone: updatedOrder.customerPhone ?? '',
           );
         }
+        if ((updatedOrder.notes ?? '').trim().isNotEmpty) {
+          _db.setLiveOrderNote(targetTbl.name, updatedOrder.notes!.trim(), notify: false);
+          if (cleanTableRef != targetTbl.name) {
+            _db.setLiveOrderNote(cleanTableRef, updatedOrder.notes!.trim(), notify: false);
+          }
+        }
         _db.notifyListeners();
       }
 
@@ -962,6 +985,18 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
           restaurant: _db.restaurant,
         );
       } catch (_) {}
+
+      if (kotPrinted && _isTableOrder && tableRef != null && tableRef.trim().isNotEmpty) {
+        for (final item in updatedOrder.items) {
+          item.kotQuantity = item.quantity;
+        }
+        _db.markOrderKotPrintedLocal(
+          updatedOrder.id,
+          orderNumber: updatedOrder.orderNumber,
+          items: updatedOrder.items,
+          kotNumber: updatedOrder.kotNumber > 0 ? updatedOrder.kotNumber : 1,
+        );
+      }
 
       // Update Firestore Storefront Order Status
       try {
@@ -1263,13 +1298,21 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
           : foodType.isEmpty
           ? null
           : !(foodType.contains('non') || foodType == 'egg');
+      final itemName = (item['name'] ?? raw['name'] ?? 'Item').toString();
+      final rawNote =
+          (raw['note'] ?? raw['notes'] ?? item['note'] ?? item['notes'] ?? '')
+              .toString()
+              .trim();
+      final cleanNote = CartItemModel.normalizeDisplayNote(
+            rawNote,
+            itemName: itemName,
+            variantName: variant,
+          ) ??
+          '';
       return IncomingOrderLine(
-        name: (item['name'] ?? raw['name'] ?? 'Item').toString(),
+        name: itemName,
         variant: variant,
-        note:
-            (raw['note'] ?? raw['notes'] ?? item['note'] ?? item['notes'] ?? '')
-                .toString()
-                .trim(),
+        note: cleanNote,
         quantity: quantity,
         unitPrice: _resolveItemPrice(raw, item, quantity),
         isVeg: isVeg,
@@ -1285,6 +1328,7 @@ class _IncomingOrderAcceptScreenState extends State<IncomingOrderAcceptScreen> {
         customerName: widget.customerName,
         customerPhone: _formatPhone(widget.customerPhone),
         address: widget.deliveryAddress,
+        notes: widget.notes,
         orderType: widget.orderType,
         source: widget.source,
         isPaid: widget.isPaid,

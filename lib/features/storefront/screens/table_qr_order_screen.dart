@@ -91,9 +91,9 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
   CustomerOrderTrackingModel? get _activeTableOrder {
     final latestById = <String, CustomerOrderTrackingModel>{};
     for (final candidate in <CustomerOrderTrackingModel>[
-      ..._orders.reversed,
       ?_receipt,
       ?_appendToOrder,
+      ..._orders.reversed,
     ]) {
       final existing = latestById[candidate.orderId];
       if (existing == null) {
@@ -109,7 +109,12 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
           existingTerminal == CustomerOrderStatus.cancelled ||
           existing.paymentStatus.trim().toLowerCase() == 'paid';
       if (isExistingDone && !isCandidateDone) continue;
-      if (isCandidateDone || candidate.items.length >= existing.items.length) {
+      final candidateQty = candidate.items.fold<int>(0, (s, i) => s + i.quantity);
+      final existingQty = existing.items.fold<int>(0, (s, i) => s + i.quantity);
+      if (isCandidateDone ||
+          candidate.items.length > existing.items.length ||
+          candidateQty > existingQty ||
+          candidate.grandTotal > existing.grandTotal + 0.01) {
         latestById[candidate.orderId] = candidate;
       }
     }
@@ -1907,16 +1912,33 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
     if (_loadingOrders) return;
     setState(() => _loadingOrders = true);
     try {
-      final history = await CustomerStorefrontApiService().orderHistory(
+      final api = CustomerStorefrontApiService();
+      final history = await api.orderHistory(
         _data.restaurant.id,
       );
       if (!mounted) return;
+      final candidates = history.isNotEmpty
+          ? List<CustomerOrderTrackingModel>.from(history)
+          : <CustomerOrderTrackingModel>[?_receipt];
+      for (int i = 0; i < candidates.length; i++) {
+        final item = candidates[i];
+        final st = CustomerOrderStatus.resolve({'status': item.status});
+        final isOpen = st != CustomerOrderStatus.completed &&
+            st != CustomerOrderStatus.cancelled;
+        if (isOpen && item.orderId.isNotEmpty) {
+          final live = await api.refreshOrderTracking(item, _data.restaurant);
+          if (live != null) {
+            candidates[i] = live;
+          }
+        }
+      }
+      if (!mounted) return;
       setState(() {
-        if (history.isNotEmpty) {
-          _orders = history;
-          _receipt = history.first;
+        if (candidates.isNotEmpty) {
+          _orders = candidates;
+          _receipt = candidates.first;
           if (_appendToOrder != null) {
-            final updatedAppend = history
+            final updatedAppend = candidates
                 .where((o) => o.orderId == _appendToOrder!.orderId)
                 .firstOrNull;
             if (updatedAppend != null) {
@@ -1927,8 +1949,6 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
               _appendToOrder = done ? null : updatedAppend;
             }
           }
-        } else if (_receipt != null && _orders.isEmpty) {
-          _orders = [_receipt!];
         }
       });
     } catch (_) {
@@ -2058,14 +2078,19 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '$totalQty ${totalQty == 1 ? 'item' : 'items'} • ${order.paymentMethod}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: _ink,
+                    Expanded(
+                      child: Text(
+                        '$totalQty ${totalQty == 1 ? 'item' : 'items'} • ${order.paymentMethod}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _ink,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       _money(order.grandTotal),
                       style: const TextStyle(
@@ -2076,6 +2101,57 @@ class _TableQrOrderScreenState extends State<TableQrOrderScreen> {
                     ),
                   ],
                 ),
+                if (!isCancelled &&
+                    resolved != CustomerOrderStatus.completed &&
+                    order.paymentStatus.trim().toLowerCase() != 'paid') ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => _track(order),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _ink,
+                            side: const BorderSide(color: _border),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: const Text(
+                            'Track Order',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              _appendToOrder = order;
+                              _receipt = order;
+                              _page = _Page.menu;
+                            });
+                          },
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text(
+                            'Add New Item',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _blue,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           );

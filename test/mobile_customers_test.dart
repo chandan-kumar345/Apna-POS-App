@@ -272,7 +272,8 @@ void main() {
       expect(find.text('142 numbers'), findsOneWidget);
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Campaigns'), findsOneWidget);
-      expect(find.text('More'), findsOneWidget);
+      expect(find.text('Feedback'), findsOneWidget);
+      expect(find.text('More'), findsNothing);
       await capture(t, 'customers-groups');
       await t.enterText(find.byType(TextField), 'VIP');
       await t.pumpAndSettle();
@@ -291,8 +292,8 @@ void main() {
     expect(find.text('Create your first customer group'), findsOneWidget);
     expect(find.text('0 groups'), findsOneWidget);
     api.failGroups = true;
-    await tap(t, 'More');
-    await tap(t, 'Refresh customers and groups');
+    await t.tap(find.byTooltip('Refresh customers and groups'));
+    await t.pumpAndSettle();
     expect(
       find.text('Could not load your groups. Please retry.'),
       findsOneWidget,
@@ -368,7 +369,7 @@ void main() {
     'creates a group from entered unique valid numbers and refreshes the list',
     (t) async {
       await open(t, MobileCustomersScreen(api: api, options: options));
-      await tap(t, '+ Create group');
+      await tap(t, 'Create group');
       expect(find.text('Build your customer group'), findsOneWidget);
       await enter(t, 'group-title', 'Weekend offers 2');
       await enter(
@@ -607,7 +608,7 @@ void main() {
           scale: 1.15,
         );
         expect(t.takeException(), isNull);
-        await tap(t, '+ Create group');
+        await tap(t, 'Create group');
         await enter(t, 'group-title', 'My customer group');
         await enter(t, 'group-numbers', '+919876500001');
         t.testTextInput.hide();

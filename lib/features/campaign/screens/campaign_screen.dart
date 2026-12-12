@@ -1,8 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../feedback/screens/feedback_hub_screen.dart';
 import '../mobile/mobile_campaign_dashboard.dart';
 import '../mobile/mobile_customers_screen.dart';
-import '../web/web_campaign_portal_screen.dart';
 
 class CampaignScreen extends StatefulWidget {
   final VoidCallback? onBack;
@@ -17,12 +16,14 @@ class CampaignScreen extends StatefulWidget {
 class _CampaignScreenState extends State<CampaignScreen> {
   late int _activeTab;
   late bool _customersActivated;
+  late bool _feedbackActivated;
 
   @override
   void initState() {
     super.initState();
     _activeTab = widget.initialTabIndex;
     _customersActivated = _activeTab == 1;
+    _feedbackActivated = _activeTab == 2;
   }
 
   @override
@@ -32,8 +33,17 @@ class _CampaignScreenState extends State<CampaignScreen> {
       setState(() {
         _activeTab = widget.initialTabIndex;
         if (_activeTab == 1) _customersActivated = true;
+        if (_activeTab == 2) _feedbackActivated = true;
       });
     }
+  }
+
+  void _openTab(int index) {
+    setState(() {
+      if (index == 1) _customersActivated = true;
+      if (index == 2) _feedbackActivated = true;
+      _activeTab = index;
+    });
   }
 
   @override
@@ -41,20 +51,30 @@ class _CampaignScreenState extends State<CampaignScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final content = IndexedStack(
-          index: _activeTab.clamp(0, 1),
+          index: _activeTab.clamp(0, 2),
           children: [
             MobileCampaignDashboard(
               onBack: widget.onBack,
-              onNavigateToCustomers: () => setState(() {
-                _customersActivated = true;
-                _activeTab = 1;
-              }),
+              onNavigateToCustomers: () => _openTab(1),
+              onNavigateToFeedback: () => _openTab(2),
             ),
             if (_customersActivated)
               MobileCustomersScreen(
                 onBack: widget.onBack,
                 showHeader: false,
-                onNavigateToCampaigns: () => setState(() => _activeTab = 0),
+                onNavigateToCampaigns: () => _openTab(0),
+                onNavigateToFeedback: () => _openTab(2),
+              )
+            else
+              const SizedBox.shrink(),
+            if (_feedbackActivated)
+              FeedbackHubScreen(
+                showBottomNav: true,
+                onHome: widget.onBack ??
+                    () => Navigator.of(context).maybePop(),
+                onCampaigns: () => _openTab(0),
+                onCustomers: () => _openTab(1),
+                onBack: () => _openTab(0),
               )
             else
               const SizedBox.shrink(),

@@ -9,6 +9,7 @@ const Business = require('../models/Business');
 const PrintLog = require('../models/PrintLog');
 const notificationService = require('./notificationService');
 const loyaltyService = require('./loyaltyService');
+const feedbackService = require('./feedbackService');
 const tableService = require('./tableService');
 const socketService = require('./socketService');
 const inventoryService = require('./inventoryService');
@@ -85,6 +86,186 @@ class OrderService {
     const random = Math.floor(1000 + Math.random() * 9000);
     const dateStr = new Date().toISOString().slice(2, 10).replace(/-/g, '');
     return `ORD-${dateStr}-${random}`;
+  }
+
+  _mapOrderItems(items = [], existingItems = []) {
+    const existingList = Array.isArray(existingItems) ? existingItems : [];
+    return (Array.isArray(items) ? items : []).map((i) => {
+      const qty = Math.max(1, Number(i.quantity) || 1);
+      const rawPid = (i.productId || '').toString().trim();
+      const validPid = rawPid.length === 24 ? rawPid : undefined;
+      const itemName = String(i.name || '').trim();
+      const itemNote = String(i.note || '').trim();
+      const hasExplicitKot =
+        i.kotQuantity !== undefined &&
+        i.kotQuantity !== null &&
+        Number.isFinite(Number(i.kotQuantity));
+      let resolvedKotQty = 0;
+      if (hasExplicitKot) {
+        resolvedKotQty = Math.max(0, Math.min(qty, Number(i.kotQuantity)));
+      } else {
+        const matchedExisting = existingList.find((ex) => {
+          const exPid = ex.productId ? String(ex.productId) : '';
+          if (validPid && exPid && validPid === exPid && String(ex.note || '').trim() === itemNote) {
+            return true;
+          }
+          return (
+            String(ex.name || '').trim().toLowerCase() === itemName.toLowerCase() &&
+            String(ex.note || '').trim() === itemNote
+          );
+        });
+        if (matchedExisting && Number.isFinite(Number(matchedExisting.kotQuantity))) {
+          resolvedKotQty = Math.max(0, Math.min(qty, Number(matchedExisting.kotQuantity)));
+        }
+      }
+      return {
+        productId: validPid,
+        name: itemName,
+        price: Number(i.price) || 0,
+        quantity: qty,
+        kotQuantity: resolvedKotQty,
+        foodType: (i.foodType || 'veg').toString().toLowerCase().replace('-', '_'),
+        note: itemNote,
+      };
+    });
+  }
+
+  _markInitialKotOnPreparing(order) {
+    if (!order) return;
+    if (order.kotStatus === 'not_sent') {
+      order.kotStatus = 'sent';
+    }
+    if ((Number(order.kotNumber) || 0) === 0) {
+      order.kotNumber = 1;
+    }
+    if (
+      Array.isArray(order.items) &&
+      order.items.length > 0 &&
+      order.items.every((item) => (Number(item.kotQuantity) || 0) === 0)
+    ) {
+      order.items.forEach((item) => {
+        item.kotQuantity = Math.max(1, Number(item.quantity) || 1);
+      });
+    }
+  }
+
+  async _syncRunningTableAndEmitUpdate(businessId, order, { isKot = false, fallbackStartTime = null } = {}) {
+    if (!order) return;
+    const bId = businessId ? businessId.toString() : order.businessId?.toString();
+    if (!bId) return;
+
+    if (order.orderType === 'dineIn' && order.tableNumber) {
+      const tQuery = this._getTableQuery(bId, order.tableNumber);
+      const existingTable = await Table.findOne(tQuery);
+      const alreadyRunningKot =
+        existingTable &&
+        (existingTable.status === 'runningKot' || existingTable.status === 'running_kot');
+      const tableStatus = isKot || order.status === 'preparing' || alreadyRunningKot
+        ? 'runningKot'
+        : 'occupied';
+
+      let resolvedStart = existingTable?.occupiedSince;
+      if (!resolvedStart && fallbackStartTime) {
+        const parsed = new Date(fallbackStartTime);
+        if (!isNaN(parsed.getTime())) resolvedStart = parsed;
+      }
+      if (!resolvedStart && order.createdAt) {
+        const parsedOrderCreated = new Date(order.createdAt);
+        if (!isNaN(parsedOrderCreated.getTime())) resolvedStart = parsedOrderCreated;
+      }
+      if (!resolvedStart) resolvedStart = new Date();
+
+      await Table.findOneAndUpdate(tQuery, {
+        $set: {
+          status: tableStatus,
+          currentOrderId: order._id,
+          currentOrderNumber: order.orderNumber,
+          currentOrderTotal: Number(order.totalAmount) || 0,
+          activeItemCount: Array.isArray(order.items) ? order.items.length : 0,
+          occupiedSince: resolvedStart,
+        },
+      });
+      tableService.emitTableUpdateForTable(bId, order.tableNumber);
+    }
+
+    try {
+      const orderJson = order.toJSON ? order.toJSON() : order;
+      socketService.emitOrderUpdated(bId, {
+        orderId: order._id.toString(),
+        orderNumber: order.orderNumber,
+        tableNumber: order.tableNumber || '',
+        status: order.status,
+        paymentStatus: order.paymentStatus || 'pending',
+        isPaid: Boolean(order.isPaid),
+        kotNumber: order.kotNumber || 0,
+        subtotal: Number(order.subtotal) || 0,
+        discountAmount: Number(order.discountAmount) || 0,
+        taxAmount: Number(order.taxAmount) || 0,
+        totalAmount: Number(order.totalAmount) || 0,
+        items: orderJson.items || order.items || [],
+        order: orderJson,
+      });
+    } catch (sockErr) {
+      console.warn('[OrderService] _syncRunningTableAndEmitUpdate warning:', sockErr.message);
+    }
+  }
+
+  async markKotPrinted(businessId, orderId, { items = [], kotNumber = null } = {}) {
+    let order = null;
+    if (mongoose.Types.ObjectId.isValid(orderId)) {
+      order = await Order.findOne({ _id: orderId, businessId });
+    }
+    if (!order) {
+      order = await Order.findOne({
+        businessId,
+        $or: [
+          { clientSyncId: orderId },
+          { localOrderId: orderId },
+          { orderNumber: orderId },
+        ],
+      });
+    }
+    if (!order) {
+      throw ApiError.notFound('Order not found');
+    }
+
+    const incomingList = Array.isArray(items) ? items : [];
+    for (const existing of order.items || []) {
+      const qty = Math.max(1, Number(existing.quantity) || 1);
+      if (incomingList.length > 0) {
+        const match = incomingList.find((inc) => {
+          const incPid = inc.productId ? String(inc.productId) : '';
+          const exPid = existing.productId ? String(existing.productId) : '';
+          if (incPid && exPid && incPid === exPid && String(inc.note || '').trim() === String(existing.note || '').trim()) {
+            return true;
+          }
+          return (
+            String(inc.name || '').trim().toLowerCase() === String(existing.name || '').trim().toLowerCase() &&
+            String(inc.note || '').trim() === String(existing.note || '').trim()
+          );
+        });
+        if (match && Number.isFinite(Number(match.kotQuantity))) {
+          existing.kotQuantity = Math.max(
+            Number(existing.kotQuantity) || 0,
+            Math.min(qty, Number(match.kotQuantity))
+          );
+        }
+      } else {
+        existing.kotQuantity = qty;
+      }
+    }
+
+    order.kotStatus = 'printed';
+    if (kotNumber != null && Number.isFinite(Number(kotNumber))) {
+      order.kotNumber = Math.max(Number(order.kotNumber) || 0, Number(kotNumber));
+    } else {
+      order.kotNumber = Math.max(1, Number(order.kotNumber) || 0);
+    }
+    await order.save();
+    await this._syncRunningTableAndEmitUpdate(businessId, order, {
+      isKot: order.status === 'preparing',
+    });
+    return order;
   }
 
   async generatePosOrder(businessId, rawData) {
@@ -164,14 +345,7 @@ class OrderService {
           existingOrder.totalAmount = Number(rawData.totalAmount);
         }
         if (Array.isArray(rawData.items) && rawData.items.length > 0) {
-          existingOrder.items = rawData.items.map((i) => ({
-            productId: i.productId && i.productId.length === 24 ? i.productId : undefined,
-            name: i.name,
-            price: Number(i.price) || 0,
-            quantity: Number(i.quantity) || 1,
-            foodType: (i.foodType || 'veg').toString().toLowerCase().replace('-', '_'),
-            note: i.note || '',
-          }));
+          existingOrder.items = this._mapOrderItems(rawData.items, existingOrder.items);
         }
         await existingOrder.save();
 
@@ -214,6 +388,7 @@ class OrderService {
         if (existingOrder.customerPhone) {
           loyaltyService.awardPointsForCompletedOrder(businessId, existingOrder).catch(err => console.warn('[OrderService] awardPointsForCompletedOrder error:', err.message));
         }
+        feedbackService.triggerPostBillingFeedback(businessId, existingOrder).catch(err => console.warn('[OrderService] triggerPostBillingFeedback error:', err.message));
 
         return {
           order: existingOrder,
@@ -246,18 +421,34 @@ class OrderService {
 
       // If order is still running / pending and items were updated
       if (Array.isArray(rawData.items) && rawData.items.length > 0) {
-        existingOrder.items = rawData.items.map((i) => ({
-          productId: i.productId && i.productId.length === 24 ? i.productId : undefined,
-          name: i.name,
-          price: Number(i.price) || 0,
-          quantity: Number(i.quantity) || 1,
-          foodType: (i.foodType || 'veg').toString().toLowerCase().replace('-', '_'),
-          note: i.note || '',
-        }));
-        if (rawData.totalAmount !== undefined) {
-          existingOrder.totalAmount = Number(rawData.totalAmount);
+        const isKotUpdate = Boolean(rawData.isKOT || rawData.isKot ||
+          (rawData.paymentMethod || rawData.paymentMode || '').toString().toLowerCase().includes('kot'));
+        existingOrder.items = this._mapOrderItems(rawData.items, existingOrder.items);
+        if (rawData.subtotal !== undefined) existingOrder.subtotal = Number(rawData.subtotal);
+        if (rawData.discountAmount !== undefined) existingOrder.discountAmount = Number(rawData.discountAmount);
+        if (rawData.taxAmount !== undefined) existingOrder.taxAmount = Number(rawData.taxAmount);
+        if (rawData.cgst !== undefined) existingOrder.cgst = Number(rawData.cgst);
+        if (rawData.sgst !== undefined) existingOrder.sgst = Number(rawData.sgst);
+        if (rawData.igst !== undefined) existingOrder.igst = Number(rawData.igst);
+        if (rawData.tipAmount !== undefined) existingOrder.tipAmount = Number(rawData.tipAmount);
+        if (rawData.totalAmount !== undefined) existingOrder.totalAmount = Number(rawData.totalAmount);
+        if (rawData.status && rawData.status !== 'pending') existingOrder.status = rawData.status;
+        if (rawData.notes !== undefined || rawData.remarks !== undefined) {
+          existingOrder.notes = (rawData.notes ?? rawData.remarks ?? '').toString().trim();
+        }
+        if (isKotUpdate) {
+          if (existingOrder.status === 'pending' || existingOrder.status === 'ready') {
+            existingOrder.status = 'preparing';
+          }
+          existingOrder.kotStatus = rawData.kotStatus || 'sent';
+          if (rawData.kotNumber != null) {
+            existingOrder.kotNumber = Number(rawData.kotNumber) || existingOrder.kotNumber || 1;
+          } else {
+            existingOrder.kotNumber = Math.max(1, Number(existingOrder.kotNumber) || 0);
+          }
         }
         await existingOrder.save();
+        await this._syncRunningTableAndEmitUpdate(businessId, existingOrder, { isKot: isKotUpdate });
       }
 
       return {
@@ -342,7 +533,7 @@ class OrderService {
     if (items.length === 0) {
       const fallbackPrice = Number(rawData.totalAmount) || Number(rawData.subtotal) || 1;
       items = [{
-        name: (rawData.notes && rawData.notes.trim().isNotEmpty) ? rawData.notes.trim() : 'Order Item',
+        name: (typeof rawData.notes === 'string' && rawData.notes.trim()) ? rawData.notes.trim() : 'Order Item',
         price: fallbackPrice,
         quantity: 1,
         foodType: 'veg',
@@ -443,15 +634,11 @@ class OrderService {
     });
 
     if (existingConflict) {
-      existingConflict.status = status;
-      existingConflict.items = items.map((i) => ({
-        productId: i.productId && i.productId.length === 24 ? i.productId : undefined,
-        name: i.name,
-        price: Number(i.price) || 0,
-        quantity: Number(i.quantity) || 1,
-        foodType: (i.foodType || 'veg').toString().toLowerCase().replace('-', '_'),
-        note: i.note || '',
-      }));
+      const nextStatus = status === 'pending' && ['preparing', 'ready'].includes(existingConflict.status)
+        ? existingConflict.status
+        : status;
+      existingConflict.status = nextStatus;
+      existingConflict.items = this._mapOrderItems(items, existingConflict.items);
       existingConflict.subtotal = subtotal;
       existingConflict.discountAmount = discountAmount;
       if (rawData.couponCode != null) {
@@ -467,6 +654,15 @@ class OrderService {
       if (rawData.paymentMethod) existingConflict.paymentMethod = rawData.paymentMethod;
       if (rawData.customerName) existingConflict.customerName = rawData.customerName;
       if (rawData.customerPhone) existingConflict.customerPhone = rawData.customerPhone;
+      if (rawData.notes !== undefined || rawData.remarks !== undefined) {
+        existingConflict.notes = (rawData.notes ?? rawData.remarks ?? '').toString().trim();
+      }
+      if (isKotOrder) {
+        existingConflict.kotStatus = rawData.kotStatus || 'sent';
+        existingConflict.kotNumber = rawData.kotNumber != null
+          ? (Number(rawData.kotNumber) || existingConflict.kotNumber || 1)
+          : Math.max(1, Number(existingConflict.kotNumber) || 0);
+      }
       if (staffId) existingConflict.staffId = staffId;
       if (staffName) existingConflict.staffName = staffName;
       if (staffRole) existingConflict.staffRole = staffRole;
@@ -476,6 +672,7 @@ class OrderService {
       if (cashierId) existingConflict.cashierId = cashierId;
       if (cashierName) existingConflict.cashierName = cashierName;
       await existingConflict.save();
+      await this._syncRunningTableAndEmitUpdate(businessId, existingConflict, { isKot: isKotOrder });
 
       return {
         order: existingConflict,
@@ -508,14 +705,7 @@ class OrderService {
       cashierId,
       cashierName,
       status,
-      items: items.map((i) => ({
-        productId: i.productId && i.productId.length === 24 ? i.productId : undefined,
-        name: i.name,
-        price: Number(i.price) || 0,
-        quantity: Number(i.quantity) || 1,
-        foodType: (i.foodType || 'veg').toString().toLowerCase().replace('-', '_'),
-        note: i.note || '',
-      })),
+      items: this._mapOrderItems(items),
       subtotal,
       discountAmount,
       taxAmount,
@@ -744,6 +934,7 @@ class OrderService {
       if (order.customerPhone) {
         loyaltyService.awardPointsForCompletedOrder(businessId, order).catch(err => console.warn('[OrderService] awardPointsForCompletedOrder error:', err.message));
       }
+      feedbackService.triggerPostBillingFeedback(businessId, order).catch(err => console.warn('[OrderService] triggerPostBillingFeedback error:', err.message));
     }
 
     // Broadcast real-time order state across all connected devices
@@ -934,7 +1125,11 @@ class OrderService {
       throw ApiError.notFound('Order not found');
     }
 
+    const previousStatus = order.status;
     order.status = status;
+    if (status === 'preparing' && previousStatus === 'pending') {
+      this._markInitialKotOnPreparing(order);
+    }
     if (status === 'completed') {
       order.completedAt = order.completedAt || new Date();
       order.paymentStatus = 'paid';
@@ -1059,6 +1254,9 @@ class OrderService {
     if (status === 'completed' && order.customerPhone) {
       loyaltyService.awardPointsForCompletedOrder(businessId, order).catch(err => console.warn('[OrderService.updateOrderStatus] awardPointsForCompletedOrder error:', err.message));
     }
+    if (status === 'completed') {
+      feedbackService.triggerPostBillingFeedback(businessId, order).catch(err => console.warn('[OrderService.updateOrderStatus] triggerPostBillingFeedback error:', err.message));
+    }
 
     try {
       if (status === 'completed') {
@@ -1127,6 +1325,7 @@ class OrderService {
 
     // 1. Update order status to 'preparing'
     order.status = 'preparing';
+    this._markInitialKotOnPreparing(order);
     if (!order.whatsappDetails) {
       order.whatsappDetails = {};
     }
@@ -1138,7 +1337,16 @@ class OrderService {
     }
     order = await Order.findOneAndUpdate(
       { _id: order._id, businessId, status: 'pending' },
-      { $set: { status: order.status, whatsappDetails: order.whatsappDetails, notes: order.notes } },
+      {
+        $set: {
+          status: order.status,
+          kotStatus: order.kotStatus,
+          kotNumber: order.kotNumber,
+          items: order.items,
+          whatsappDetails: order.whatsappDetails,
+          notes: order.notes,
+        },
+      },
       { new: true, runValidators: true }
     );
     if (!order) throw ApiError.badRequest('This order has already been handled on another device');
@@ -1148,7 +1356,11 @@ class OrderService {
       socketService.emitOrderUpdated(businessId, {
         orderId: order._id.toString(),
         orderNumber: order.orderNumber,
+        tableNumber: order.tableNumber || '',
         status: order.status,
+        kotNumber: order.kotNumber || 0,
+        items: order.items || [],
+        totalAmount: order.totalAmount || 0,
         order: order.toJSON ? order.toJSON() : order,
       });
       socketService.emitWhatsAppOrderAccepted(businessId, {
@@ -1429,6 +1641,7 @@ class OrderService {
 
       // Award Loyalty points
       loyaltyService.awardPointsForCompletedOrder(businessId, order).catch(err => console.warn('[OrderService] awardPointsForCompletedOrder error:', err.message));
+      feedbackService.triggerPostBillingFeedback(businessId, order).catch(err => console.warn('[OrderService.payOrder] triggerPostBillingFeedback error:', err.message));
     }
 
     return { order, sale };
@@ -1532,7 +1745,7 @@ class OrderService {
     if (items.length === 0) {
       const fallbackPrice = Number(rawData.totalAmount) || Number(rawData.subtotal) || 1;
       items = [{
-        name: (rawData.notes && rawData.notes.trim().isNotEmpty) ? rawData.notes.trim() : 'Order Item',
+        name: (typeof rawData.notes === 'string' && rawData.notes.trim()) ? rawData.notes.trim() : 'Order Item',
         price: fallbackPrice,
         quantity: 1,
         foodType: 'veg',
@@ -1565,16 +1778,8 @@ class OrderService {
     const staffRole = (rawData.staffRole || rawData.role || '').toString().trim();
     const servedBy = (rawData.servedBy || staffName || '').toString().trim();
 
-    const formattedItems = items.map((i) => ({
-      productId: i.productId && i.productId.length === 24 ? i.productId : undefined,
-      name: i.name,
-      price: Number(i.price) || 0,
-      quantity: Number(i.quantity) || 1,
-      foodType: (i.foodType || 'veg').toString().toLowerCase().replace('-', '_'),
-      note: i.note || '',
-    }));
-
     let order = existingOrder;
+    const formattedItems = this._mapOrderItems(items, order?.items || []);
     const couponFields = rawData.couponCode == null ? {} : {
       couponCode: rawData.couponCode, couponDiscount: Number(rawData.couponDiscount) || 0,
     };
@@ -1619,7 +1824,7 @@ class OrderService {
       if (existingConflict) {
         order = existingConflict;
         Object.assign(order, couponFields);
-        order.items = formattedItems;
+        order.items = this._mapOrderItems(items, existingConflict.items);
         order.subtotal = subtotal;
         order.discountAmount = discountAmount;
         order.taxAmount = taxAmount;
@@ -1658,6 +1863,7 @@ class OrderService {
           staffRole,
           servedBy,
           status: rawData.status || 'pending',
+          orderSource: rawData.orderSource || 'pos',
           paymentStatus: 'pending',
           paymentMethod: 'unpaid',
           items: formattedItems,
@@ -1679,38 +1885,10 @@ class OrderService {
       }
     }
 
-    // Keep table occupied if dineIn (maintain runningKot if KOT is already running)
-    if (order.orderType === 'dineIn' && order.tableNumber) {
-      const tQuery = this._getTableQuery(bId, order.tableNumber);
-      const existingTable = await Table.findOne(tQuery);
-      const tableStatus = (existingTable && (existingTable.status === 'runningKot' || existingTable.status === 'running_kot'))
-        ? 'runningKot'
-        : 'occupied';
-
-      let resolvedStart = existingTable?.occupiedSince;
-      const candidateTime = rawData.occupiedSince || rawData.createdAt || existingOrder?.createdAt;
-      if (!resolvedStart && candidateTime) {
-        const parsedCandidate = new Date(candidateTime);
-        if (!isNaN(parsedCandidate.getTime())) {
-          resolvedStart = parsedCandidate;
-        }
-      }
-      if (!resolvedStart) {
-        resolvedStart = new Date();
-      }
-
-      await Table.findOneAndUpdate(
-        tQuery,
-        {
-          $set: {
-            status: tableStatus,
-            currentOrderId: order._id,
-            occupiedSince: resolvedStart,
-          },
-        }
-      );
-      tableService.emitTableUpdateForTable(bId, order.tableNumber);
-    }
+    await this._syncRunningTableAndEmitUpdate(bId, order, {
+      isKot: order.status === 'preparing',
+      fallbackStartTime: rawData.occupiedSince || rawData.createdAt || existingOrder?.createdAt,
+    });
 
     // Determine printNumber sequence for this order
     const existingPrintsCount = await PrintLog.countDocuments({ businessId: bId, orderId: order._id });
@@ -1925,6 +2103,7 @@ class OrderService {
         { upsert: true }
       ).catch(() => {});
       loyaltyService.awardPointsForCompletedOrder(bId, order).catch(() => {});
+      feedbackService.triggerPostBillingFeedback(bId, order).catch(() => {});
     }
 
     try {
@@ -2206,6 +2385,7 @@ class OrderService {
 
       // Settle cashback redemption / earn award & send appropriate Utility WhatsApp template
       loyaltyService.awardPointsForCompletedOrder(bId, order).catch(err => console.warn('[OrderService.settleOrder] awardPointsForCompletedOrder error:', err.message));
+      feedbackService.triggerPostBillingFeedback(bId, order).catch(err => console.warn('[OrderService.settleOrder] triggerPostBillingFeedback error:', err.message));
     }
 
     // 5. Create final paid receipt PrintLog

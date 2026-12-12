@@ -372,4 +372,28 @@ describe('Save & eBill, Wallet, and WhatsApp Integration (/api/v1/ebill, /api/v1
       expect(statusRes.body.data.deliveryStatus).toBe('DELIVERED');
     });
   });
+
+  describe('6. eBill Receipt Formatting (No Bill No & IST Timing)', () => {
+    it('omits Bill No, shows Invoice #, and formats UTC createdAt in Asia/Kolkata', () => {
+      const ebillService = require('../src/services/ebillService');
+      const utcOrder = {
+        orderNumber: 'ORD-2026-00999',
+        createdAt: new Date('2026-12-12T14:05:31.000Z'),
+        customerName: 'Rahul Sharma',
+        tableNumber: 'T-02',
+        subtotal: 250,
+        discountAmount: 0,
+        taxAmount: 12.5,
+        totalAmount: 262.5,
+        paymentMethod: 'UPI',
+        items: [{ name: 'Paneer Tikka', price: 250, quantity: 1 }],
+      };
+
+      const receiptText = ebillService.generateReceiptText(utcOrder, businessA);
+      expect(receiptText).not.toMatch(/Bill No:/i);
+      expect(receiptText).toContain('Invoice: #INV-ORD-2026-00999');
+      expect(receiptText).toContain('12/12/2026');
+      expect(receiptText).toMatch(/07:35:31\s*pm/i);
+    });
+  });
 });

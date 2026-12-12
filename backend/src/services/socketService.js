@@ -404,11 +404,12 @@ class SocketService {
    * @param {string|mongoose.Types.ObjectId} businessId
    * @param {object} param1 { chat, message, targetUserId, ownerId }
    */
-  emitWhatsAppMessageReceived(businessId, { chat, message, targetUserId = null, ownerId = null }) {
+  emitWhatsAppMessageReceived(businessId, { chat, message, targetUserId = null, ownerId = null, notificationId = null }) {
     if (!this.io) return;
     const payload = {
       chat,
       message,
+      ...(notificationId ? { notificationId: notificationId.toString() } : {}),
       timestamp: new Date().toISOString(),
     };
 

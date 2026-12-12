@@ -14,6 +14,7 @@ class RawMaterialModel {
   final String inventoryMode; // 'automatic', 'manual'
   final bool isActive;
   final String notes;
+  final String imageUrl;
 
   RawMaterialModel({
     required this.id,
@@ -31,39 +32,61 @@ class RawMaterialModel {
     this.inventoryMode = 'automatic',
     this.isActive = true,
     this.notes = '',
+    this.imageUrl = '',
   });
 
   bool get isOutOfStock => currentStock <= 0;
   bool get isLowStock => currentStock > 0 && currentStock <= minimumStock;
-  double get valuation => currentStock * costPerBaseUnit;
+  bool get isInStock => currentStock > minimumStock;
+  String get stockStatusLabel => isOutOfStock
+      ? 'Out of Stock'
+      : isLowStock
+          ? 'Low Stock'
+          : 'In Stock';
+  double get valuation => (currentStock > 0 ? currentStock : 0.0) * costPerBaseUnit;
+
+  static String _fmtNum(double v, {int maxDecimals = 2}) {
+    if ((v - v.roundToDouble()).abs() < 0.005) {
+      return v.round().toString();
+    }
+    return v.toStringAsFixed(maxDecimals).replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+
+  String get compactStock {
+    if (baseUnit == 'g' && currentStock.abs() >= 1000) {
+      return '${_fmtNum(currentStock / 1000)} kg';
+    }
+    if (baseUnit == 'ml' && currentStock.abs() >= 1000) {
+      return '${_fmtNum(currentStock / 1000)} L';
+    }
+    return '${_fmtNum(currentStock)} $baseUnit';
+  }
 
   String get formattedStock {
     if (baseUnit == 'g') {
-      if (currentStock >= 1000) {
+      if (currentStock.abs() >= 1000) {
         final kg = currentStock / 1000;
-        return '${kg.toStringAsFixed(kg % 1 == 0 ? 0 : 2)} kg (${currentStock.toStringAsFixed(0)} g)';
+        return '${_fmtNum(kg)} kg (${_fmtNum(currentStock)} g)';
       }
-      return '${currentStock.toStringAsFixed(0)} g';
+      return '${_fmtNum(currentStock)} g';
     } else if (baseUnit == 'ml') {
-      if (currentStock >= 1000) {
+      if (currentStock.abs() >= 1000) {
         final l = currentStock / 1000;
-        return '${l.toStringAsFixed(l % 1 == 0 ? 0 : 2)} L (${currentStock.toStringAsFixed(0)} ml)';
+        return '${_fmtNum(l)} L (${_fmtNum(currentStock)} ml)';
       }
-      return '${currentStock.toStringAsFixed(0)} ml';
+      return '${_fmtNum(currentStock)} ml';
     }
-    return '${currentStock.toStringAsFixed(currentStock % 1 == 0 ? 0 : 1)} $baseUnit';
+    return '${_fmtNum(currentStock)} $baseUnit';
   }
 
   String get formattedMinStock {
     if (baseUnit == 'g' && minimumStock >= 1000) {
-      final kg = minimumStock / 1000;
-      return '${kg.toStringAsFixed(kg % 1 == 0 ? 0 : 1)} kg';
+      return '${_fmtNum(minimumStock / 1000)} kg';
     }
     if (baseUnit == 'ml' && minimumStock >= 1000) {
-      final l = minimumStock / 1000;
-      return '${l.toStringAsFixed(l % 1 == 0 ? 0 : 1)} L';
+      return '${_fmtNum(minimumStock / 1000)} L';
     }
-    return '${minimumStock.toStringAsFixed(minimumStock % 1 == 0 ? 0 : 1)} $baseUnit';
+    return '${_fmtNum(minimumStock)} $baseUnit';
   }
 
   Map<String, dynamic> toJson() => {
@@ -82,6 +105,7 @@ class RawMaterialModel {
         'inventoryMode': inventoryMode,
         'isActive': isActive,
         'notes': notes,
+        'imageUrl': imageUrl,
       };
 
   factory RawMaterialModel.fromJson(Map<String, dynamic> json) => RawMaterialModel(
@@ -100,6 +124,7 @@ class RawMaterialModel {
         inventoryMode: json['inventoryMode']?.toString() ?? 'automatic',
         isActive: json['isActive'] == null ? true : json['isActive'] as bool,
         notes: json['notes']?.toString() ?? '',
+        imageUrl: json['imageUrl']?.toString() ?? '',
       );
 
   RawMaterialModel copyWith({
@@ -118,6 +143,7 @@ class RawMaterialModel {
     String? inventoryMode,
     bool? isActive,
     String? notes,
+    String? imageUrl,
   }) {
     return RawMaterialModel(
       id: id ?? this.id,
@@ -135,6 +161,7 @@ class RawMaterialModel {
       inventoryMode: inventoryMode ?? this.inventoryMode,
       isActive: isActive ?? this.isActive,
       notes: notes ?? this.notes,
+      imageUrl: imageUrl ?? this.imageUrl,
     );
   }
 }

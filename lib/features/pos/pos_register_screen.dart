@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/database/database_service.dart';
@@ -134,6 +135,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   double _tipAmount = 0.0;
   double _additionalCharge = 0.0;
   String _additionalChargeLabel = 'Additional Charge';
+  String _orderNote = '';
   String _appliedCoupon = '';
   CouponModel? _appliedCouponModel;
   final TextEditingController _promoCodeController = TextEditingController();
@@ -254,14 +256,19 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       final effectiveDiscount = computedDiscountAmount;
 
       if (_cartItems.isNotEmpty) {
-        db.setLiveTableCart(draftKey, List.from(_cartItems),
-          total: currentSubtotal - effectiveDiscount.clamp(0, currentSubtotal));
+        db.setLiveTableCart(
+          draftKey,
+          List.from(_cartItems),
+          total: currentSubtotal - effectiveDiscount.clamp(0, currentSubtotal),
+          preserveLocalPosDraft: _selectedOrderType == OrderType.dineIn,
+        );
       } else {
         db.setLiveTableCart(draftKey, [], total: 0.0);
       }
 
       // Save customer info in draft
       db.setLiveCustomerInfo(draftKey, name: _customerName, phone: _customerPhone);
+      db.setLiveOrderNote(draftKey, _orderNote, notify: false);
 
       // Save delivery info in draft if delivery
       if (_selectedOrderType == OrderType.delivery) {
@@ -434,6 +441,166 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   String _deliveryPincode = '';
   String? _activeRunningOrderId;
   String? _activeRunningOrderNumber;
+  String? _lastSyncedRemoteOrderId;
+  String? _lastSyncedRemoteOrderSignature;
+
+  String _remoteOrderSignature(OrderModel order) => jsonEncode({
+        'id': order.id,
+        'status': order.status.name,
+        'total': order.totalAmount.toStringAsFixed(2),
+        'kotNumber': order.kotNumber,
+        'discount': order.discountAmount.toStringAsFixed(2),
+        'notes': order.notes ?? '',
+        'items': order.items
+            .map((i) => [
+                  i.item.productId,
+                  i.item.name.trim().toLowerCase(),
+                  i.quantity,
+                  i.kotQuantity,
+                  i.item.effectivePrice,
+                  i.note ?? '',
+                ])
+            .toList(),
+      });
+
+  void _bumpAllCartAndProductNotifiers() {
+    for (final notifier in _productQuantityChanges.values) {
+      notifier.value++;
+    }
+    _cartChanges.value++;
+  }
+
+  void _clearCartStateForSettledRemoteOrder() {
+    _cartItems.clear();
+    _resetDiscountAndPromoState();
+    _activeRunningOrderId = null;
+    _activeRunningOrderNumber = null;
+    _lastSyncedRemoteOrderId = null;
+    _lastSyncedRemoteOrderSignature = null;
+    _customerName = '';
+    _customerPhone = '';
+    _orderNote = '';
+    _deliveryAddress = '';
+    _deliveryLandmark = '';
+    _deliveryCity = '';
+    _deliveryState = '';
+    _deliveryPincode = '';
+  }
+
+  bool _syncActiveCartWithDb() {
+    if (_selectedOrderType != OrderType.dineIn ||
+        _selectedTable == null ||
+        _selectedTable!.trim().isEmpty) {
+      return false;
+    }
+
+    final tableName = _selectedTable!.trim();
+    final tbl = db.tables
+        .where((t) =>
+            isSameTable(t.name, tableName) ||
+            isSameTable(t.tableNumber.toString(), tableName) ||
+            isSameTable('T-${t.tableNumber}', tableName))
+        .firstOrNull;
+
+    final activeOrder = db.orders
+        .where((o) =>
+            (isSameTable(o.tableNumber, tableName) ||
+                (tbl != null &&
+                    (isSameTable(o.tableNumber, tbl.name) ||
+                        isSameTable(o.tableNumber, tbl.tableNumber.toString()) ||
+                        isSameTable(o.tableNumber, 'T-${tbl.tableNumber}') ||
+                        (tbl.currentOrderId != null &&
+                            (o.id == tbl.currentOrderId ||
+                                o.orderNumber == tbl.currentOrderId))))) &&
+            o.status != OrderStatus.completed &&
+            o.status != OrderStatus.cancelled)
+        .firstOrNull;
+
+    if (activeOrder == null) {
+      if (_lastSyncedRemoteOrderId != null || _activeRunningOrderId != null) {
+        final trackedId = _lastSyncedRemoteOrderId ?? _activeRunningOrderId;
+        final trackedOrder = db.orders
+            .where((o) => o.id == trackedId || o.orderNumber == trackedId)
+            .firstOrNull;
+        final wasClosed = trackedOrder != null &&
+            (trackedOrder.status == OrderStatus.completed ||
+                trackedOrder.status == OrderStatus.cancelled);
+        final tableFreed = tbl != null && tbl.status == TableStatus.free;
+        if (wasClosed || tableFreed) {
+          _clearCartStateForSettledRemoteOrder();
+          return true;
+        }
+      }
+      return false;
+    }
+
+    final sig = _remoteOrderSignature(activeOrder);
+    if (_activeRunningOrderId == activeOrder.id &&
+        _lastSyncedRemoteOrderId == activeOrder.id &&
+        _lastSyncedRemoteOrderSignature == sig) {
+      return false;
+    }
+
+    final liveCart = db.getLiveTableCart(tableName);
+    final List<CartItemModel> resolvedItems = liveCart.isNotEmpty
+        ? liveCart.map((i) => i.clone()).toList()
+        : activeOrder.items.map((i) => i.clone()).toList();
+
+    // If POS user added local items before any remote Table QR order existed on this table,
+    // keep those local unprinted additions merged on top of the incoming Table QR order.
+    if (_lastSyncedRemoteOrderId == null &&
+        _activeRunningOrderId == null &&
+        _cartItems.isNotEmpty) {
+      for (final localLine in _cartItems) {
+        if (!localLine.hasPendingKot) continue;
+        final alreadyIncluded = resolvedItems.any((r) =>
+            _cartLineMatchesMenuItem(r, localLine.item) &&
+            (r.note?.trim() ?? '') == (localLine.note?.trim() ?? '') &&
+            r.quantity >= localLine.quantity);
+        if (!alreadyIncluded) {
+          final matchIdx = resolvedItems.indexWhere((r) =>
+              _cartLineMatchesMenuItem(r, localLine.item) &&
+              (r.note?.trim() ?? '') == (localLine.note?.trim() ?? ''));
+          if (matchIdx >= 0) {
+            resolvedItems[matchIdx] = resolvedItems[matchIdx].copyWith(
+              quantity: resolvedItems[matchIdx].quantity + localLine.pendingKotQuantity,
+            );
+          } else {
+            resolvedItems.add(localLine.clone());
+          }
+        }
+      }
+    }
+
+    _cartItems
+      ..clear()
+      ..addAll(resolvedItems);
+    _activeRunningOrderId = activeOrder.id;
+    _activeRunningOrderNumber = activeOrder.orderNumber;
+    _lastSyncedRemoteOrderId = activeOrder.id;
+    _lastSyncedRemoteOrderSignature = sig;
+    if ((activeOrder.customerName ?? '').trim().isNotEmpty) {
+      _customerName = activeOrder.customerName!.trim();
+    }
+    if ((activeOrder.customerPhone ?? '').trim().isNotEmpty) {
+      _customerPhone = activeOrder.customerPhone!.trim();
+    }
+    if ((activeOrder.notes ?? '').trim().isNotEmpty) {
+      _orderNote = activeOrder.notes!.trim();
+    } else if (_orderNote.trim().isEmpty) {
+      final savedNote = db.getLiveOrderNote(tableName);
+      if (savedNote.isNotEmpty) _orderNote = savedNote;
+    }
+    final savedDiscount = db.getLiveTableDiscount(tableName) ??
+        (tbl != null ? db.getLiveTableDiscount(tbl.name) : null);
+    if (savedDiscount == null &&
+        _appliedCoupon.isEmpty &&
+        _discountInputValue <= 0 &&
+        activeOrder.discountAmount > 0) {
+      _discountAmount = activeOrder.discountAmount;
+    }
+    return true;
+  }
 
   String get _formattedDeliveryAddress {
     final parts = <String>[];
@@ -558,6 +725,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     if (visible && (!_tabIsVisible || _needsRefreshOnVisible)) {
       _needsRefreshOnVisible = false;
       _tabIsVisible = true;
+      if (_syncActiveCartWithDb()) {
+        _bumpAllCartAndProductNotifiers();
+      }
       if (mounted) setState(() {});
     } else {
       _tabIsVisible = visible;
@@ -631,6 +801,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   void _onDbChange() {
     _menuCatalogCacheDirty = true;
     if (!mounted) return;
+    final bool cartSynced = !_publishingCart && !db.isPublishingDraftChange
+        ? _syncActiveCartWithDb()
+        : false;
+    if (cartSynced) {
+      _bumpAllCartAndProductNotifiers();
+    }
     if (_tabIsVisible && !_publishingCart && !db.isPublishingDraftChange) {
       setState(() {});
     } else {
@@ -655,10 +831,15 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         _cartItems.addAll(db.getChotuDraftCart(table).map((item) => item.clone()));
         _activeRunningOrderId = activeOrder?.id;
         _activeRunningOrderNumber = activeOrder?.orderNumber;
+        _lastSyncedRemoteOrderId = activeOrder?.id;
+        _lastSyncedRemoteOrderSignature =
+            activeOrder != null ? _remoteOrderSignature(activeOrder) : null;
         _customerName = activeOrder?.customerName ?? '';
         _customerPhone = activeOrder?.customerPhone ?? '';
+        _orderNote = activeOrder?.notes?.trim() ?? '';
         _resetDiscountAndPromoState();
       });
+      _bumpAllCartAndProductNotifiers();
       return;
     }
 
@@ -696,6 +877,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       case 'CLEAR_CART':
         setState(() {
           _cartItems.clear();
+          _orderNote = '';
           _resetDiscountAndPromoState();
           _syncTableStatusWithCart();
         });
@@ -780,8 +962,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       _resetDiscountAndPromoState();
       _activeRunningOrderId = null;
       _activeRunningOrderNumber = null;
+      _lastSyncedRemoteOrderId = null;
+      _lastSyncedRemoteOrderSignature = null;
       _customerName = '';
       _customerPhone = '';
+      _orderNote = '';
       _deliveryAddress = '';
       _deliveryLandmark = '';
       _deliveryCity = '';
@@ -804,11 +989,20 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       ).firstOrNull;
 
       if (activeOrder != null && activeOrder.items.isNotEmpty) {
-        _cartItems.addAll(db.getLiveTableCart(tableName).map((i) => i.clone()));
+        final live = db.getLiveTableCart(tableName);
+        final resolvedItems = live.isNotEmpty
+            ? live.map((i) => i.clone()).toList()
+            : activeOrder.items.map((i) => i.clone()).toList();
+        _cartItems.addAll(resolvedItems);
         _activeRunningOrderId = activeOrder.id;
         _activeRunningOrderNumber = activeOrder.orderNumber;
+        _lastSyncedRemoteOrderId = activeOrder.id;
+        _lastSyncedRemoteOrderSignature = _remoteOrderSignature(activeOrder);
         _customerName = activeOrder.customerName ?? '';
         _customerPhone = activeOrder.customerPhone ?? '';
+        _orderNote = (activeOrder.notes ?? '').trim().isNotEmpty
+            ? activeOrder.notes!.trim()
+            : db.getLiveOrderNote(tableName);
       } else if (tbl == null || tbl.status != TableStatus.free) {
         final savedCart = db.getLiveTableCart(tableName);
         if (savedCart.isNotEmpty) {
@@ -825,6 +1019,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         if (savedCust != null) {
           _customerName = savedCust['name'] ?? '';
           _customerPhone = savedCust['phone'] ?? '';
+        }
+        final savedNote = db.getLiveOrderNote(tableName);
+        if (savedNote.isNotEmpty) {
+          _orderNote = savedNote;
         }
       } else {
         db.clearTableCartAndFree(tableName, syncToBackend: false);
@@ -860,11 +1058,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           : (_selectedOrderType == OrderType.dineIn && _selectedTable != null
               ? db.orders.where((o) =>
                   isSameTable(o.tableNumber, _selectedTable) &&
-                  (o.status == OrderStatus.pending || o.status == OrderStatus.preparing)
+                  (o.status == OrderStatus.pending || o.status == OrderStatus.preparing || o.status == OrderStatus.ready)
                 ).firstOrNull
               : db.orders.where((o) =>
                   o.orderType == _selectedOrderType &&
-                  (o.status == OrderStatus.pending || o.status == OrderStatus.preparing)
+                  (o.status == OrderStatus.pending || o.status == OrderStatus.preparing || o.status == OrderStatus.ready)
                 ).firstOrNull);
 
       if (_cartItems.isEmpty && activeOrder == null) {
@@ -921,9 +1119,12 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         orderType: _selectedOrderType,
         paymentMethod: 'KOT Pending',
         status: OrderStatus.preparing,
-        createdAt: activeOrder?.createdAt ?? tblForKot?.occupiedSince ?? DateTime.now().toIso8601String(),
+        createdAt: activeOrder?.createdAt ??
+            ((tblForKot != null && tblForKot.status != TableStatus.free) ? tblForKot.occupiedSince : null) ??
+            DateTime.now().toIso8601String(),
         customerName: _customerName,
         customerPhone: _customerPhone,
+        notes: _orderNote.trim().isNotEmpty ? _orderNote.trim() : null,
       );
 
       // OPEN KOT POPUP (Table status changes to Running KOT ONLY when Print KOT succeeds)
@@ -935,6 +1136,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         onPrintKot: (updatedOrder) async {
           await _flushCartEdits();
           if (!mounted) return;
+          final updatedKotNote = updatedOrder.notes?.trim() ?? '';
+          if (updatedKotNote != _orderNote.trim()) {
+            _orderNote = updatedKotNote;
+            _saveCurrentDraft();
+          }
           // Sync sent kotQuantity back to in-memory cart items
           for (int i = 0; i < _cartItems.length; i++) {
             final match = updatedOrder.items.where((ui) => ui.item.id == _cartItems[i].item.id || ui.item.name == _cartItems[i].item.name).firstOrNull;
@@ -966,8 +1172,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               existingOrderNumber: orderNumToUpdate,
               customerName: _customerName,
               customerPhone: _customerPhone,
+              notes: _orderNote.trim().isNotEmpty ? _orderNote.trim() : null,
+              forcePreparing: true,
             );
-            db.updateOrderStatus(newOrder.id, OrderStatus.preparing);
           } else {
             newOrder = await db.createOrder(
               items: _cartItems.map((i) => i.clone()).toList(),
@@ -984,6 +1191,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               status: OrderStatus.preparing,
               customerName: _customerName,
               customerPhone: _customerPhone,
+              notes: _orderNote.trim().isNotEmpty ? _orderNote.trim() : null,
             );
           }
           DatabaseService.registerPosOrderIdentifier(newOrder.id);
@@ -1012,9 +1220,15 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           setState(() {
             _activeRunningOrderId = newOrder.id;
             _activeRunningOrderNumber = newOrder.orderNumber;
+            _lastSyncedRemoteOrderId = newOrder.id;
+            final latest = db.orders
+                .where((o) => o.id == newOrder.id || o.orderNumber == newOrder.orderNumber)
+                .firstOrNull;
+            _lastSyncedRemoteOrderSignature =
+                _remoteOrderSignature(latest ?? newOrder);
           });
+          _bumpAllCartAndProductNotifiers();
           if (setStateModal != null) setStateModal(() {});
-          setState(() {});
         },
       ),
     );
@@ -1045,17 +1259,17 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         // Save live table cart total & items in DB so table card and view button can load it immediately
         db.setLiveTableCart(targetTable, _cartItems,
           total: cartTotal - _discountAmount.clamp(0, cartTotal), deferPersistence: deferPersistence,
-          notifyImmediately: !deferPersistence);
+          notifyImmediately: !deferPersistence, preserveLocalPosDraft: true);
 
         final tbl = db.tables.where((t) => isSameTable(t.name, targetTable)).firstOrNull;
         if (tbl != null) {
           final activeOrder = db.orders.where((o) =>
             isSameTable(o.tableNumber, targetTable) &&
-            (o.status == OrderStatus.pending || o.status == OrderStatus.preparing)
+            (o.status == OrderStatus.pending || o.status == OrderStatus.preparing || o.status == OrderStatus.ready)
           ).firstOrNull;
 
           if (activeOrder != null) {
-            final mapped = (activeOrder.status == OrderStatus.preparing || tbl.status == TableStatus.runningKot)
+            final mapped = (activeOrder.status == OrderStatus.preparing || activeOrder.status == OrderStatus.ready || tbl.status == TableStatus.runningKot)
                 ? TableStatus.runningKot
                 : TableStatus.occupied;
             if (tbl.status != mapped) {
@@ -1082,9 +1296,28 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     }
   }
 
+  bool _cartLineMatchesMenuItem(CartItemModel line, MenuItemModel item, {bool exactVariant = true}) {
+    if (line.item.id.isNotEmpty && line.item.id == item.id) return true;
+    if (!exactVariant && item.id.isNotEmpty && line.item.id.startsWith('${item.id}_var_')) {
+      return true;
+    }
+    final itemBasePid = item.productId.isNotEmpty ? item.productId : item.id;
+    final lineBasePid = line.item.productId.isNotEmpty ? line.item.productId : line.item.id;
+    final sameName = line.item.name.trim().toLowerCase() == item.name.trim().toLowerCase();
+    if (itemBasePid.isNotEmpty && lineBasePid == itemBasePid && sameName) {
+      return true;
+    }
+    if ((line.item.id.isEmpty || line.item.productId.isEmpty) &&
+        sameName &&
+        (line.item.effectivePrice - item.effectivePrice).abs() < 0.01) {
+      return true;
+    }
+    return false;
+  }
+
   void _addToCart(MenuItemModel item, {String? variantName, int quantity = 1}) {
     if (quantity <= 0) return;
-    final existingIndex = _cartItems.indexWhere((e) => e.item.id == item.id);
+    final existingIndex = _cartItems.indexWhere((e) => _cartLineMatchesMenuItem(e, item));
     if (existingIndex >= 0) {
       _cartItems[existingIndex].quantity += quantity;
     } else {
@@ -1103,7 +1336,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   }
 
   void _decrementCartItem(MenuItemModel item, {String? variantName}) {
-    final existingIndex = _cartItems.indexWhere((e) => e.item.id == item.id);
+    final existingIndex = _cartItems.indexWhere((e) => _cartLineMatchesMenuItem(e, item));
     if (existingIndex < 0) return;
     _cartItems[existingIndex].quantity--;
     if (_cartItems[existingIndex].quantity <= 0) {
@@ -1126,11 +1359,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   int _getItemCartQuantity(MenuItemModel item) {
     if (_cartItems.isEmpty) return 0;
     int total = 0;
-    final itemId = item.id;
-    final varPrefix = '${itemId}_var_';
     for (int i = 0; i < _cartItems.length; i++) {
-      final cId = _cartItems[i].item.id;
-      if (cId == itemId || cId.startsWith(varPrefix)) {
+      if (_cartLineMatchesMenuItem(_cartItems[i], item, exactVariant: false)) {
         total += _cartItems[i].quantity;
       }
     }
@@ -3644,16 +3874,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     );
 
                                     setState(() {
-                                      _cartItems.add(CartItemModel(item: customItem, quantity: quantity));
-                                      _syncTableStatusWithCart();
+                                      _addToCart(customItem, quantity: quantity);
                                     });
-
-                                    _cartApiService.addToCart(
-                                      item: customItem,
-                                      tableNumber: _selectedTable,
-                                      orderType: _selectedOrderType.name,
-                                      quantity: quantity,
-                                    );
 
                                     if (dialogCtx.mounted) {
                                       Navigator.pop(dialogCtx);
@@ -3705,16 +3927,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     );
 
                                     setState(() {
-                                      _cartItems.add(CartItemModel(item: customItem, quantity: quantity));
-                                      _syncTableStatusWithCart();
+                                      _addToCart(customItem, quantity: quantity);
                                     });
-
-                                    _cartApiService.addToCart(
-                                      item: customItem,
-                                      tableNumber: _selectedTable,
-                                      orderType: _selectedOrderType.name,
-                                      quantity: quantity,
-                                    );
 
                                     if (dialogCtx.mounted) {
                                       Navigator.pop(dialogCtx);
@@ -4259,6 +4473,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       _resetDiscountAndPromoState();
       _activeRunningOrderId = null;
       _activeRunningOrderNumber = null;
+      _lastSyncedRemoteOrderId = null;
+      _lastSyncedRemoteOrderSignature = null;
       _customerName = '';
       _customerPhone = '';
       _deliveryAddress = '';
@@ -5750,6 +5966,67 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   );
 }
 
+  Future<void> _showItemNoteDialog(int idx, StateSetter setStateCart) async {
+    if (idx < 0 || idx >= _cartItems.length) return;
+    final current = _cartItems[idx];
+    final controller = TextEditingController(text: current.note ?? '');
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            const Icon(Icons.sticky_note_2_rounded, color: Color(0xFFD97706), size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Note for ${current.item.name}',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 2,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            hintText: 'e.g. Less spicy, no onions, extra cheese',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        actions: [
+          if ((current.note ?? '').trim().isNotEmpty)
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, ''),
+              child: const Text('Clear', style: TextStyle(color: Color(0xFFDC2626))),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: _posButtonBlue),
+            child: const Text('Save', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted || idx >= _cartItems.length) return;
+    setState(() {
+      _cartItems[idx].note = result.isNotEmpty ? result : null;
+      _saveCurrentDraft();
+    });
+    setStateCart(() {});
+    _cartChanges.value++;
+  }
+
   void _showExtraBenefitDialog(StateSetter setStateModal) {
     db.syncExtrasFromBackend();
 
@@ -5763,6 +6040,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     final extraChargeCtrl = TextEditingController(
       text: _additionalCharge > 0 ? _formatCleanDiscountNumber(_additionalCharge) : '',
     );
+    final noteCtrl = TextEditingController(text: _orderNote);
 
     String tempDiscountMode = _discountMode;
     String tempCoupon = _appliedCoupon;
@@ -6954,6 +7232,71 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             ),
                           ),
 
+                          // 5b. Kitchen / Order Note Card (printed on KOT only, never on bill)
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: const Color(0xFFE2E8F0), width: 1.1),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFFFBEB),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: const Color(0xFFFDE68A), width: 1.0),
+                                      ),
+                                      child: const Center(
+                                        child: Icon(Icons.sticky_note_2_rounded, color: Color(0xFFD97706), size: 16),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text(
+                                        'Kitchen / Order Note',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                TextField(
+                                  controller: noteCtrl,
+                                  maxLines: 2,
+                                  textCapitalization: TextCapitalization.sentences,
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                                  decoration: InputDecoration(
+                                    hintText: 'e.g. Less spicy, no onions, extra crispy (KOT only)',
+                                    hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                                    filled: true,
+                                    fillColor: const Color(0xFFF8FAFC),
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
                           // 6. Full Width Done Button
                           const SizedBox(height: 14),
                           Container(
@@ -7013,6 +7356,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                           _additionalCharge = extraChargeVal;
                                           _additionalChargeLabel = tempExtraChargeLabel;
                                           _discountAmount = hasAppliedQuote ? quotedAmount : 0.0;
+                                          _orderNote = noteCtrl.text.trim();
                                           _syncActiveCouponDiscount();
                                         });
                                         _saveCurrentDraft();
@@ -7690,84 +8034,115 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
                           // Item Title & Price (No Product Image on Cart Screen)
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  cItem.item.name,
-                                  style: TextStyle(
-                                    fontSize: isDesktopPanel ? 11.5 : 13.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: const Color(0xFF0F172A),
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    if (cItem.item.hasDiscount && cItem.item.discountPercent > 0) ...[
-                                      Text(
-                                        '$currency${cItem.item.effectivePrice.toStringAsFixed(1)}',
-                                        style: TextStyle(
-                                          fontSize: isDesktopPanel ? 11.5 : 13.5,
-                                          fontWeight: FontWeight.w900,
-                                          color: const Color(0xFF0F172A),
+                            child: InkWell(
+                              onTap: () => _showItemNoteDialog(idx, setStateCart),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          cItem.item.name,
+                                          style: TextStyle(
+                                            fontSize: isDesktopPanel ? 11.5 : 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: const Color(0xFF0F172A),
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        '$currency${cItem.item.price.toStringAsFixed(1)}',
-                                        style: const TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF94A3B8),
-                                          decoration: TextDecoration.lineThrough,
-                                        ),
-                                      ),
-                                    ] else ...[
-                                      Text(
-                                        '$currency${cItem.item.price.toStringAsFixed(1)}',
-                                        style: TextStyle(
-                                          fontSize: isDesktopPanel ? 11.5 : 13.5,
-                                          fontWeight: FontWeight.w900,
-                                          color: const Color(0xFF0F172A),
-                                        ),
+                                      Icon(
+                                        Icons.edit_note_rounded,
+                                        size: 14,
+                                        color: (cItem.kotDisplayNote != null && cItem.kotDisplayNote!.isNotEmpty)
+                                            ? const Color(0xFFD97706)
+                                            : const Color(0xFF94A3B8),
                                       ),
                                     ],
-                                    const SizedBox(width: 6),
-                                    Builder(
-                                      builder: (context) {
-                                        final double effectiveGst = cItem.item.gstPercent ?? ((db.restaurant?.billingType == 'Non-GST') ? 0.0 : (db.restaurant?.taxRate ?? 5.0));
-                                        if (effectiveGst <= 0) {
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Row(
+                                    children: [
+                                      if (cItem.item.hasDiscount && cItem.item.discountPercent > 0) ...[
+                                        Text(
+                                          '$currency${cItem.item.effectivePrice.toStringAsFixed(1)}',
+                                          style: TextStyle(
+                                            fontSize: isDesktopPanel ? 11.5 : 13.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: const Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '$currency${cItem.item.price.toStringAsFixed(1)}',
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF94A3B8),
+                                            decoration: TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                      ] else ...[
+                                        Text(
+                                          '$currency${cItem.item.price.toStringAsFixed(1)}',
+                                          style: TextStyle(
+                                            fontSize: isDesktopPanel ? 11.5 : 13.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: const Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(width: 6),
+                                      Builder(
+                                        builder: (context) {
+                                          final double effectiveGst = cItem.item.gstPercent ?? ((db.restaurant?.billingType == 'Non-GST') ? 0.0 : (db.restaurant?.taxRate ?? 5.0));
+                                          if (effectiveGst <= 0) {
+                                            return Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFDCFCE7),
+                                                borderRadius: BorderRadius.circular(5),
+                                              ),
+                                              child: const Text(
+                                                'No GST',
+                                                style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                                              ),
+                                            );
+                                          }
                                           return Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFFDCFCE7),
+                                              color: const Color(0xFFF1F5F9),
                                               borderRadius: BorderRadius.circular(5),
                                             ),
-                                            child: const Text(
-                                              'No GST',
-                                              style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                                            child: Text(
+                                              'GST ${effectiveGst.toStringAsFixed(0)}%',
+                                              style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
                                             ),
                                           );
-                                        }
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFF1F5F9),
-                                            borderRadius: BorderRadius.circular(5),
-                                          ),
-                                          child: Text(
-                                            'GST ${effectiveGst.toStringAsFixed(0)}%',
-                                            style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
-                                          ),
-                                        );
-                                      },
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                  if (cItem.kotDisplayNote != null && cItem.kotDisplayNote!.isNotEmpty) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      'Note: ${cItem.kotDisplayNote!}',
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFD97706),
+                                      ),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ],
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
 
@@ -8087,6 +8462,42 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   ),
                 ],
               ],
+            ),
+          ),
+
+        if (_orderNote.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: InkWell(
+              onTap: () => _showExtraBenefitDialog(setStateCart),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.sticky_note_2_rounded, size: 13, color: Color(0xFFD97706)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Note (KOT): ${_orderNote.trim()}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
 
@@ -8689,10 +9100,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       _selectedOrderType = type;
       _activeRunningOrderId = null;
       _activeRunningOrderNumber = null;
+      _lastSyncedRemoteOrderId = null;
+      _lastSyncedRemoteOrderSignature = null;
       _cartItems.clear();
       _resetDiscountAndPromoState();
       _customerName = '';
       _customerPhone = '';
+      _orderNote = '';
       _deliveryAddress = '';
       _deliveryLandmark = '';
       _deliveryCity = '';
@@ -8726,6 +9140,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           _activeRunningOrderNumber = activeOrder.orderNumber;
           _customerName = activeOrder.customerName ?? '';
           _customerPhone = activeOrder.customerPhone ?? '';
+          _orderNote = (activeOrder.notes ?? '').trim().isNotEmpty
+              ? activeOrder.notes!.trim()
+              : db.getLiveOrderNote(targetTable);
         } else if (tbl == null || tbl.status != TableStatus.free) {
           final savedCart = db.getLiveTableCart(targetTable);
           if (savedCart.isNotEmpty) {
@@ -8742,6 +9159,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           if (savedCust != null) {
             _customerName = savedCust['name'] ?? '';
             _customerPhone = savedCust['phone'] ?? '';
+          }
+          final savedNote = db.getLiveOrderNote(targetTable);
+          if (savedNote.isNotEmpty) {
+            _orderNote = savedNote;
           }
         } else {
           db.clearTableCartAndFree(targetTable, syncToBackend: false);
@@ -8767,6 +9188,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           _activeRunningOrderNumber = activeOrder.orderNumber;
           _customerName = activeOrder.customerName ?? '';
           _customerPhone = activeOrder.customerPhone ?? '';
+          _orderNote = (activeOrder.notes ?? '').trim().isNotEmpty
+              ? activeOrder.notes!.trim()
+              : db.getLiveOrderNote(key);
           if (type == OrderType.delivery && activeOrder.deliveryAddress != null) {
             _setDeliveryAddressFromCustomer(activeOrder.deliveryAddress!);
           }
@@ -8780,6 +9204,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           if (savedCust != null) {
             _customerName = savedCust['name'] ?? '';
             _customerPhone = savedCust['phone'] ?? '';
+          }
+          final savedNote = db.getLiveOrderNote(key);
+          if (savedNote.isNotEmpty) {
+            _orderNote = savedNote;
           }
 
           if (type == OrderType.delivery) {
@@ -8931,7 +9359,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         if (_selectedOrderType == OrderType.dineIn && _selectedTable != null) {
           final activeOrder = db.orders.where((o) =>
             isSameTable(o.tableNumber, _selectedTable) &&
-            (o.status == OrderStatus.pending || o.status == OrderStatus.preparing)
+            (o.status == OrderStatus.pending || o.status == OrderStatus.preparing || o.status == OrderStatus.ready)
           ).firstOrNull;
           if (activeOrder != null) {
             _activeRunningOrderId = activeOrder.id;
@@ -8940,7 +9368,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         } else {
           final activeOrder = db.orders.where((o) =>
             o.orderType == _selectedOrderType &&
-            (o.status == OrderStatus.pending || o.status == OrderStatus.preparing)
+            (o.status == OrderStatus.pending || o.status == OrderStatus.preparing || o.status == OrderStatus.ready)
           ).firstOrNull;
           if (activeOrder != null) {
             _activeRunningOrderId = activeOrder.id;
@@ -8964,13 +9392,21 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         totalAmount: calc.totalPayableAmount,
         customerName: _customerName.trim().isNotEmpty ? _customerName.trim() : null,
         customerPhone: _customerPhone.trim().isNotEmpty ? _customerPhone.trim() : null,
+        notes: _orderNote.trim().isNotEmpty ? _orderNote.trim() : null,
       );
 
       // Track active running order ID & number for future edits / settle
       setState(() {
         _activeRunningOrderId = savedOrder.id;
         _activeRunningOrderNumber = savedOrder.orderNumber;
+        _lastSyncedRemoteOrderId = savedOrder.id;
+        final latest = db.orders
+            .where((o) => o.id == savedOrder.id || o.orderNumber == savedOrder.orderNumber)
+            .firstOrNull;
+        _lastSyncedRemoteOrderSignature =
+            _remoteOrderSignature(latest ?? savedOrder);
       });
+      _bumpAllCartAndProductNotifiers();
       DatabaseService.registerPosOrderIdentifier(savedOrder.id);
       DatabaseService.registerPosOrderIdentifier(savedOrder.orderNumber);
       if (setStateModal != null) {
@@ -9060,10 +9496,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             (_activeRunningOrderId != null && (o.id == _activeRunningOrderId || o.orderNumber == _activeRunningOrderId)) ||
             (_selectedOrderType == OrderType.dineIn && _selectedTable != null &&
              isSameTable(o.tableNumber, _selectedTable) &&
-             (o.status == OrderStatus.pending || o.status == OrderStatus.preparing)) ||
+             (o.status == OrderStatus.pending || o.status == OrderStatus.preparing || o.status == OrderStatus.ready)) ||
             (_selectedOrderType != OrderType.dineIn &&
              o.orderType == _selectedOrderType &&
-             (o.status == OrderStatus.pending || o.status == OrderStatus.preparing))
+             (o.status == OrderStatus.pending || o.status == OrderStatus.preparing || o.status == OrderStatus.ready))
           );
 
           OrderModel completedOrder;
@@ -9099,6 +9535,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               status: OrderStatus.completed,
               customerName: _customerName,
               customerPhone: _customerPhone,
+              notes: _orderNote.trim().isNotEmpty ? _orderNote.trim() : null,
               roundOff: roundOff ?? 0.0,
               totalAmount: totalAmount ?? calc.totalPayableAmount,
               couponCode: _appliedCoupon.isNotEmpty ? _appliedCoupon : null,
@@ -9144,6 +9581,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             _selectedTable = null;
             _customerName = '';
             _customerPhone = '';
+            _orderNote = '';
             _deliveryAddress = '';
             _deliveryLandmark = '';
             _deliveryCity = '';
@@ -9151,7 +9589,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             _deliveryPincode = '';
             _activeRunningOrderId = null;
             _activeRunningOrderNumber = null;
+            _lastSyncedRemoteOrderId = null;
+            _lastSyncedRemoteOrderSignature = null;
           });
+          _bumpAllCartAndProductNotifiers();
 
           // Close the cart screen modal when payment is successfully done
           if (cartContext != null && cartContext.mounted) {
@@ -9341,6 +9782,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           _activeRunningOrderNumber = order.orderNumber;
                           _customerName = order.customerName ?? '';
                           _customerPhone = order.customerPhone ?? '';
+                          _orderNote = order.notes ?? '';
                           _deliveryAddress = order.deliveryAddress ?? '';
 
                           final draftKey = order.id;
@@ -9720,35 +10162,38 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             ),
             if (_selectedTable != null && _selectedTable!.isNotEmpty) ...[
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF7FAFD),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white, width: 1.5),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.white,
-                      offset: Offset(-2, -2),
-                      blurRadius: 4,
-                      spreadRadius: 1,
-                    ),
-                    BoxShadow(
-                      color: Color(0xFFC0D2E6),
-                      offset: Offset(2, 2),
-                      blurRadius: 5,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-                child: Text(
-                  _selectedTable!,
-                  style: const TextStyle(
-                    color: Color(0xFF0F2B48),
-                    fontWeight: FontWeight.w900,
-                    fontSize: 12.0,
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7FAFD),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.white,
+                        offset: Offset(-2, -2),
+                        blurRadius: 4,
+                        spreadRadius: 1,
+                      ),
+                      BoxShadow(
+                        color: Color(0xFFC0D2E6),
+                        offset: Offset(2, 2),
+                        blurRadius: 5,
+                        spreadRadius: 1,
+                      ),
+                    ],
                   ),
-                  overflow: TextOverflow.ellipsis,
+                  child: Text(
+                    _selectedTable!,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: Color(0xFF0F2B48),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12.0,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ],

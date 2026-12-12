@@ -10,6 +10,7 @@ class NotificationService {
    * Create a notification record with idempotency and asynchronous push notification trigger
    */
   async createNotification({
+    notificationId = null,
     userId,
     businessId,
     type,
@@ -35,6 +36,9 @@ class NotificationService {
       }
 
       const notification = await Notification.create({
+        ...(notificationId && mongoose.Types.ObjectId.isValid(notificationId)
+          ? { _id: new mongoose.Types.ObjectId(notificationId) }
+          : {}),
         userId: userId ? new mongoose.Types.ObjectId(userId) : undefined,
         businessId: businessId ? new mongoose.Types.ObjectId(businessId) : undefined,
         type,

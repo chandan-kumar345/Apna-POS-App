@@ -14,6 +14,7 @@ import '../../inventory/inventory_screen.dart';
 import '../../dashboard/main_layout.dart';
 import '../widgets/daily_business_summary_dialog.dart';
 import '../../chat/meta_whatsapp_chat_screen.dart';
+import '../../../core/services/whatsapp_chat_service.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
@@ -159,18 +160,18 @@ class _NotificationsScreenState extends State<_NotificationsContent>
     if (notif.type == NotificationType.whatsappMessage ||
         notif.target == NotificationTarget.whatsappChat ||
         notif.entityType == 'whatsapp_chat') {
-      final customerPhone =
-          notif.metadata['customerPhone']?.toString() ??
-          notif.metadata['phone']?.toString() ??
-          notif.entityId;
-      final customerName = notif.metadata['customerName']?.toString();
+      final target = WhatsAppChatService.resolveNotificationTarget(
+        metadata: notif.metadata,
+        entityId: notif.entityId,
+      );
 
-      if (customerPhone != null && customerPhone.isNotEmpty) {
+      if (target.hasTarget) {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => MetaWhatsAppChatScreen(
-              initialPhone: customerPhone,
-              initialCustomerName: customerName,
+              initialChatId: target.chatId,
+              initialPhone: target.customerPhone,
+              initialCustomerName: target.customerName,
             ),
           ),
         );

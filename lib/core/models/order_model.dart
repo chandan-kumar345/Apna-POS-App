@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'menu_item_model.dart';
 import 'incoming_order_payload.dart';
 
@@ -28,6 +29,60 @@ class CartItemModel {
 
   /// Whether there are new or increased units of this item waiting to be sent to kitchen
   bool get hasPendingKot => pendingKotQuantity > 0;
+
+  /// Cleaned item note for KOT & order UI, stripping duplicate variant labels
+  /// already included on [item.name] and redundant `"Note:"` prefixes.
+  String? get kotDisplayNote => normalizeDisplayNote(
+        note,
+        itemName: item.name,
+        knownVariantNames: item.variants.map((v) => v.name).toList(),
+      );
+
+  /// Normalizes [rawNote] by omitting variant/size tokens already shown in
+  /// [itemName] or [variantName] and stripping redundant `"Note:"` prefixes.
+  static String? normalizeDisplayNote(
+    String? rawNote, {
+    required String itemName,
+    String? variantName,
+    List<String> knownVariantNames = const [],
+  }) {
+    final trimmed = rawNote?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+
+    final lowerName = itemName.trim().toLowerCase();
+    final lowerVariant = (variantName ?? '').trim().toLowerCase();
+    final lowerKnownVariants = knownVariantNames
+        .map((v) => v.trim().toLowerCase())
+        .where((v) => v.isNotEmpty)
+        .toSet();
+
+    final kept = <String>[];
+    for (final rawSeg in trimmed.split(RegExp(r'\s*•\s*'))) {
+      var seg = rawSeg.trim();
+      seg = seg.replaceFirst(RegExp(r'^note\s*:\s*', caseSensitive: false), '').trim();
+      if (seg.isEmpty) continue;
+
+      final isParen = seg.startsWith('(') && seg.endsWith(')') && seg.length > 2;
+      final unwrapped = (isParen ? seg.substring(1, seg.length - 1) : seg).trim();
+      final lowerUnwrapped = unwrapped.toLowerCase();
+      final lowerSeg = seg.toLowerCase();
+
+      final matchesExplicitVariant = lowerVariant.isNotEmpty &&
+          (lowerSeg == lowerVariant || lowerUnwrapped == lowerVariant);
+      final matchesKnownInName = lowerKnownVariants.contains(lowerUnwrapped) &&
+          lowerName.contains('($lowerUnwrapped)');
+      final matchesParenInName =
+          isParen && lowerName.contains('($lowerUnwrapped)');
+
+      if (matchesExplicitVariant || matchesKnownInName || matchesParenInName) {
+        continue;
+      }
+      kept.add(seg);
+    }
+
+    if (kept.isEmpty) return null;
+    return kept.join(' • ');
+  }
 
   /// Total price calculated using the effective sale price of the item/variant
   double get totalPrice => item.effectivePrice * quantity;
@@ -78,7 +133,7 @@ class CartItemModel {
       return CartItemModel(
         item: MenuItemModel.fromJson(Map<String, dynamic>.from(json['item'] as Map)),
         quantity: _toIntSafe(json['quantity'], fallback: 1),
-        note: json['note']?.toString(),
+        note: (json['note'] ?? json['notes'] ?? json['instructions'])?.toString(),
         kotQuantity: parsedKotQty,
       );
     }
@@ -98,9 +153,19 @@ class CartItemModel {
         ? 'Non-Veg'
         : (foodTypeStr.contains('egg') ? 'Egg' : 'Veg');
 
+    final String resolvedPid = ([
+          json['productId']?.toString(),
+          json['_id']?.toString(),
+          json['id']?.toString(),
+        ].firstWhere(
+          (v) => v != null && v.trim().isNotEmpty && v != 'null',
+          orElse: () => '',
+        ) ??
+        '').trim();
+
     final menuItem = MenuItemModel(
-      id: json['productId']?.toString() ?? json['_id']?.toString() ?? json['id']?.toString() ?? '',
-      productId: json['productId']?.toString() ?? json['_id']?.toString() ?? json['id']?.toString() ?? '',
+      id: resolvedPid,
+      productId: resolvedPid,
       name: json['name']?.toString() ?? json['productName']?.toString() ?? 'Item',
       category: json['category']?.toString() ?? 'General',
       price: rawPrice,
@@ -112,11 +177,12 @@ class CartItemModel {
       imageUrl: json['imageUrl']?.toString() ?? json['image']?.toString() ?? '',
       itemType: resolvedFoodType,
     );
+    final int resolvedQty = _toIntSafe(json['quantity'], fallback: 1);
     return CartItemModel(
       item: menuItem,
-      quantity: _toIntSafe(json['quantity'], fallback: 1),
-      note: json['note']?.toString(),
-      kotQuantity: parsedKotQty,
+      quantity: resolvedQty,
+      note: (json['note'] ?? json['notes'] ?? json['instructions'])?.toString(),
+      kotQuantity: parsedKotQty.clamp(0, resolvedQty),
     );
   }
 }
@@ -178,6 +244,8 @@ class OrderModel {
   final String? loyaltyStageId;
   final String? orderSource; // 'pos', 'whatsapp', 'online', 'qr'
   final String? whatsappAcceptanceStatus; // 'pending_review', 'accepted', 'rejected'
+  final int kotNumber;
+  final String? notes;
 
   OrderModel({
     required this.id,
@@ -216,6 +284,8 @@ class OrderModel {
     this.loyaltyStageId,
     this.orderSource,
     this.whatsappAcceptanceStatus,
+    this.kotNumber = 0,
+    this.notes,
   });
 
   Map<String, dynamic> toJson() => {
@@ -255,6 +325,8 @@ class OrderModel {
         'loyaltyStageId': loyaltyStageId,
         'orderSource': orderSource,
         'whatsappAcceptanceStatus': whatsappAcceptanceStatus,
+        'kotNumber': kotNumber,
+        if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
       };
 
   factory OrderModel.fromJson(Map<dynamic, dynamic> json) {
@@ -428,6 +500,15 @@ class OrderModel {
       resolvedWhatsappStatus = (json['whatsappDetails'] as Map)['acceptanceStatus']?.toString();
     }
 
+    final rawNotes = (json['notes'] ??
+            json['note'] ??
+            json['specialInstructions'] ??
+            json['deliveryInstructions'] ??
+            json['kitchenNotes'] ??
+            json['remarks'])
+        ?.toString()
+        .trim();
+
     return OrderModel(
       id: rawId,
       orderNumber: resolvedOrderNumber,
@@ -465,6 +546,8 @@ class OrderModel {
       loyaltyStageId: json['loyaltyStageId']?.toString(),
       orderSource: resolvedOrderSource,
       whatsappAcceptanceStatus: resolvedWhatsappStatus,
+      kotNumber: _toIntSafe(json['kotNumber']),
+      notes: (rawNotes != null && rawNotes.isNotEmpty) ? rawNotes : null,
     );
   }
 
@@ -487,50 +570,108 @@ class OrderModel {
 
   DateTime? _cachedDateTime;
 
+  static final List<DateFormat> _fallbackDateFormats = [
+    DateFormat('dd-MM-yyyy hh:mm:ss a', 'en_US'),
+    DateFormat('dd-MM-yyyy,hh:mm:ss a', 'en_US'),
+    DateFormat('dd-MM-yyyy, hh:mm:ss a', 'en_US'),
+    DateFormat('dd-MM-yyyy hh:mm a', 'en_US'),
+    DateFormat('dd-MM-yyyy, hh:mm a', 'en_US'),
+    DateFormat('dd/MM/yyyy hh:mm:ss a', 'en_US'),
+    DateFormat('dd/MM/yyyy hh:mm a', 'en_US'),
+    DateFormat('dd-MM-yyyy HH:mm:ss', 'en_US'),
+    DateFormat('dd-MM-yyyy HH:mm', 'en_US'),
+    DateFormat('dd/MM/yyyy HH:mm:ss', 'en_US'),
+    DateFormat('dd/MM/yyyy HH:mm', 'en_US'),
+    DateFormat('dd MMM yyyy, hh:mm a', 'en_US'),
+    DateFormat('d MMM yyyy, hh:mm a', 'en_US'),
+    DateFormat('dd MMM yyyy, h:mm a', 'en_US'),
+    DateFormat('d MMM yyyy, h:mm a', 'en_US'),
+  ];
+
+  /// Safely parses any timestamp (ISO UTC/local, epoch millis/seconds, or formatted date) into local timezone.
+  static DateTime? tryParseLocalDateTime(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is DateTime) return raw.isUtc ? raw.toLocal() : raw;
+    final s = raw.toString().trim();
+    if (s.isEmpty || s.toLowerCase() == 'null') return null;
+
+    // 1. ISO-8601 (MongoDB UTC "...Z" / "+00:00" or local ISO without offset)
+    final parsedIso = DateTime.tryParse(s);
+    if (parsedIso != null) {
+      return parsedIso.isUtc ? parsedIso.toLocal() : parsedIso;
+    }
+
+    // 2. Numeric epoch seconds or milliseconds
+    final epoch = int.tryParse(s);
+    if (epoch != null && epoch > 1000000000) {
+      if (epoch > 1000000000000) {
+        return DateTime.fromMillisecondsSinceEpoch(epoch, isUtc: true).toLocal();
+      }
+      return DateTime.fromMillisecondsSinceEpoch(epoch * 1000, isUtc: true).toLocal();
+    }
+
+    // 3. Common formatted date/time strings (normalize am/pm casing for DateFormat)
+    final normalizedAmPm = s.replaceAllMapped(
+      RegExp(r'\b(am|pm)\b', caseSensitive: false),
+      (m) => m.group(1)!.toUpperCase(),
+    );
+    for (final fmt in _fallbackDateFormats) {
+      try {
+        final parsed = fmt.parseStrict(normalizedAmPm);
+        return parsed.isUtc ? parsed.toLocal() : parsed;
+      } catch (_) {}
+    }
+
+    // 4. Time-only format like "19:42" or "19:42:00"
+    if (RegExp(r'^\d{1,2}:\d{2}(:\d{2})?$').hasMatch(s)) {
+      final parts = s.split(':');
+      final h = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      final sec = parts.length > 2 ? (int.tryParse(parts[2]) ?? 0) : 0;
+      if (h != null && m != null && h >= 0 && h < 24 && m >= 0 && m < 60 && sec >= 0 && sec < 60) {
+        final now = DateTime.now();
+        return DateTime(now.year, now.month, now.day, h, m, sec);
+      }
+    }
+
+    return null;
+  }
+
+  /// Resolves clean Invoice display identifier without duplicating 'INV-' prefix.
+  String get displayInvoiceNumber {
+    final explicitInv = (invoiceNumber ?? '').trim().replaceFirst(RegExp(r'^#'), '');
+    if (explicitInv.isNotEmpty) return explicitInv;
+    final cleanOrd = orderNumber.trim().replaceFirst(RegExp(r'^#'), '');
+    if (cleanOrd.toUpperCase().startsWith('INV-')) return cleanOrd;
+    return cleanOrd.isNotEmpty ? 'INV-$cleanOrd' : 'INV';
+  }
+
   /// Helper to safely resolve the exact DateTime of this order in local timezone
   DateTime get createdDateTime {
     if (_cachedDateTime != null) return _cachedDateTime!;
 
-    if (createdAt.isNotEmpty) {
-      final parsed = DateTime.tryParse(createdAt);
-      if (parsed != null) {
-        _cachedDateTime = parsed.isUtc ? parsed.toLocal() : parsed;
-        return _cachedDateTime!;
-      }
+    final parsedCreated = tryParseLocalDateTime(createdAt);
+    if (parsedCreated != null) {
+      _cachedDateTime = parsedCreated;
+      return _cachedDateTime!;
     }
-    // Fallback 1: try parsing orderNumber if formatted with date/time prefix (e.g. YYYYMMDD-HHmmss...)
+
+    // Fallback: try parsing orderNumber ONLY if formatted strictly as YYYYMMDD-HHmmss...
     final cleanNum = orderNumber.replaceAll(RegExp(r'^#'), '').trim();
-    if (cleanNum.length >= 8) {
-      final dStr = cleanNum.substring(0, 8);
-      final y = int.tryParse(dStr.substring(0, 4));
-      final m = int.tryParse(dStr.substring(4, 6));
-      final d = int.tryParse(dStr.substring(6, 8));
-      if (y != null && m != null && d != null) {
-        int hour = 0;
-        int min = 0;
-        int sec = 0;
-        if (cleanNum.length >= 15 && cleanNum[8] == '-') {
-          final tStr = cleanNum.substring(9, 15);
-          final parsedH = int.tryParse(tStr.substring(0, 2));
-          final parsedM = int.tryParse(tStr.substring(2, 4));
-          final parsedS = int.tryParse(tStr.substring(4, 6));
-          if (parsedH != null) hour = parsedH;
-          if (parsedM != null) min = parsedM;
-          if (parsedS != null) sec = parsedS;
-        }
+    final match = RegExp(r'^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:$|-|\D)').firstMatch(cleanNum);
+    if (match != null) {
+      final y = int.parse(match.group(1)!);
+      final m = int.parse(match.group(2)!);
+      final d = int.parse(match.group(3)!);
+      final hour = int.parse(match.group(4)!);
+      final min = int.parse(match.group(5)!);
+      final sec = int.parse(match.group(6)!);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31 && hour >= 0 && hour < 24 && min >= 0 && min < 60 && sec >= 0 && sec < 60) {
         _cachedDateTime = DateTime(y, m, d, hour, min, sec);
         return _cachedDateTime!;
       }
     }
-    // Fallback 2: If createdAt is a time format like "19:42" or "19:42:00"
-    if (createdAt.isNotEmpty && RegExp(r'^\d{1,2}:\d{2}').hasMatch(createdAt.trim())) {
-      final parts = createdAt.trim().split(':');
-      final h = int.tryParse(parts[0]) ?? 0;
-      final m = int.tryParse(parts.length > 1 ? parts[1].substring(0, 2) : '0') ?? 0;
-      final now = DateTime.now();
-      _cachedDateTime = DateTime(now.year, now.month, now.day, h, m);
-      return _cachedDateTime!;
-    }
+
     _cachedDateTime = DateTime.now();
     return _cachedDateTime!;
   }
@@ -621,6 +762,9 @@ class OrderModel {
     String? loyaltyStageId,
     String? orderSource,
     String? whatsappAcceptanceStatus,
+    int? kotNumber,
+    String? notes,
+    bool clearNotes = false,
   }) {
     return OrderModel(
       id: id ?? this.id,
@@ -659,6 +803,8 @@ class OrderModel {
       loyaltyStageId: loyaltyStageId ?? this.loyaltyStageId,
       orderSource: orderSource ?? this.orderSource,
       whatsappAcceptanceStatus: whatsappAcceptanceStatus ?? this.whatsappAcceptanceStatus,
+      kotNumber: kotNumber ?? this.kotNumber,
+      notes: clearNotes ? null : (notes ?? this.notes),
     );
   }
 }

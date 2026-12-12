@@ -105,14 +105,24 @@ class PushNotificationService {
   async registerDeviceToken(userId, token, platform = 'android', explicitBusinessId = null) {
     try {
       if (!userId || !token) return;
+      const cleanToken = String(token).trim();
+      if (!cleanToken) return;
       const uid = userId.toString();
-      this.deviceTokens.set(uid, token);
-      this.userTokenCache.set(uid, { token, platform, timestamp: Date.now() });
+      this.deviceTokens.set(uid, cleanToken);
+      this.userTokenCache.set(uid, { token: cleanToken, platform, timestamp: Date.now() });
+
+      // Ensure a physical device token is owned only by the active logged-in user
+      if (typeof User.updateMany === 'function') {
+        User.updateMany(
+          { _id: { $ne: userId }, pushToken: cleanToken },
+          { $unset: { pushToken: 1, pushPlatform: 1 } }
+        ).catch(() => {});
+      }
 
       // Persist to user model and retrieve businessId to pre-warm cache
       const updatedUser = await User.findByIdAndUpdate(userId, {
         $set: {
-          pushToken: token,
+          pushToken: cleanToken,
           pushPlatform: platform,
           lastActiveAt: new Date(),
         },
@@ -125,13 +135,23 @@ class PushNotificationService {
         if (biz?._id) bId = biz._id;
       }
 
+      // Evict stale entries sharing this token across all cached businesses
+      for (const [cacheBizKey, entry] of this.businessTokensCache.entries()) {
+        if (entry && Array.isArray(entry.devices)) {
+          const cleaned = entry.devices.filter((d) => d.userId !== uid && d.token !== cleanToken);
+          if (cleaned.length !== entry.devices.length) {
+            this.businessTokensCache.set(cacheBizKey, { devices: cleaned, timestamp: entry.timestamp });
+          }
+        }
+      }
+
       // Pre-warm businessTokensCache in-memory for 0ms zero-latency order pushes!
       if (bId) {
         const bKey = bId.toString();
         let cached = this.businessTokensCache.get(bKey);
-        const deviceEntry = { userId: uid, token, platform };
+        const deviceEntry = { userId: uid, token: cleanToken, platform };
         if (cached && Array.isArray(cached.devices)) {
-          const filtered = cached.devices.filter(d => d.userId !== uid);
+          const filtered = cached.devices.filter((d) => d.userId !== uid && d.token !== cleanToken);
           filtered.push(deviceEntry);
           this.businessTokensCache.set(bKey, { devices: filtered, timestamp: Date.now() });
         } else {
@@ -203,19 +223,31 @@ class PushNotificationService {
         sentTokens.add(token);
       }
 
-      // In-flight debounce: prevent identical message sent to the same device within 10s
+      // In-flight debounce: prevent identical message or messageId sent to the same device
       if (!this._recentPushDedupe) this._recentPushDedupe = new Map();
-      const dedupeKey = `${token}::${title}::${message}`;
       const now = Date.now();
+      const uniqueMsgKey = data.wamid || data.whatsappMessageId || data.messageId || data.notificationId;
+      if (uniqueMsgKey) {
+        const msgDedupeKey = `${token}::msg::${String(uniqueMsgKey).trim()}`;
+        const lastMsgSent = this._recentPushDedupe.get(msgDedupeKey);
+        if (lastMsgSent && now - lastMsgSent < 300000) {
+          console.log(`[PushNotificationService] Push skipped (duplicate message ${uniqueMsgKey} within 5m): "${title}"`);
+          return;
+        }
+        this._recentPushDedupe.set(msgDedupeKey, now);
+      }
+
+      const dedupeKey = `${token}::${title}::${message}`;
       const lastSent = this._recentPushDedupe.get(dedupeKey);
       if (lastSent && now - lastSent < 10000) {
         console.log(`[PushNotificationService] Push skipped (debounced duplicate within 10s): "${title}"`);
         return;
       }
       this._recentPushDedupe.set(dedupeKey, now);
-      if (this._recentPushDedupe.size > 200) {
+      if (this._recentPushDedupe.size > 400) {
         for (const [k, ts] of this._recentPushDedupe.entries()) {
-          if (now - ts > 30000) this._recentPushDedupe.delete(k);
+          const ttl = k.includes('::msg::') ? 300000 : 30000;
+          if (now - ts > ttl) this._recentPushDedupe.delete(k);
         }
       }
 
@@ -304,11 +336,12 @@ class PushNotificationService {
         data: sanitizedData,
       };
 
-      // Android must execute the background handler to use device-local sound
-      // preferences for orders. A notification block bypasses it while the app is sleeping.
+      // Android must execute the background handler so device-local audio and
+      // cross-channel NotificationDedupeStore deduplication apply once (a top-level
+      // notification block bypasses Dart/native dedupe when backgrounded).
       // For image notifications (e.g. daily sales summary BigPicture banner), keeping the
       // notification block is REQUIRED for Android OS to download and render the banner natively!
-      if (platform === 'android' && !effectiveImageUrl && isOrderRequest) {
+      if (platform === 'android' && !effectiveImageUrl) {
         delete fcmPayload.notification;
         delete fcmPayload.android.notification;
       }
@@ -364,7 +397,7 @@ class PushNotificationService {
               },
             };
 
-            if (platform === 'android' && !effectiveImageUrl && isOrderRequest) {
+            if (platform === 'android' && !effectiveImageUrl) {
               delete v1Payload.message.notification;
               delete v1Payload.message.android.notification;
             }
@@ -481,8 +514,19 @@ class PushNotificationService {
         this.businessTokensCache.set(bKey, { devices: targetDevices, timestamp: Date.now() });
       }
 
+      // Deduplicate target devices by token and pass shared sentTokens across the batch
+      const uniqueDevices = [];
+      const seenBatchTokens = new Set();
+      for (const dev of targetDevices) {
+        if (dev?.token && !seenBatchTokens.has(dev.token)) {
+          seenBatchTokens.add(dev.token);
+          uniqueDevices.push(dev);
+        }
+      }
+
       // Dispatch in parallel across all business terminal devices
-      const dispatchPromises = targetDevices.map((dev) =>
+      const sentTokens = new Set();
+      const dispatchPromises = uniqueDevices.map((dev) =>
         this.sendPushNotification({
           userId: dev.userId,
           token: dev.token,
@@ -490,6 +534,7 @@ class PushNotificationService {
           title,
           message,
           data,
+          sentTokens,
         })
       );
 

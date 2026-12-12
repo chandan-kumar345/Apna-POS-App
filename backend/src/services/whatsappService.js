@@ -61,10 +61,18 @@ class WhatsAppService {
   }
 
   /**
-   * Validate whether phone number format is supported
+   * Validate whether phone number format is supported.
+   * Rejects MongoDB ObjectIds and alphabetic strings so hex characters (a-f)
+   * are never stripped into bogus phone numbers.
    */
   isValidPhoneNumber(phone) {
-    const normalized = this.normalizePhoneNumber(phone);
+    if (!phone) return false;
+    const raw = phone.toString().trim();
+    if (!raw) return false;
+    if (/^[0-9a-fA-F]{24}$/.test(raw) || /[a-zA-Z]/.test(raw)) {
+      return false;
+    }
+    const normalized = this.normalizePhoneNumber(raw);
     // WhatsApp international numbers are typically between 10 and 15 digits
     return normalized.length >= 10 && normalized.length <= 15;
   }
@@ -1467,6 +1475,373 @@ class WhatsAppService {
     });
   }
 
+  getPlatformWabaId() {
+    return (
+      process.env.WHATSAPP_WABA_ID ||
+      process.env.META_WABA_ID ||
+      '2525727467906581'
+    ).trim();
+  }
+
+  getFeedbackUtilityTemplateSpec({
+    templateName = 'apna_pos_order_feedback_utility',
+    publicBaseUrl = '',
+  } = {}) {
+    const cleanBase = String(
+      publicBaseUrl ||
+        process.env.FEEDBACK_PUBLIC_BASE_URL ||
+        process.env.STOREFRONT_BASE_URL ||
+        'https://apnaposs.vercel.app'
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const bodyText =
+      'Hi {{1}},\n\nYour recent order with {{2}} has been successfully completed.\n\nYou are eligible for {{3}} upon submitting feedback for this order.\n\nPlease use the button below to submit your feedback.\n\nThank you!';
+    const urlTemplate = `${cleanBase}/feedback/{{1}}`;
+    return {
+      name: String(templateName || 'apna_pos_order_feedback_utility').trim(),
+      category: 'UTILITY',
+      language: 'en_US',
+      allowCategoryChange: false,
+      bodyText,
+      buttonText: 'Share Feedback',
+      buttonUrlTemplate: urlTemplate,
+      components: [
+        {
+          type: 'BODY',
+          text: bodyText,
+          example: {
+            body_text: [
+              [
+                'Rahul',
+                'Pizza Da Dabha',
+                '₹25 off & ₹20 Google Review Bonus',
+              ],
+            ],
+          },
+        },
+        {
+          type: 'BUTTONS',
+          buttons: [
+            {
+              type: 'URL',
+              text: 'Share Feedback',
+              url: urlTemplate,
+              example: [`${cleanBase}/feedback/demo-feedback-token`],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  async getFeedbackUtilityTemplateStatus({
+    wabaId = '',
+    accessToken = '',
+    appSecret = '',
+    templateName = 'apna_pos_order_feedback_utility',
+  } = {}) {
+    const activeWabaId = String(wabaId || this.getPlatformWabaId()).trim();
+    const activeToken = String(accessToken || this.accessToken || '').trim();
+    const activeSecret = String(appSecret || this.appSecret || '').trim();
+
+    if (
+      process.env.NODE_ENV === 'test' ||
+      !activeToken ||
+      activeToken === 'mock_token' ||
+      activeToken === 'test_token'
+    ) {
+      return {
+        success: true,
+        name: templateName,
+        category: 'UTILITY',
+        language: 'en_US',
+        status: 'APPROVED',
+        wabaId: activeWabaId,
+        isSimulated: true,
+      };
+    }
+
+    const url = this.buildGraphUrl(`${activeWabaId}/message_templates`, {
+      accessToken: activeToken,
+      appSecret: activeSecret,
+      queryParams: {
+        name: templateName,
+        fields: 'id,name,status,category,language,components',
+        limit: 20,
+      },
+    });
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: AbortSignal.timeout(10000),
+      headers: { Authorization: `Bearer ${activeToken}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new ApiError(
+        res.status === 401 ? 409 : 502,
+        this.formatMetaErrorMessage(data, 'Could not fetch Meta template status.')
+      );
+    }
+    const list = Array.isArray(data?.data) ? data.data : [];
+    const matched =
+      list.find((t) => t.name === templateName && t.language === 'en_US') ||
+      list.find((t) => t.name === templateName && t.language === 'en') ||
+      list[0] ||
+      null;
+
+    return {
+      success: true,
+      id: matched?.id || '',
+      name: matched?.name || templateName,
+      category: matched?.category || 'UTILITY',
+      language: matched?.language || 'en_US',
+      status: matched?.status || 'NOT_SUBMITTED',
+      wabaId: activeWabaId,
+      isSimulated: false,
+    };
+  }
+
+  /**
+   * Ensure the Meta UTILITY template 'apna_pos_order_feedback_utility' is registered
+   * on the selected WABA (defaults to Apna POSS Official WABA 2525727467906581).
+   */
+  async ensureFeedbackUtilityTemplate({
+    wabaId = '',
+    accessToken = '',
+    appSecret = '',
+    templateName = 'apna_pos_order_feedback_utility',
+  } = {}) {
+    const activeWabaId = String(wabaId || this.getPlatformWabaId()).trim();
+    const activeToken = String(accessToken || this.accessToken || '').trim();
+    const activeSecret = String(appSecret || this.appSecret || '').trim();
+
+    if (
+      process.env.NODE_ENV === 'test' ||
+      !activeToken ||
+      activeToken === 'mock_token' ||
+      activeToken === 'test_token'
+    ) {
+      return {
+        success: true,
+        id: `tpl_sim_${Date.now()}`,
+        name: templateName,
+        category: 'UTILITY',
+        language: 'en_US',
+        status: 'APPROVED',
+        wabaId: activeWabaId,
+        action: 'simulated_approved',
+        isSimulated: true,
+      };
+    }
+
+    const existing = await this.getFeedbackUtilityTemplateStatus({
+      wabaId: activeWabaId,
+      accessToken: activeToken,
+      appSecret: activeSecret,
+      templateName,
+    });
+    if (existing.status && existing.status !== 'NOT_SUBMITTED') {
+      return { ...existing, action: 'existing' };
+    }
+
+    const spec = this.getFeedbackUtilityTemplateSpec({ templateName });
+    const url = this.buildGraphUrl(`${activeWabaId}/message_templates`, {
+      accessToken: activeToken,
+      appSecret: activeSecret,
+    });
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: AbortSignal.timeout(12000),
+      headers: {
+        Authorization: `Bearer ${activeToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: spec.name,
+        language: spec.language,
+        category: 'UTILITY',
+        allow_category_change: false,
+        components: spec.components,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.id) {
+      throw new ApiError(
+        502,
+        this.formatMetaErrorMessage(
+          data,
+          'Meta rejected feedback UTILITY template submission.'
+        )
+      );
+    }
+
+    return {
+      success: true,
+      id: data.id,
+      name: spec.name,
+      category: data.category || 'UTILITY',
+      language: spec.language,
+      status: data.status || 'PENDING',
+      wabaId: activeWabaId,
+      action: 'submitted',
+      isSimulated: false,
+    };
+  }
+
+  /**
+   * Dispatch post-billing Feedback Request via Meta UTILITY template
+   * ('apna_pos_order_feedback_utility') with dynamic reward & Google Review bonus amount
+   * and 'Share Feedback' URL button.
+   */
+  async sendFeedbackUtilityMessage({
+    to,
+    customerName = 'Valued Customer',
+    businessName = 'Apna POS',
+    rewardBenefitText = 'priority customer rewards',
+    feedbackToken = '',
+    feedbackUrl = '',
+    templateName = 'apna_pos_order_feedback_utility',
+    phoneNumberId = null,
+    accessToken = null,
+    appSecret = null,
+  }) {
+    const normalizedPhone = this.normalizePhoneNumber(to);
+    if (!this.isValidPhoneNumber(normalizedPhone)) {
+      throw ApiError.badRequest(
+        `Invalid customer WhatsApp phone number: ${to}`,
+        null,
+        'INVALID_PHONE_NUMBER'
+      );
+    }
+
+    const cleanCustomerName = this._sanitizeTemplateParam(
+      customerName,
+      'Valued Customer'
+    );
+    const cleanBusinessName = this._sanitizeTemplateParam(
+      businessName,
+      'Apna POS'
+    );
+    const cleanRewardText = this._sanitizeTemplateParam(
+      rewardBenefitText,
+      'exclusive rewards'
+    );
+    const cleanToken = String(feedbackToken || '').trim();
+    const resolvedLink =
+      String(feedbackUrl || '').trim() ||
+      `https://apnaposs.vercel.app/feedback/${cleanToken}`;
+
+    const {
+      cleanOverridePhoneId,
+      hasPartialOverride,
+      activePhoneNumberId,
+      activeAccessToken,
+      activeAppSecret,
+    } = this._resolveDispatchCredentials({
+      phoneNumberId,
+      accessToken,
+      appSecret,
+    });
+
+    if (
+      process.env.NODE_ENV === 'test' ||
+      !activeAccessToken ||
+      activeAccessToken === 'mock_token' ||
+      activeAccessToken === 'test_token'
+    ) {
+      return {
+        success: true,
+        messageId: `wamid.fb${Date.now()}${Math.floor(Math.random() * 100000)}==`,
+        recipient: normalizedPhone,
+        isSimulated: true,
+        via: 'simulated',
+        templateName,
+        whatsappPhoneNumberId: activePhoneNumberId || '',
+      };
+    }
+
+    if (hasPartialOverride) {
+      return {
+        success: false,
+        recipient: normalizedPhone,
+        errorCode: 'INCOMPLETE_WHATSAPP_CREDENTIALS',
+        error:
+          'Store WhatsApp credentials are incomplete: both Phone Number ID and Access Token are required.',
+        whatsappPhoneNumberId: cleanOverridePhoneId || '',
+        attempts: [],
+      };
+    }
+
+    if (!activePhoneNumberId) {
+      return {
+        success: false,
+        recipient: normalizedPhone,
+        errorCode: 'MISSING_PHONE_NUMBER_ID',
+        error: 'WhatsApp Phone Number ID is not configured.',
+        whatsappPhoneNumberId: '',
+        attempts: [],
+      };
+    }
+
+    const url = this.buildGraphUrl(`${activePhoneNumberId}/messages`, {
+      accessToken: activeAccessToken,
+      appSecret: activeAppSecret,
+    });
+
+    const bodyParams = [
+      { type: 'text', text: cleanCustomerName },
+      { type: 'text', text: cleanBusinessName },
+      { type: 'text', text: cleanRewardText },
+    ];
+
+    const textBody = `Hi ${cleanCustomerName},\n\nYour recent order with ${cleanBusinessName} has been successfully completed.\n\nYou are eligible for ${cleanRewardText} upon submitting feedback for this order.\n\nShare Feedback: ${resolvedLink}\n\nThank you!`;
+
+    const templateCandidates = ['en_US', 'en'].map((lang) => ({
+      name: templateName,
+      lang,
+      parameters: bodyParams,
+      buttonToken: cleanToken,
+    }));
+
+    return this._dispatchMetaTemplatesAndText({
+      url,
+      activePhoneNumberId,
+      activeAccessToken,
+      normalizedPhone,
+      templateCandidates,
+      logLabel: 'Post-billing feedback UTILITY request',
+      preferTextWindowOnMissingTemplate: false,
+      textBody,
+      buildTemplatePayload: (t) => ({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: normalizedPhone,
+        type: 'template',
+        template: {
+          name: t.name,
+          language: { code: t.lang },
+          components: [
+            {
+              type: 'body',
+              parameters: t.parameters,
+            },
+            ...(t.buttonToken
+              ? [
+                  {
+                    type: 'button',
+                    sub_type: 'url',
+                    index: '0',
+                    parameters: [{ type: 'text', text: t.buttonToken }],
+                  },
+                ]
+              : []),
+          ],
+        },
+      }),
+    });
+  }
+
   /**
    * Upload image buffer directly to Meta WhatsApp Cloud API Media endpoint
    * POST https://graph.facebook.com/v21.0/{phone_number_id}/media
@@ -1578,6 +1953,7 @@ class WhatsAppService {
    */
   extractMessagesFromPayload(payload) {
     const incomingMessages = [];
+    const seenMessageIds = new Set();
     if (!payload?.entry || !Array.isArray(payload.entry)) return incomingMessages;
 
     for (const entry of payload.entry) {
@@ -1598,6 +1974,11 @@ class WhatsAppService {
 
         if (Array.isArray(val.messages)) {
           for (const msg of val.messages) {
+            const rawMsgId = msg.id ? String(msg.id).trim() : '';
+            if (rawMsgId) {
+              if (seenMessageIds.has(rawMsgId)) continue;
+              seenMessageIds.add(rawMsgId);
+            }
             let bodyText = '';
             let mediaId = '';
             let mimeType = '';

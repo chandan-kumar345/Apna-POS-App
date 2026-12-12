@@ -3,6 +3,7 @@ const ebillService = require('../services/ebillService');
 const whatsappChatService = require('../services/whatsappChatService');
 const campaignService = require('../services/campaignService');
 const loyaltyService = require('../services/loyaltyService');
+const feedbackService = require('../services/feedbackService');
 
 class WhatsAppWebhookController {
   /**
@@ -47,6 +48,7 @@ class WhatsAppWebhookController {
           await whatsappChatService.processWebhookStatusUpdate(update);
           await campaignService.processWebhookStatusUpdate(update);
           await loyaltyService.processWebhookStatusUpdate(update);
+          await feedbackService.processWebhookStatusUpdate(update);
         } catch (updateErr) {
           console.error('[WhatsAppWebhook] Error updating status for message:', update.messageId, updateErr);
         }

@@ -43,6 +43,9 @@ router.delete('/number/:orderNumber', (req, res, next) =>
 router.patch('/:id/status', validate(updateOrderStatusSchema), (req, res, next) =>
   orderController.updateStatus(req, res, next)
 );
+router.patch('/:id/kot', (req, res, next) =>
+  orderController.markKotPrinted(req, res, next)
+);
 router.post('/:id/accept-whatsapp', (req, res, next) =>
   orderController.acceptWhatsAppOrder(req, res, next)
 );

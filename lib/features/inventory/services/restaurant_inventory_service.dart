@@ -3,6 +3,7 @@ import '../../../core/network/api_client.dart';
 import '../models/raw_material_model.dart';
 import '../models/recipe_model.dart';
 import '../models/inventory_movement_model.dart';
+import '../models/inventory_receipt_model.dart';
 
 class RestaurantInventoryService {
   final ApiClient _apiClient = ApiClient();
@@ -244,15 +245,24 @@ class RestaurantInventoryService {
   Future<List<InventoryMovementModel>> fetchMovementsLedger({
     String? materialId,
     String? movementType,
+    String? startDate,
+    String? endDate,
     int page = 1,
+    int limit = 100,
   }) async {
     try {
-      final queryParams = <String, dynamic>{'page': page, 'limit': 50};
+      final queryParams = <String, dynamic>{'page': page, 'limit': limit};
       if (materialId != null && materialId.isNotEmpty) {
         queryParams['materialId'] = materialId;
       }
       if (movementType != null && movementType.isNotEmpty && movementType != 'All') {
         queryParams['movementType'] = movementType;
+      }
+      if (startDate != null && startDate.isNotEmpty) {
+        queryParams['startDate'] = startDate;
+      }
+      if (endDate != null && endDate.isNotEmpty) {
+        queryParams['endDate'] = endDate;
       }
       final res = await _apiClient.get('/inventory/reports/movements', queryParameters: queryParams);
       if (res != null && res['data'] != null && res['data']['movements'] != null) {
@@ -262,6 +272,53 @@ class RestaurantInventoryService {
       return [];
     } catch (e) {
       debugPrint('[RestaurantInventoryService.fetchMovementsLedger] error: $e');
+      return [];
+    }
+  }
+
+  Future<List<StockReceiptModel>> fetchStockReceipts({
+    String? supplierName,
+    String? startDate,
+    String? endDate,
+    int limit = 100,
+  }) async {
+    try {
+      final queryParams = <String, dynamic>{'limit': limit};
+      if (supplierName != null && supplierName.trim().isNotEmpty) {
+        queryParams['supplierName'] = supplierName.trim();
+      }
+      if (startDate != null && startDate.isNotEmpty) {
+        queryParams['startDate'] = startDate;
+      }
+      if (endDate != null && endDate.isNotEmpty) {
+        queryParams['endDate'] = endDate;
+      }
+      final res = await _apiClient.get('/inventory/stock-receipts', queryParameters: queryParams);
+      if (res != null && res['data'] != null && res['data']['receipts'] != null) {
+        final list = res['data']['receipts'] as List<dynamic>;
+        return list.map((e) => StockReceiptModel.fromJson(e as Map<String, dynamic>)).toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('[RestaurantInventoryService.fetchStockReceipts] fallback notice: $e');
+      return [];
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchClosingStockSummary({String? date}) async {
+    try {
+      final queryParams = <String, dynamic>{};
+      if (date != null && date.isNotEmpty) {
+        queryParams['date'] = date;
+      }
+      final res = await _apiClient.get('/inventory/reports/closing-summary', queryParameters: queryParams);
+      if (res != null && res['data'] != null && res['data']['summary'] != null) {
+        final list = res['data']['summary'] as List<dynamic>;
+        return list.map((e) => e as Map<String, dynamic>).toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('[RestaurantInventoryService.fetchClosingStockSummary] error: $e');
       return [];
     }
   }

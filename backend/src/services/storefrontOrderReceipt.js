@@ -98,6 +98,7 @@ function notifyMerchant(order) {
         paymentMethod: order.paymentMethod,
         upiUtr: order.upiUtr || '',
         deliveryAddress: order.deliveryAddress || '',
+        notes: order.notes || '',
         items: JSON.stringify(order.items || []),
         createdAt: (order.createdAt || new Date()).toISOString(),
       },
@@ -107,13 +108,14 @@ function notifyMerchant(order) {
   }
 }
 
-function notifyTableItemsAdded(order, addedItems = []) {
+function notifyTableItemsAdded(order, addedItems = [], { batchKey = '' } = {}) {
   const bId = order.businessId.toString();
   const tableLabel = order.tableNumber ? `Table ${order.tableNumber}` : 'Dine-In';
   const addedSummary = addedItems
     .map((line) => `${line.quantity || 1}x ${line.name}`)
     .slice(0, 3)
     .join(', ');
+  const resolvedBatchKey = batchKey || `${order._id}_${order.kotNumber || 0}_${order.items?.length || 0}_${order.totalAmount || 0}`;
 
   try {
     const socketService = require('./socketService');
@@ -126,6 +128,8 @@ function notifyTableItemsAdded(order, addedItems = []) {
         status: order.status,
         paymentStatus: order.paymentStatus,
         isPaid: Boolean(order.isPaid),
+        kotNumber: order.kotNumber || 0,
+        kotBatchKey: resolvedBatchKey,
         itemsAdded: addedItems,
         order: orderJson,
       });
@@ -133,7 +137,13 @@ function notifyTableItemsAdded(order, addedItems = []) {
         orderId: order._id.toString(),
         orderNumber: order.orderNumber,
         tableNumber: order.tableNumber || '',
+        status: order.status,
+        kotNumber: order.kotNumber || 0,
+        kotBatchKey: resolvedBatchKey,
         addedItems,
+        subtotal: order.subtotal || 0,
+        discountAmount: order.discountAmount || 0,
+        taxAmount: order.taxAmount || 0,
         totalAmount: order.totalAmount,
         order: orderJson,
         alertTitle: `🍽️ Items Added (${tableLabel})`,
@@ -163,6 +173,7 @@ function notifyTableItemsAdded(order, addedItems = []) {
         isPaid: String(Boolean(order.isPaid)),
         paymentStatus: order.paymentStatus || 'pending',
         paymentMethod: order.paymentMethod || '',
+        notes: order.notes || '',
         items: JSON.stringify(order.items || []),
         createdAt: (order.createdAt || new Date()).toISOString(),
       },

@@ -3086,9 +3086,11 @@ class _StorefrontCheckoutFlowSheetState extends State<StorefrontCheckoutFlowShee
             child: TextField(
               controller: _deliveryInstructionsController,
               style: const TextStyle(fontSize: 13, color: Color(0xFF0F172A)),
-              decoration: const InputDecoration(
-                hintText: 'e.g. Call me when you reach, Gate no. 2',
-                hintStyle: TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
+              decoration: InputDecoration(
+                hintText: _isTableOrder
+                    ? 'e.g. Less spicy, no onions, extra cheese'
+                    : 'e.g. Call me when you reach, Gate no. 2',
+                hintStyle: const TextStyle(fontSize: 12.5, color: Color(0xFF94A3B8)),
                 border: InputBorder.none,
               ),
             ),
