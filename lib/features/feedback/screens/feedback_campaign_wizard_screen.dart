@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/services/upload_service.dart';
 import '../models/feedback_models.dart';
 import '../services/feedback_api_service.dart';
 import '../widgets/feedback_ui_components.dart';
+import '../widgets/feedback_preview_widgets.dart';
 import 'feedback_preview_screen.dart';
 
 class FeedbackCampaignWizardScreen extends StatefulWidget {
@@ -44,6 +46,10 @@ class _FeedbackCampaignWizardScreenState
   bool _isUploadingBanner = false;
   bool _isUploadingLogo = false;
   bool _isLookingUpGoogle = false;
+  Timer? _googleDelay;
+  int _searchVersion = 0;
+  List<Map<String, dynamic>> _places = const [];
+  String? _searchNote;
   bool _isSubmittingTemplate = false;
   String? _templateSyncNote;
 
@@ -81,8 +87,10 @@ class _FeedbackCampaignWizardScreenState
   static const _allDiscovery = [
     'Social Platform',
     'Internet Search',
+    'Close Contacts',
     'News Publication',
     'Walking By',
+    'Other',
   ];
 
   @override
@@ -93,9 +101,17 @@ class _FeedbackCampaignWizardScreenState
         : FeedbackCampaignModel(
             logoUrl: widget.storeLogoUrl,
             businessSearchQuery: widget.storeName,
-            googleReviewUrl:
-                'https://g.page/r/${widget.storeName.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')}/review',
+            campaignName: '${widget.storeName} Feedback',
+            googleReviewEnabled: false,
+            googleBonusEnabled: false,
           );
+    if (_draft.logoUrl.trim().isEmpty) _draft.logoUrl = widget.storeLogoUrl;
+    // Older versions generated this placeholder without contacting Google.
+    final oldSlug = widget.storeName.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+    if (_draft.googleReviewUrl == 'https://g.page/r/$oldSlug/review') {
+      _draft.googleReviewUrl = '';
+      _draft.googleReviewVerified = false;
+    }
 
     _nameCtrl = TextEditingController(text: _draft.campaignName);
     _headlineCtrl = TextEditingController(text: _draft.bannerHeadline);
@@ -125,6 +141,7 @@ class _FeedbackCampaignWizardScreenState
 
   @override
   void dispose() {
+    _googleDelay?.cancel();
     _nameCtrl.dispose();
     _headlineCtrl.dispose();
     _rewardValueCtrl.dispose();
@@ -201,34 +218,73 @@ class _FeedbackCampaignWizardScreenState
     }
   }
 
-  Future<void> _findGoogleLink() async {
-    setState(() => _isLookingUpGoogle = true);
-    try {
-      final res = await _api.lookupGoogleReviewLink(_googleSearchCtrl.text);
-      final suggested = (res['suggestedUrl'] ?? '').toString();
-      if (!mounted) return;
-      setState(() {
-        if (suggested.isNotEmpty) {
-          _googleUrlCtrl.text = suggested;
-          _draft.googleReviewUrl = suggested;
-          _draft.googleReviewVerified = res['verified'] == true;
-        }
-        _isLookingUpGoogle = false;
-      });
-    } catch (_) {
-      final cleanSlug = _googleSearchCtrl.text
-          .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')
-          .trim();
-      final fallback =
-          'https://g.page/r/${cleanSlug.isEmpty ? 'MyStore' : cleanSlug}/review';
-      if (!mounted) return;
-      setState(() {
-        _googleUrlCtrl.text = fallback;
-        _draft.googleReviewUrl = fallback;
-        _draft.googleReviewVerified = true;
-        _isLookingUpGoogle = false;
-      });
+  void _clearSearch() {
+    _googleDelay?.cancel();
+    _searchVersion++;
+    _places = const [];
+    _searchNote = null;
+    _isLookingUpGoogle = false;
+  }
+
+  void _searchChanged(String value) {
+    setState(() {
+      _clearSearch();
+      if (_draft.googleReviewVerified) {
+        _googleUrlCtrl.clear();
+        _draft.googleReviewVerified = false;
+      }
+    });
+    if (value.trim().length >= 3) {
+      _googleDelay = Timer(const Duration(milliseconds: 550), _findGoogleLink);
     }
+  }
+
+  Future<void> _findGoogleLink() async {
+    if (!mounted || _page != 4) return;
+    final query = _googleSearchCtrl.text.trim();
+    setState(() {
+      _clearSearch();
+      _isLookingUpGoogle = query.isNotEmpty;
+      if (query.isEmpty) _searchNote = 'Enter a business name and city.';
+    });
+    if (query.isEmpty) return;
+    final version = _searchVersion;
+    try {
+      final result = await _api.lookupGoogleReviewLink(query);
+      if (!mounted || version != _searchVersion || _page != 4) return;
+      final matches = result['places'];
+      if (matches is! List) {
+        _searchNote = 'This server does not support Google listings yet. Paste your review link below.';
+        return;
+      }
+      _places = matches.whereType<Map<String, dynamic>>()
+          .where((p) => p['name'] is String && p['reviewUrl'] is String)
+          .take(5).toList();
+      if (_places.isEmpty) {
+        _searchNote = result['message']?.toString() ??
+            'No match for "$query". Try adding the area or city.';
+      }
+    } catch (_) {
+      if (mounted && version == _searchVersion) {
+        _searchNote = 'Google search unavailable. Retry or paste your review link.';
+      }
+    } finally {
+      if (mounted && version == _searchVersion) {
+        setState(() => _isLookingUpGoogle = false);
+      }
+    }
+  }
+
+  void _selectPlace(Map<String, dynamic> place) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _clearSearch();
+      _googleUrlCtrl.text = place['reviewUrl'] as String;
+      _googleSearchCtrl.text = [place['name'], place['address']]
+          .whereType<String>().where((v) => v.isNotEmpty).join(', ');
+      _draft.googleReviewVerified = true;
+      _syncDraftFromControllers();
+    });
   }
 
   Future<void> _approveUtilityTemplateNow() async {
@@ -436,7 +492,32 @@ class _FeedbackCampaignWizardScreenState
       return;
     }
 
-    // Open Feedback Preview Screen and wait for Save & Activate result
+    _clearSearch();
+    final link = Uri.tryParse(_draft.googleReviewUrl);
+    final validLink = link != null && link.scheme == 'https' &&
+        link.userInfo.isEmpty && link.port == 443 &&
+        switch (link.host) {
+          'g.page' => link.path.endsWith('/review') && link.pathSegments.length >= 2,
+          'maps.app.goo.gl' => link.path.length > 1,
+          'search.google.com' => link.path == '/local/writereview' &&
+              (link.queryParameters['placeid'] ?? '').isNotEmpty,
+          'google.com' || 'www.google.com' || 'maps.google.com' =>
+            link.path.startsWith('/maps/') || link.path == '/local/writereview',
+          _ => false,
+        };
+    if (_draft.googleReviewUrl.isNotEmpty && !validLink) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid HTTPS Google review link.')),
+      );
+      return;
+    }
+    _draft.googleReviewEnabled = _draft.googleReviewUrl.isNotEmpty;
+    if (!_draft.googleReviewEnabled && _draft.googleBonusEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add a Google review link or turn off the Google bonus.')),
+      );
+      return;
+    }
     final published = await Navigator.push<FeedbackCampaignModel>(
       context,
       MaterialPageRoute(
@@ -513,7 +594,7 @@ class _FeedbackCampaignWizardScreenState
           label: _page == 4 ? 'Preview & Activate' : 'Next',
           icon: _page == 4 ? Icons.visibility_rounded : Icons.arrow_forward_rounded,
           trailingIcon: true,
-          onTap: _next,
+          onTap: _isLookingUpGoogle ? null : _next,
         ),
       ),
     );
@@ -541,7 +622,7 @@ class _FeedbackCampaignWizardScreenState
           const SizedBox(height: 6),
           FeedbackInputField(
             controller: _nameCtrl,
-            hintText: 'Dine-in Feedback',
+            hintText: '${widget.storeName} Feedback',
             prefixIcon: Icons.chat_bubble_outline_rounded,
           ),
           const SizedBox(height: 16),
@@ -1218,6 +1299,8 @@ class _FeedbackCampaignWizardScreenState
                 childAspectRatio: 3.4,
                 children: _allDiscovery.map((opt) {
                   final sel = _draft.discoveryOptions.contains(opt);
+                  final (icon, color, _) = FeedbackOptionIconResolver
+                      .resolveCategoryVisual(opt, isDiscovery: true);
                   return InkWell(
                     onTap: () {
                       setState(() {
@@ -1244,23 +1327,15 @@ class _FeedbackCampaignWizardScreenState
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            sel
-                                ? Icons.check_box_rounded
-                                : Icons.check_box_outline_blank_rounded,
-                            size: 17,
-                            color: sel
-                                ? FeedbackTheme.cobalt
-                                : FeedbackTheme.inkMuted,
-                          ),
-                          const SizedBox(width: 6),
+                          Icon(icon, size: 18, color: color),
+                          const SizedBox(width: 5),
                           Expanded(
                             child: Text(
                               opt,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: sel
                                     ? FeedbackTheme.cobalt
@@ -1268,6 +1343,8 @@ class _FeedbackCampaignWizardScreenState
                               ),
                             ),
                           ),
+                          if (sel)
+                            const Icon(Icons.check_circle, size: 15, color: FeedbackTheme.cobalt),
                         ],
                       ),
                     ),
@@ -1716,7 +1793,8 @@ class _FeedbackCampaignWizardScreenState
                   Expanded(
                     child: FeedbackInputField(
                       controller: _googleSearchCtrl,
-                      hintText: 'Cafe de Feasto',
+                      onChanged: _searchChanged,
+                      hintText: '${widget.storeName}, city or area',
                       prefixIcon: Icons.storefront_rounded,
                     ),
                   ),
@@ -1747,6 +1825,27 @@ class _FeedbackCampaignWizardScreenState
                   ),
                 ],
               ),
+              if (_searchNote != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_searchNote!, style: const TextStyle(fontSize: 12)),
+                ),
+              if (_places.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('Choose a location • Google Maps',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                for (final place in _places)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.location_on_outlined,
+                        color: FeedbackTheme.cobalt),
+                    title: Text(place['name'] as String),
+                    subtitle: Text(place['address']?.toString() ?? ''),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _selectPlace(place),
+                  ),
+              ],
               const SizedBox(height: 12),
               const Text(
                 'Google Review Link',
@@ -1755,11 +1854,15 @@ class _FeedbackCampaignWizardScreenState
               const SizedBox(height: 6),
               FeedbackInputField(
                 controller: _googleUrlCtrl,
-                hintText: 'https://g.page/r/CafeDeFeasto/review',
+                hintText: 'Paste the review link for ${widget.storeName}',
+                onChanged: (_) => setState(() {
+                  _clearSearch();
+                  _draft.googleReviewVerified = false;
+                }),
                 prefixIcon: Icons.link_rounded,
                 suffix: Icon(
                   Icons.check_circle_rounded,
-                  color: _googleUrlCtrl.text.trim().isNotEmpty
+                  color: _draft.googleReviewVerified
                       ? FeedbackTheme.emerald
                       : FeedbackTheme.inkMuted,
                 ),

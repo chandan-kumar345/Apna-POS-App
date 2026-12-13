@@ -314,7 +314,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
     final c = _campaign!;
     final accent = c.themeColor;
     final textCol = c.textColor;
-    final hasRewardCallout = c.rewardEnabled || c.googleBonusEnabled;
+    final hasRewardCallout = c.rewardEnabled || (c.googleReviewEnabled && c.googleBonusEnabled);
     final ratingScore = _rating.round().clamp(1, 5);
     final lockScratchUntilReview = c.googleReviewEnabled && !_googleClaimed;
 
@@ -746,7 +746,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Hi $_customerName, rate your visit to unlock ${c.buildRewardSummaryText(currency: _currency)}',
+                        'Hi $_customerName, what made your visit to $_restaurantName memorable?',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 11.5,
@@ -915,12 +915,12 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                                 fontSize: 12,
                                 color: FeedbackTheme.ink,
                               ),
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 border: InputBorder.none,
                                 isDense: true,
                                 counterText: '',
                                 hintText:
-                                    'Share your thoughts, suggestions or what you liked the most...',
+                                    'What stood out at $_restaurantName? What could we improve on your next visit?',
                                 hintStyle: TextStyle(
                                   fontSize: 11.5,
                                   color: FeedbackTheme.inkMuted,

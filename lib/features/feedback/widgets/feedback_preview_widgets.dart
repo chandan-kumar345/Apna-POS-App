@@ -83,7 +83,7 @@ class FeedbackOptionIconResolver {
         key.contains('facebook') ||
         key.contains('meta')) {
       return (
-        Icons.photo_camera_rounded,
+        Icons.camera_alt_outlined,
         const Color(0xFFDB2777),
         const Color(0xFFFDF2F8),
       );
@@ -105,7 +105,7 @@ class FeedbackOptionIconResolver {
         key.contains('word') ||
         key.contains('refer')) {
       return (
-        Icons.groups_rounded,
+        Icons.groups_outlined,
         const Color(0xFF0284C7),
         const Color(0xFFE0F2FE),
       );
@@ -416,13 +416,13 @@ class FeedbackTileOptionCard extends StatelessWidget {
                     width: 30,
                     height: 30,
                     decoration: BoxDecoration(
-                      color: selected ? accent.withValues(alpha: 0.12) : iconBg,
+                      color: isDiscovery || !selected ? iconBg : accent.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Icon(
                       icon,
-                      size: 17,
-                      color: selected ? accent : iconColor,
+                      size: isDiscovery ? 20 : 17,
+                      color: isDiscovery || !selected ? iconColor : accent,
                     ),
                   ),
                   const SizedBox(height: 5),

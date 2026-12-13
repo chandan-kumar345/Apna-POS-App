@@ -97,6 +97,13 @@ class FeedbackApiService {
           .map((e) => FeedbackCampaignModel.fromJson(
               Map<String, dynamic>.from(e as Map)))
           .toList();
+      final remoteLogo = (data['logoUrl'] ?? '').toString().trim();
+      final logo = remoteLogo.isNotEmpty
+          ? remoteLogo
+          : DatabaseService().restaurant?.logoUrl ?? '';
+      for (final campaign in campaigns) {
+        if (campaign.logoUrl.trim().isEmpty) campaign.logoUrl = logo;
+      }
       final activeRaw = data['activeCampaign'];
       final active = activeRaw is Map
           ? FeedbackCampaignModel.fromJson(Map<String, dynamic>.from(activeRaw))
@@ -112,7 +119,7 @@ class FeedbackApiService {
                 DatabaseService().restaurant?.name ??
                 'My Store')
             .toString(),
-        logoUrl: (data['logoUrl'] ?? '').toString(),
+        logoUrl: logo,
         currencySymbol: (data['currencySymbol'] ??
                 DatabaseService().restaurant?.currencySymbol ??
                 '₹')
@@ -139,6 +146,11 @@ class FeedbackApiService {
         currencySymbol: rest?.currencySymbol ?? '₹',
       );
     }
+  }
+
+  Future<void> deleteCampaign(String id) async {
+    final result = _unwrap(await _client.delete(ApiEndpoints.feedbackCampaignById(id)));
+    if (result['deleted'] != true) throw StateError('Deletion was not confirmed');
   }
 
   Future<FeedbackCampaignModel> saveCampaign(FeedbackCampaignModel model) async {

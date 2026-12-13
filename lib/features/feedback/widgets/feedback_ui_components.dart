@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/pos_screen_top_header.dart' show SmoothBrandLogoWidget;
 import 'package:flutter/services.dart';
 import '../models/feedback_models.dart';
 
@@ -760,14 +761,7 @@ class ChefCrestLogo extends StatelessWidget {
         boxShadow: FeedbackTheme.controlShadows,
       ),
       child: logoUrl.trim().isNotEmpty
-          ? ClipRRect(
-              borderRadius: BorderRadius.circular(size * 0.18),
-              child: Image.network(
-                logoUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _fallbackCrest(),
-              ),
-            )
+          ? SmoothBrandLogoWidget(size: size - 4, logoPath: logoUrl, companyName: storeName)
           : _fallbackCrest(),
     );
   }
@@ -961,28 +955,12 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (campaign.logoUrl.trim().isNotEmpty)
-                                Container(
-                                  width: compactMode ? 32 : 26,
-                                  height: compactMode ? 32 : 26,
-                                  margin: const EdgeInsets.only(right: 8),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.85),
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: ClipOval(
-                                    child: Image.network(
-                                      campaign.logoUrl,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) => CustomPaint(
-                                        size: const Size(22, 20),
-                                        painter: const _ChefHatPainter(
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: SmoothBrandLogoWidget(
+                                    size: 36,
+                                    logoPath: campaign.logoUrl,
+                                    companyName: storeName,
                                   ),
                                 )
                               else

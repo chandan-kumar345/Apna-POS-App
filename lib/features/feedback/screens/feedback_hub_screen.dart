@@ -121,6 +121,37 @@ class _FeedbackHubScreenState extends State<FeedbackHubScreen> {
     }
   }
 
+  Future<void> _deleteCampaign(FeedbackCampaignModel camp) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete feedback campaign?'),
+        content: Text('Delete "${camp.campaignName}"? Existing feedback links for this campaign will stop working.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: FeedbackTheme.rose)),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _toggling) return;
+    setState(() => _toggling = true);
+    try {
+      await _api.deleteCampaign(camp.id);
+      if (mounted) await _load(silent: true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete campaign: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _toggling = false);
+    }
+  }
+
   Future<void> _toggleActive(FeedbackCampaignModel camp, bool val) async {
     if (camp.id.isEmpty) return;
     setState(() => _toggling = true);
@@ -147,51 +178,7 @@ class _FeedbackHubScreenState extends State<FeedbackHubScreen> {
     final hasCreatedFeedback = !_loading && createdCampaigns.isNotEmpty;
 
     return FeedbackScaffold(
-      header: FeedbackTopBar(
-        title: 'Create Feedback',
-        centerTitle: !hasCreatedFeedback,
-        leadingWidget: Image.asset(
-          'assets/images/feedback_icon_header.png',
-          width: 28,
-          height: 28,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const Icon(
-            Icons.mark_chat_unread_outlined,
-            color: FeedbackTheme.cobalt,
-            size: 24,
-          ),
-        ),
-        onBack: widget.onBack ??
-            widget.onCampaigns ??
-            () => Navigator.maybePop(context),
-        trailing: active != null
-            ? Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: active.isActive
-                      ? FeedbackTheme.emeraldSoft
-                      : FeedbackTheme.sunkenSurface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: active.isActive
-                        ? FeedbackTheme.emeraldBorder
-                        : FeedbackTheme.cardBorder,
-                  ),
-                ),
-                child: Text(
-                  active.isActive ? 'Live' : 'Paused',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: active.isActive
-                        ? FeedbackTheme.emerald
-                        : FeedbackTheme.inkSecondary,
-                  ),
-                ),
-              )
-            : null,
-      ),
+      header: const SizedBox.shrink(),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -333,6 +320,7 @@ class _FeedbackHubScreenState extends State<FeedbackHubScreen> {
                             child: OutlinedButton.icon(
                               onPressed: () => _openWizard(existing: camp),
                               icon: const Icon(Icons.edit_outlined, size: 15),
+                              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
                               label: const Text('Edit Flow'),
                             ),
                           ),
@@ -352,12 +340,21 @@ class _FeedbackHubScreenState extends State<FeedbackHubScreen> {
                                   ),
                                 );
                               },
+                              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
                               icon: const Icon(
                                 Icons.visibility_outlined,
                                 size: 15,
                               ),
                               label: const Text('Preview'),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete ${camp.campaignName}',
+                            onPressed: _toggling || camp.id.isEmpty
+                                ? null
+                                : () => _deleteCampaign(camp),
+                            icon: const Icon(Icons.delete_outline_rounded, size: 21),
+                            color: FeedbackTheme.rose,
                           ),
                         ],
                       ),

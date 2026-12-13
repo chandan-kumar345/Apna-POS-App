@@ -147,7 +147,8 @@ class FeedbackCampaignModel {
   })  : questions = questions ?? defaultQuestions(),
         categories = categories ?? ['Service', 'Food'],
         discoveryOptions =
-            discoveryOptions ?? ['Social Platform', 'Internet Search'],
+            discoveryOptions ?? ['Social Platform', 'Internet Search', 'Close Contacts',
+              'News Publication', 'Walking By', 'Other'],
         termsAndConditions = termsAndConditions ??
             [
               'Valid only on your next visit.',
@@ -281,7 +282,7 @@ class FeedbackCampaignModel {
           'enabled': googleReviewEnabled,
           'businessSearchQuery': businessSearchQuery.trim(),
           'reviewUrl': googleReviewUrl.trim(),
-          'verified': googleReviewVerified || googleReviewUrl.trim().isNotEmpty,
+          'verified': googleReviewVerified,
         },
         'aiSettings': {
           'enableAiSentiment': enableAiFeatures,

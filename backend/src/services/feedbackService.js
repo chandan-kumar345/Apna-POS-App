@@ -344,38 +344,40 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
   async lookupGoogleReviewLink(businessId, query = '') {
     const biz = await Business.findById(this._toObjectId(businessId))
-      .select('name profile.companyName profile.address')
+      .select('name profile.companyName address.city address.addressLine address.postalCode')
       .lean();
-    const raw =
-      String(query || '').trim() ||
-      biz?.profile?.companyName ||
-      biz?.name ||
-      'Restaurant';
-
-    // If merchant pasted an existing Google URL, validate and normalize
-    if (/^https?:\/\//i.test(raw)) {
-      return {
-        query: raw,
-        suggestedUrl: raw,
-        verified: /google\.com|g\.page|maps\.app\.goo\.gl/i.test(raw),
-      };
+    const name = biz?.profile?.companyName || biz?.name || '';
+    const raw = String(query || '').trim() || name;
+    if (!raw || raw.length > 250) throw ApiError.badRequest('Enter a business name and city');
+    const address = biz?.address;
+    const textQuery = raw === name
+      ? [raw, address?.addressLine, address?.city, address?.postalCode].filter(Boolean).join(', ')
+      : raw;
+    const key = process.env.GOOGLE_PLACES_API_KEY;
+    if (!key) return { places: [], message: 'Google search is not configured. Paste your Google Business Profile review link below.' };
+    try {
+      const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': key,
+          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.googleMapsLinks.writeAReviewUri',
+        },
+        body: JSON.stringify({ textQuery, pageSize: 5 }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error('Places lookup failed');
+      const data = await response.json();
+      const places = (data.places || []).filter(p => p.id && p.displayName?.text).map(p => ({
+        name: p.displayName.text,
+        address: p.formattedAddress || '',
+        reviewUrl: p.googleMapsLinks?.writeAReviewUri ||
+          'https://search.google.com/local/writereview?placeid=' + encodeURIComponent(p.id),
+      }));
+      return { places };
+    } catch {
+      throw ApiError.internal('Google search unavailable. Try again or paste your review link.');
     }
-
-    const cleanSlug = raw
-      .replace(/[^a-zA-Z0-9\s]/g, ' ')
-      .trim()
-      .split(/\s+/)
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join('');
-    const slugUrl = `https://g.page/r/${cleanSlug || 'MyStore'}/review`;
-    const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(`${raw} google review`)}`;
-
-    return {
-      query: raw,
-      suggestedUrl: slugUrl,
-      fallbackSearchUrl: searchUrl,
-      verified: Boolean(cleanSlug),
-    };
   }
 
   async getOverview(businessId) {
@@ -393,7 +395,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       null;
 
     const biz = await Business.findById(bId)
-      .select('name profile.companyName profile.logo profile.currencySymbol')
+      .select('name profile.companyName profile.profileImage profile.logoUrl profile.currencySymbol')
       .lean();
 
     const businessName =
@@ -402,7 +404,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
     return {
       businessName,
-      logoUrl: biz?.profile?.logo || '',
+      logoUrl: biz?.profile?.profileImage || biz?.profile?.logoUrl || '',
       currencySymbol,
       activeCampaign,
       campaigns,
@@ -533,10 +535,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
           payload?.googleReview?.businessSearchQuery || waCtx.businessName || ''
         ).trim(),
         reviewUrl: String(payload?.googleReview?.reviewUrl || '').trim(),
-        verified: Boolean(
-          payload?.googleReview?.verified ||
-            (payload?.googleReview?.reviewUrl || '').trim()
-        ),
+        verified: Boolean(payload?.googleReview?.verified && payload?.googleReview?.reviewUrl),
       },
       aiSettings: {
         enableAiSentiment: payload?.aiSettings?.enableAiSentiment !== false,
@@ -1015,7 +1014,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
           .lean();
         const biz = activeCampaign
           ? await Business.findById(activeCampaign.businessId)
-              .select('name profile.companyName profile.currencySymbol')
+              .select('name profile.companyName profile.profileImage profile.logoUrl profile.currencySymbol')
               .lean()
           : null;
         return {
@@ -1036,7 +1035,13 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
           alreadySubmitted: false,
           existingResponse: null,
           isDemo: true,
-          campaign: activeCampaign || {
+          campaign: activeCampaign ? {
+            ...activeCampaign,
+            branding: {
+              ...activeCampaign.branding,
+              logoUrl: activeCampaign.branding?.logoUrl || biz?.profile?.profileImage || biz?.profile?.logoUrl || '',
+            },
+          } : {
             campaignName: 'Customer Feedback',
             branding: {
               bannerHeadline: 'Share Your Experience',
@@ -1070,7 +1075,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
         businessId: dispatch.businessId,
       }).lean(),
       Business.findById(dispatch.businessId)
-        .select('name profile.companyName profile.logo profile.currencySymbol')
+        .select('name profile.companyName profile.profileImage profile.logoUrl profile.currencySymbol')
         .lean(),
       FeedbackResponse.findOne({ dispatchId: dispatch._id }).lean(),
     ]);
@@ -1117,7 +1122,10 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
         : null,
       campaign: {
         campaignName: campaign.campaignName,
-        branding: campaign.branding,
+        branding: {
+          ...campaign.branding,
+          logoUrl: campaign.branding?.logoUrl || biz?.profile?.profileImage || biz?.profile?.logoUrl || '',
+        },
         questions: (campaign.questions || [])
           .filter((q) => q.enabled !== false)
           .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)),
