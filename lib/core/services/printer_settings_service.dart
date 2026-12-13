@@ -1337,9 +1337,15 @@ class PrinterSettingsService extends ChangeNotifier {
     return null;
   }
 
+  /// Stops background auto-reconnect polling when the app shell disposes.
+  void stopBackgroundTimer() {
+    _autoReconnectTimer?.cancel();
+    _autoReconnectTimer = null;
+  }
+
   @override
   void dispose() {
-    _autoReconnectTimer?.cancel();
+    stopBackgroundTimer();
     super.dispose();
   }
 }

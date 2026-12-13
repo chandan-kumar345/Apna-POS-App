@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import '../../core/navigation/merchant_section.dart';
 import '../../core/navigation/merchant_web_router.dart';
 import '../../core/database/database_service.dart';
+import '../../core/utils/responsive_layout_helper.dart';
+import 'widgets/desktop_pos_shell_widgets.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/widgets/connection_status_badge.dart';
 import '../../core/widgets/glass_company_name_badge.dart';
@@ -727,6 +729,7 @@ class _MainLayoutState extends State<MainLayout>
     WidgetsBinding.instance.removeObserver(this);
     _webNavigation?.detach(_onWebSectionRequested);
     db.removeListener(_onDbUserChanged);
+    PrinterSettingsService().stopBackgroundTimer();
     _sidebarController.dispose();
     super.dispose();
   }
@@ -1859,6 +1862,89 @@ class _MainLayoutState extends State<MainLayout>
     );
   }
 
+  Widget _buildDesktopNavRail() {
+    final visible = _getAvailableNavItems();
+    const preferredOrder = [1, 3, 2, 5, 4, 7, 8, 9, 6, 11, 0, 10, 12, 13];
+    final ordered = [...visible]
+      ..sort((a, b) {
+        final ai = preferredOrder.indexOf(a.index);
+        final bi = preferredOrder.indexOf(b.index);
+        return (ai == -1 ? 99 : ai).compareTo(bi == -1 ? 99 : bi);
+      });
+
+    (String, IconData) railMeta(NavItemDef def) {
+      switch (def.index) {
+        case 1:
+          return ('POS', Icons.shopping_cart_outlined);
+        case 3:
+          return ('Orders', Icons.receipt_long_outlined);
+        case 2:
+          return ('Tables', Icons.table_restaurant_outlined);
+        case 5:
+          return ('Inventory', Icons.inventory_2_outlined);
+        case 4:
+          return ('Recipes', Icons.menu_book_outlined);
+        case 7:
+          return ('Customers', Icons.person_outline_rounded);
+        case 8:
+          return ('Loyalty', Icons.card_giftcard_outlined);
+        case 9:
+          return ('Marketing', Icons.campaign_outlined);
+        case 6:
+          return ('Reports', Icons.bar_chart_rounded);
+        case 11:
+          return ('Settings', Icons.settings_outlined);
+        case 0:
+          return ('Dashboard', Icons.dashboard_outlined);
+        case 10:
+          return ('Staff', Icons.badge_outlined);
+        case 12:
+          return ('Profile', Icons.account_circle_outlined);
+        default:
+          return ('Delete', Icons.delete_forever_outlined);
+      }
+    }
+
+    final railItems = ordered.map((item) {
+      final (label, icon) = railMeta(item);
+      return DesktopNavRailItem(
+        index: item.index,
+        fullTitle: item.title,
+        shortLabel: label,
+        icon: icon,
+        isPermitted: _canAccessTab(item.index),
+        badge: item.getBadge(db),
+      );
+    }).toList();
+
+    return DesktopPosNavRail(
+      items: railItems,
+      selectedIndex: _selectedIndex,
+      onItemTap: (railItem) {
+        final def = ordered.firstWhere(
+          (e) => e.index == railItem.index,
+          orElse: () => ordered.first,
+        );
+        _openSection(
+          def.index,
+          title: def.title,
+          isPremium: def.isPremium,
+          closeSidebar: false,
+        );
+      },
+      onLogoutTap: () async {
+        await AuthService().logout();
+        if (mounted) {
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+            (route) => false,
+          );
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ChotuActivationHost(child: _buildMainLayout(context));
@@ -1924,6 +2010,7 @@ class _MainLayoutState extends State<MainLayout>
               builder: (context) {
               final double layoutWidth = MediaQuery.sizeOf(context).width;
               final isSmallScreen = layoutWidth < 900;
+              final isWebOrDesktop = ResponsiveLayoutHelper.isWebOrDesktop(context);
 
               return Stack(
                 clipBehavior: Clip.none,
@@ -1936,30 +2023,89 @@ class _MainLayoutState extends State<MainLayout>
                       children: [
                         Column(
                           children: [
-                      // TOP HEADER BAR (Option 5B curved porcelain capsule matching all screens)
+                      // TOP HEADER BAR (Desktop/Web redesigned shell vs untouched Android header)
                       AnimatedCrossFade(
-                        firstChild: NeumorphicTopHeaderCapsule(
-                          onLogoTap: _toggleSidebar,
-                          leadingLogo: _buildCompanyProfileLogo(38),
-                          brandBadge: GlassCompanyNameBadge(
-                            name: companyTitle,
-                            hasDropdown: db.staffList.where((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email)).isNotEmpty,
-                            isDropdownOpen: _isStaffDropdownOpen,
-                            isNeumorphic: true,
-                            onTap: () {
-                              final hasStaff = db.staffList.any((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email));
-                              if (hasStaff) {
-                                _openStaffProfileDropdown();
-                              } else {
-                                _toggleSidebar();
-                              }
-                            },
-                          ),
-                          trailingActions: [
-                            _buildWalletButton(isNeumorphic: true),
-                            _buildNotificationBellButton(isNeumorphic: true),
-                          ],
-                        ),
+                        firstChild: isWebOrDesktop
+                            ? DesktopPosTopBar(
+                                userName: user?.name ?? 'Owner',
+                                userRole: user?.role ?? 'Owner',
+                                companyTitle: companyTitle,
+                                isStaffDropdownOpen: _isStaffDropdownOpen,
+                                isWalletPopupOpen: _isWalletBalancePopupOpen,
+                                isFullScreen: _isPosFullScreen,
+                                profileAvatar: _buildProfileAvatarImage(34),
+                                onLogoTap: () => _selectTab(1),
+                                onStoreDropdownTap: () {
+                                  final hasStaff = db.staffList.any(
+                                    (s) => !db.isOwnerPerson(
+                                      name: s.name,
+                                      role: s.role,
+                                      id: s.id,
+                                      email: s.email,
+                                    ),
+                                  );
+                                  if (hasStaff) {
+                                    _openStaffProfileDropdown();
+                                  } else {
+                                    _selectTab(12);
+                                  }
+                                },
+                                onSearchTap: () => _selectTab(1),
+                                onWalletTap: () {
+                                  setState(() {
+                                    _isWalletBalancePopupOpen =
+                                        !_isWalletBalancePopupOpen;
+                                  });
+                                  if (_isWalletBalancePopupOpen) {
+                                    WalletService()
+                                        .getWalletDetails()
+                                        .then((_) {}, onError: (_) {});
+                                  }
+                                },
+                                onNotificationsTap: _openNotificationScreen,
+                                onToggleFullScreen: () {
+                                  setState(() {
+                                    _isPosFullScreen = !_isPosFullScreen;
+                                  });
+                                },
+                                onProfileTap: () {
+                                  final hasStaff = db.staffList.any(
+                                    (s) => !db.isOwnerPerson(
+                                      name: s.name,
+                                      role: s.role,
+                                      id: s.id,
+                                      email: s.email,
+                                    ),
+                                  );
+                                  if (hasStaff) {
+                                    _openStaffProfileDropdown();
+                                  } else {
+                                    _selectTab(12);
+                                  }
+                                },
+                              )
+                            : NeumorphicTopHeaderCapsule(
+                                onLogoTap: _toggleSidebar,
+                                leadingLogo: _buildCompanyProfileLogo(38),
+                                brandBadge: GlassCompanyNameBadge(
+                                  name: companyTitle,
+                                  hasDropdown: db.staffList.where((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email)).isNotEmpty,
+                                  isDropdownOpen: _isStaffDropdownOpen,
+                                  isNeumorphic: true,
+                                  onTap: () {
+                                    final hasStaff = db.staffList.any((s) => !db.isOwnerPerson(name: s.name, role: s.role, id: s.id, email: s.email));
+                                    if (hasStaff) {
+                                      _openStaffProfileDropdown();
+                                    } else {
+                                      _toggleSidebar();
+                                    }
+                                  },
+                                ),
+                                trailingActions: [
+                                  _buildWalletButton(isNeumorphic: true),
+                                  _buildNotificationBellButton(isNeumorphic: true),
+                                ],
+                              ),
                         secondChild: const SizedBox.shrink(),
                         crossFadeState: (_selectedIndex == 1 && _isPosFullScreen)
                             ? CrossFadeState.showSecond
@@ -1968,28 +2114,35 @@ class _MainLayoutState extends State<MainLayout>
                         sizeCurve: Curves.easeInOutCubic,
                       ),
 
-                    // ACTIVE SCREEN WORKSPACE & MOBILE SIDEBAR OVERLAY (STACKED BELOW HEADER)
+                    // ACTIVE SCREEN WORKSPACE & SIDEBAR
                     Expanded(
                       child: Stack(
                         children: [
-                            // ACTIVE SCREEN WORKSPACE (Unified light neumorphic surface below header)
                             RepaintBoundary(
                               child: Container(
                                 width: double.infinity,
-                                decoration: const BoxDecoration(
-                                  color: NeumorphicHeaderColors.pageBackground,
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(24),
-                                  ),
+                                decoration: BoxDecoration(
+                                  color: isWebOrDesktop
+                                      ? DesktopPosColors.canvasBg
+                                      : NeumorphicHeaderColors.pageBackground,
+                                  borderRadius: isWebOrDesktop
+                                      ? null
+                                      : const BorderRadius.vertical(
+                                          top: Radius.circular(24),
+                                        ),
                                 ),
                                 child: ClipRRect(
-                                  borderRadius: const BorderRadius.vertical(
-                                    top: Radius.circular(24),
-                                  ),
+                                  borderRadius: isWebOrDesktop
+                                      ? BorderRadius.zero
+                                      : const BorderRadius.vertical(
+                                          top: Radius.circular(24),
+                                        ),
                                 child: Row(
                                 children: [
-                                  // DESKTOP ANIMATED SLIDING & SCALING SIDEBAR (Collapsed Icon Rail by default, Extended on Hamburger Click)
-                                  if (!isSmallScreen)
+                                  // WEBSITE & DESKTOP FLOATING NAVIGATION RAIL (Untouched on Android!)
+                                  if (isWebOrDesktop && !(_selectedIndex == 1 && _isPosFullScreen))
+                                    _buildDesktopNavRail()
+                                  else if (!isSmallScreen && !isWebOrDesktop)
                                     AnimatedBuilder(
                                       animation: _sidebarAnimation,
                                       builder: (context, child) {

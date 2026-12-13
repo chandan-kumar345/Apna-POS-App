@@ -13,21 +13,38 @@ class ResponsiveLayoutHelper {
   static const double mobileBreakpoint = 600.0;
   static const double tabletBreakpoint = 680.0;
 
+  /// Optional test hook to simulate `kIsWeb` deterministically in VM tests.
+  @visibleForTesting
+  static bool? debugIsWebOverride;
+
+  static bool get _effectiveIsWeb => debugIsWebOverride ?? kIsWeb;
+
   static bool get _isDesktopOS =>
-      !kIsWeb &&
+      !_effectiveIsWeb &&
       (defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.linux);
 
+  /// Returns true if running on Website (`kIsWeb`) or native Desktop OS
+  /// (`Windows`, `macOS`, `Linux`) with widescreen width (`>= 900`).
+  /// Strictly returns `false` on Android & iOS (preserving the Android UI untouched).
+  static bool isWebOrDesktop(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width < desktopBreakpoint) return false;
+    return _effectiveIsWeb || _isDesktopOS;
+  }
+
   /// Returns true if running as a Desktop application (Windows, macOS, Linux) on a widescreen display.
   static bool isDesktop(BuildContext context) {
-    if (kIsWeb) return MediaQuery.sizeOf(context).width >= desktopBreakpoint;
-    return _isDesktopOS && MediaQuery.sizeOf(context).width >= desktopBreakpoint;
+    if (_effectiveIsWeb) {
+      return MediaQuery.sizeOf(context).width >= desktopBreakpoint;
+    }
+    return _isDesktopOS &&
+        MediaQuery.sizeOf(context).width >= desktopBreakpoint;
   }
 
   /// Returns true specifically for Windows Executable desktop mode with wide screen
   static bool isWindowsDesktop(BuildContext context) {
-    if (kIsWeb) return false;
+    if (_effectiveIsWeb) return false;
     return defaultTargetPlatform == TargetPlatform.windows &&
         MediaQuery.sizeOf(context).width >= desktopBreakpoint;
   }
@@ -62,7 +79,23 @@ class ResponsiveLayoutHelper {
   /// - Large Mobile / Landscape (500px - 679px): 4 products (with images) / 5 products (without images)
   /// - Mobile Portrait (360px - 499px): 3 products per row
   /// - Small Mobile (< 360px): 2 products per row
-  static int getPosGridColumnCount(double availableWidth, {bool showImages = true}) {
+  static int getPosGridColumnCount(
+    double availableWidth, {
+    bool showImages = true,
+    bool isDesktop = false,
+  }) {
+    if (isDesktop) {
+      if (availableWidth >= 920) {
+        return 6;
+      } else if (availableWidth >= 700) {
+        return 5;
+      } else if (availableWidth >= 520) {
+        return 4;
+      } else if (availableWidth >= 340) {
+        return 3;
+      }
+      return 2;
+    }
     if (availableWidth >= 680) {
       return 6;
     } else if (availableWidth >= 500) {
@@ -83,11 +116,11 @@ class ResponsiveLayoutHelper {
   ]) {
     if (isDesktop) {
       if (availableWidth >= 1200) {
-        return showImages ? 0.85 : 1.85;
+        return showImages ? 0.80 : 1.75;
       } else if (availableWidth >= 680) {
-        return showImages ? 0.84 : 1.80;
+        return showImages ? 0.78 : 1.70;
       } else {
-        return showImages ? 0.82 : 1.65;
+        return showImages ? 0.76 : 1.55;
       }
     } else {
       if (showImages) {

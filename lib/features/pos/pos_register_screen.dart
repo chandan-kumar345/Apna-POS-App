@@ -7643,58 +7643,71 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             ),
           ),
         ] else ...[
-          // Desktop "Cart Details" Header (Curved Reference UI)
+          // Website & Desktop "Cart Details" Header
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
             child: Row(
               children: [
-                const Text(
-                  'Cart Details',
-                  style: TextStyle(
-                    color: Color(0xFF0F172A),
-                    fontWeight: FontWeight.w900,
-                    fontSize: 15,
-                    letterSpacing: -0.2,
+                const Icon(
+                  Icons.shopping_cart_outlined,
+                  color: Color(0xFF0A66FF),
+                  size: 19,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Cart Details (${_cartItems.fold<int>(0, (sum, i) => sum + i.quantity)})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF0F172A),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 15.5,
+                      letterSpacing: -0.2,
+                    ),
                   ),
                 ),
-                const Spacer(),
-                if (_cartItems.isNotEmpty)
+                if (_cartItems.isNotEmpty) ...[
+                  const SizedBox(width: 8),
                   InkWell(
                     onTap: () => _handleClearCartAction(context, setStateCart),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(18),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFEE2E2),
-                        borderRadius: BorderRadius.circular(6),
+                        color: const Color(0xFFFFF1F2),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFFECDD3)),
                       ),
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 13),
-                          SizedBox(width: 3),
-                          Text('Clear all', style: TextStyle(color: Color(0xFFEF4444), fontSize: 10.5, fontWeight: FontWeight.bold)),
+                          Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 13.5),
+                          SizedBox(width: 4),
+                          Text('Clear All', style: TextStyle(color: Color(0xFFEF4444), fontSize: 11, fontWeight: FontWeight.w800)),
                         ],
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
 
-          // 3-Way Segmented Switcher: Dine in | Takeaway | Delivery
+          // 3-Way Segmented Switcher: Dine In | Takeaway | Delivery
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Container(
-              height: 32,
+              height: 36,
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(10),
+                color: const Color(0xFFF1F6FD),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: const Color(0xFFDCE7F6)),
               ),
-              padding: const EdgeInsets.all(2.5),
+              padding: const EdgeInsets.all(3),
               child: Row(
                 children: [
-                  _buildDesktopSegmentItem('Dine in', OrderType.dineIn, setStateCart),
+                  _buildDesktopSegmentItem('Dine In', OrderType.dineIn, setStateCart),
                   _buildDesktopSegmentItem('Takeaway', OrderType.takeaway, setStateCart),
                   _buildDesktopSegmentItem('Delivery', OrderType.delivery, setStateCart),
                 ],
@@ -7704,13 +7717,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
           // Customer Information & Table Selector Card
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                color: const Color(0xFFF8FBFF),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFDCE7F6)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -7720,10 +7733,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Customer information',
+                          'Customer Information',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -7767,46 +7780,27 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 );
                               }
                             },
+                            borderRadius: BorderRadius.circular(14),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
                               decoration: BoxDecoration(
                                 color: isEnabled
                                     ? const Color(0xFF00A86B)
-                                    : const Color(0xFF051C48).withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(6),
-                                boxShadow: isEnabled
-                                    ? [
-                                        BoxShadow(
-                                          color: const Color(0xFF00A86B).withValues(alpha: 0.25),
-                                          blurRadius: 4,
-                                          offset: const Offset(0, 1),
-                                        )
-                                      ]
-                                    : null,
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isEnabled
+                                      ? const Color(0xFF00A86B)
+                                      : const Color(0xFFDCE7F6),
+                                ),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    width: 12,
-                                    height: 12,
-                                    decoration: BoxDecoration(
-                                      color: isEnabled
-                                          ? Colors.white.withValues(alpha: 0.25)
-                                          : Colors.transparent,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      'L',
-                                      style: TextStyle(
-                                        color: isEnabled
-                                            ? Colors.white
-                                            : const Color(0xFF051C48),
-                                        fontSize: 8,
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
+                                  Icon(
+                                    Icons.workspace_premium_rounded,
+                                    size: 13,
+                                    color: isEnabled ? Colors.white : const Color(0xFF0A66FF),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
@@ -7814,9 +7808,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     style: TextStyle(
                                       color: isEnabled
                                           ? Colors.white
-                                          : const Color(0xFF051C48),
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.bold,
+                                          : const Color(0xFF0F172A),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
                                 ],
@@ -7827,39 +7821,39 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
 
-                  // Customer Name Field
+                  // Customer Name / Mobile Field
                   InkWell(
                     onTap: () => _showAddCustomerDialog(setStateCart),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(12),
                     child: Container(
-                      height: 32,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFDCE7F6)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.person_outline_rounded, size: 14, color: Color(0xFF64748B)),
-                          const SizedBox(width: 6),
+                          const Icon(Icons.person_outline_rounded, size: 15, color: Color(0xFF64748B)),
+                          const SizedBox(width: 7),
                           Expanded(
                             child: Text(
                               _customerName.isNotEmpty
                                   ? '$_customerName${_customerPhone.isNotEmpty ? " ($_customerPhone)" : ""}'
-                                  : 'Enter customer name',
+                                  : 'Enter customer name / mobile',
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 color: _customerName.isNotEmpty ? const Color(0xFF0F172A) : const Color(0xFF94A3B8),
-                                fontWeight: _customerName.isNotEmpty ? FontWeight.w600 : FontWeight.normal,
+                                fontWeight: _customerName.isNotEmpty ? FontWeight.w700 : FontWeight.normal,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          const Icon(Icons.edit_outlined, size: 13, color: Color(0xFF94A3B8)),
+                          const Icon(Icons.edit_outlined, size: 13.5, color: Color(0xFF94A3B8)),
                         ],
                       ),
                     ),
@@ -7867,67 +7861,67 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
                   // Table Location (Dine-In) or Delivery Address (Delivery)
                   if (_selectedOrderType == OrderType.dineIn) ...[
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     InkWell(
                       onTap: () => _showChangeTableDialog(setStateCart),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                       child: Container(
-                        height: 32,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFDCE7F6)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.table_restaurant_outlined, size: 14, color: Color(0xFF64748B)),
-                            const SizedBox(width: 6),
+                            const Icon(Icons.table_restaurant_outlined, size: 15, color: Color(0xFF0A66FF)),
+                            const SizedBox(width: 7),
                             Expanded(
                               child: Text(
-                                _selectedTable != null && _selectedTable!.isNotEmpty ? 'Table: $_selectedTable' : 'Select table location',
+                                _selectedTable != null && _selectedTable!.isNotEmpty ? 'Table : $_selectedTable' : 'Select table location',
                                 style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: _selectedTable != null && _selectedTable!.isNotEmpty ? const Color(0xFF051C48) : const Color(0xFF94A3B8),
-                                  fontWeight: _selectedTable != null && _selectedTable!.isNotEmpty ? FontWeight.bold : FontWeight.normal,
+                                  fontSize: 12,
+                                  color: _selectedTable != null && _selectedTable!.isNotEmpty ? const Color(0xFF0F172A) : const Color(0xFF94A3B8),
+                                  fontWeight: _selectedTable != null && _selectedTable!.isNotEmpty ? FontWeight.w800 : FontWeight.normal,
                                 ),
                               ),
                             ),
-                            const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF64748B)),
+                            const Icon(Icons.keyboard_arrow_down_rounded, size: 17, color: Color(0xFF64748B)),
                           ],
                         ),
                       ),
                     ),
                   ] else if (_selectedOrderType == OrderType.delivery) ...[
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     InkWell(
                       onTap: () => _showDeliveryAddressDialog(setStateCart),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                       child: Container(
-                        height: 32,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFDCE7F6)),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.location_on_outlined, size: 14, color: Color(0xFF64748B)),
-                            const SizedBox(width: 6),
+                            const Icon(Icons.location_on_outlined, size: 15, color: Color(0xFF0A66FF)),
+                            const SizedBox(width: 7),
                             Expanded(
                               child: Text(
                                 _hasDeliveryAddress ? _deliveryAddress : 'Enter delivery address',
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   color: _hasDeliveryAddress ? const Color(0xFF0F172A) : const Color(0xFF94A3B8),
-                                  fontWeight: _hasDeliveryAddress ? FontWeight.w600 : FontWeight.normal,
+                                  fontWeight: _hasDeliveryAddress ? FontWeight.w700 : FontWeight.normal,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const Icon(Icons.edit_outlined, size: 13, color: Color(0xFF94A3B8)),
+                            const Icon(Icons.edit_outlined, size: 13.5, color: Color(0xFF94A3B8)),
                           ],
                         ),
                       ),
@@ -7981,7 +7975,6 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       child: const Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          //Icon(Icons.delete_outline_rounded, size: 16, color: Color(0xFFEF4444)),
                           SizedBox(width: 5),
                           Text(
                             'Clear Cart',
@@ -8000,16 +7993,16 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           )
         else
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Order items (${_cartItems.fold<int>(0, (sum, i) => sum + i.quantity)})',
+                  'Order Items (${_cartItems.fold<int>(0, (sum, i) => sum + i.quantity)})',
                   style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF334155),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF0F172A),
                   ),
                 ),
               ],
@@ -8023,7 +8016,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.shopping_cart_outlined, size: isDesktopPanel ? 36 : 52, color: const Color(0xFFCBD5E1)),
+                      Icon(Icons.shopping_cart_outlined, size: isDesktopPanel ? 38 : 52, color: const Color(0xFFCBD5E1)),
                       const SizedBox(height: 8),
                       Text(
                         isDesktopPanel ? 'No items in cart.\nClick products to add.' : 'Your cart is empty',
@@ -8034,37 +8027,66 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   ),
                 )
               : ListView.separated(
-                  padding: EdgeInsets.symmetric(horizontal: isDesktopPanel ? 12 : 16, vertical: 4),
+                  padding: EdgeInsets.symmetric(horizontal: isDesktopPanel ? 16 : 16, vertical: 4),
                   itemCount: _cartItems.length,
                   separatorBuilder: (_, index) => const SizedBox(height: 8),
                   itemBuilder: (context, idx) {
                     final cItem = _cartItems[idx];
                     return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isDesktopPanel ? 10 : 12,
+                        vertical: isDesktopPanel ? 8 : 9,
+                      ),
                       decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFFE2E8F0).withValues(alpha: 0.8)),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.white,
-                            offset: Offset(-2, -2),
-                            blurRadius: 4,
-                          ),
-                          BoxShadow(
-                            color: Color(0xFFD4E2EE),
-                            offset: Offset(2, 2.5),
-                            blurRadius: 5,
-                          ),
-                        ],
+                        color: isDesktopPanel ? const Color(0xFFF7FAFF) : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isDesktopPanel
+                              ? const Color(0xFFDCE7F6)
+                              : const Color(0xFFE2E8F0).withValues(alpha: 0.8),
+                        ),
+                        boxShadow: isDesktopPanel
+                            ? const [
+                                BoxShadow(
+                                  color: Color(0x0A0A66FF),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
+                                ),
+                              ]
+                            : const [
+                                BoxShadow(
+                                  color: Colors.white,
+                                  offset: Offset(-2, -2),
+                                  blurRadius: 4,
+                                ),
+                                BoxShadow(
+                                  color: Color(0xFFD4E2EE),
+                                  offset: Offset(2, 2.5),
+                                  blurRadius: 5,
+                                ),
+                              ],
                       ),
                       child: Row(
                         children: [
-                          // Food Type Veg/Nonveg Icon
-                          FoodTypeIcon(itemType: cItem.item.itemType, size: 10.5),
-                          const SizedBox(width: 8),
+                          if (isDesktopPanel) ...[
+                            Container(
+                              width: 42,
+                              height: 42,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAF2FF),
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: _buildPosProductImage(cItem.item),
+                            ),
+                            const SizedBox(width: 9),
+                          ] else ...[
+                            // Food Type Veg/Nonveg Icon on Mobile/Android
+                            FoodTypeIcon(itemType: cItem.item.itemType, size: 10.5),
+                            const SizedBox(width: 8),
+                          ],
 
-                          // Item Title & Price (No Product Image on Cart Screen)
+                          // Item Title & Price
                           Expanded(
                             child: InkWell(
                               onTap: () => _showItemNoteDialog(idx, setStateCart),
@@ -8078,11 +8100,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         child: Text(
                                           cItem.item.name,
                                           style: TextStyle(
-                                            fontSize: isDesktopPanel ? 11.5 : 13.5,
+                                            fontSize: isDesktopPanel ? 12.0 : 13.5,
                                             fontWeight: FontWeight.w800,
                                             color: const Color(0xFF0F172A),
                                           ),
-                                          maxLines: 1,
+                                          maxLines: isDesktopPanel ? 2 : 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
@@ -8101,7 +8123,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                     children: [
                                       if (cItem.item.hasDiscount && cItem.item.discountPercent > 0) ...[
                                         Text(
-                                          '$currency${cItem.item.effectivePrice.toStringAsFixed(1)}',
+                                          '$currency${cItem.item.effectivePrice.toStringAsFixed(isDesktopPanel ? 2 : 1)}',
                                           style: TextStyle(
                                             fontSize: isDesktopPanel ? 11.5 : 13.5,
                                             fontWeight: FontWeight.w900,
@@ -8120,7 +8142,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         ),
                                       ] else ...[
                                         Text(
-                                          '$currency${cItem.item.price.toStringAsFixed(1)}',
+                                          '$currency${cItem.item.price.toStringAsFixed(isDesktopPanel ? 2 : 1)}',
                                           style: TextStyle(
                                             fontSize: isDesktopPanel ? 11.5 : 13.5,
                                             fontWeight: FontWeight.w900,
@@ -8128,36 +8150,38 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                           ),
                                         ),
                                       ],
-                                      const SizedBox(width: 6),
-                                      Builder(
-                                        builder: (context) {
-                                          final double effectiveGst = cItem.item.gstPercent ?? ((db.restaurant?.billingType == 'Non-GST') ? 0.0 : (db.restaurant?.taxRate ?? 5.0));
-                                          if (effectiveGst <= 0) {
+                                      if (!isDesktopPanel) ...[
+                                        const SizedBox(width: 6),
+                                        Builder(
+                                          builder: (context) {
+                                            final double effectiveGst = cItem.item.gstPercent ?? ((db.restaurant?.billingType == 'Non-GST') ? 0.0 : (db.restaurant?.taxRate ?? 5.0));
+                                            if (effectiveGst <= 0) {
+                                              return Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFDCFCE7),
+                                                  borderRadius: BorderRadius.circular(5),
+                                                ),
+                                                child: const Text(
+                                                  'No GST',
+                                                  style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                                                ),
+                                              );
+                                            }
                                             return Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                                               decoration: BoxDecoration(
-                                                color: const Color(0xFFDCFCE7),
+                                                color: const Color(0xFFF1F5F9),
                                                 borderRadius: BorderRadius.circular(5),
                                               ),
-                                              child: const Text(
-                                                'No GST',
-                                                style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D)),
+                                              child: Text(
+                                                'GST ${effectiveGst.toStringAsFixed(0)}%',
+                                                style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
                                               ),
                                             );
-                                          }
-                                          return Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFF1F5F9),
-                                              borderRadius: BorderRadius.circular(5),
-                                            ),
-                                            child: Text(
-                                              'GST ${effectiveGst.toStringAsFixed(0)}%',
-                                              style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
-                                            ),
-                                          );
-                                        },
-                                      ),
+                                          },
+                                        ),
+                                      ],
                                     ],
                                   ),
                                   if (cItem.kotDisplayNote != null && cItem.kotDisplayNote!.isNotEmpty) ...[
@@ -8212,19 +8236,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                   child: Container(
                                     width: 26,
                                     height: 26,
-                                    decoration: BoxDecoration(
-                                      color: _posButtonBlue,
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: _posButtonBlue.withValues(alpha: 0.25),
-                                          offset: const Offset(0, 1.5),
-                                          blurRadius: 3,
-                                        ),
-                                      ],
-                                    ),
-                                    child: const Center(
-                                      child: Icon(Icons.remove_rounded, color: Colors.white, size: 14),
+                                    decoration: _cartStepperDecoration(isDesktopPanel),
+                                    child: Center(
+                                      child: Icon(
+                                        Icons.remove_rounded,
+                                        color: isDesktopPanel ? const Color(0xFF0A66FF) : Colors.white,
+                                        size: 14,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -8247,19 +8265,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                   child: Container(
                                     width: 26,
                                     height: 26,
-                                    decoration: BoxDecoration(
-                                      color: _posButtonBlue,
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: _posButtonBlue.withValues(alpha: 0.25),
-                                          offset: const Offset(0, 1.5),
-                                          blurRadius: 3,
-                                        ),
-                                      ],
-                                    ),
-                                    child: const Center(
-                                      child: Icon(Icons.add_rounded, color: Colors.white, size: 14),
+                                    decoration: _cartStepperDecoration(isDesktopPanel),
+                                    child: Center(
+                                      child: Icon(
+                                        Icons.add_rounded,
+                                        color: isDesktopPanel ? const Color(0xFF0A66FF) : Colors.white,
+                                        size: 14,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -8535,34 +8547,40 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
         // Price Summary Card
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 1.5),
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: isDesktopPanel ? 4 : 1.5),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: isDesktopPanel ? 10 : 6),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFE2E8F0).withValues(alpha: 0.8)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.white,
-                  offset: Offset(-2, -2),
-                  blurRadius: 5,
-                ),
-                BoxShadow(
-                  color: Color(0xFFD3E0EA),
-                  offset: Offset(2, 2),
-                  blurRadius: 6,
-                ),
-              ],
+              color: isDesktopPanel ? const Color(0xFFF4F8FF) : Colors.white,
+              borderRadius: BorderRadius.circular(isDesktopPanel ? 16 : 18),
+              border: Border.all(
+                color: isDesktopPanel
+                    ? const Color(0xFFDCE7F6)
+                    : const Color(0xFFE2E8F0).withValues(alpha: 0.8),
+              ),
+              boxShadow: isDesktopPanel
+                  ? const []
+                  : const [
+                      BoxShadow(
+                        color: Colors.white,
+                        offset: Offset(-2, -2),
+                        blurRadius: 5,
+                      ),
+                      BoxShadow(
+                        color: Color(0xFFD3E0EA),
+                        offset: Offset(2, 2),
+                        blurRadius: 6,
+                      ),
+                    ],
             ),
             child: Column(
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Sub total',
-                      style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                    Text(
+                      isDesktopPanel ? 'Sub Total' : 'Sub total',
+                      style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
                     ),
                     Text(
                       '$currency${cartSubtotal.toStringAsFixed(2)}',
@@ -8644,35 +8662,61 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 ? 'GST (${nonZeroRates.first.toStringAsFixed(0)}%):'
                                 : 'GST (Dynamic):'));
 
+                    final String displayTaxLabel = isDesktopPanel && taxLabel.endsWith(':')
+                        ? taxLabel.substring(0, taxLabel.length - 1)
+                        : taxLabel;
+
                     return Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          taxLabel,
-                          style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              displayTaxLabel,
+                              style: const TextStyle(fontSize: 12.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+                            ),
+                            if (isDesktopPanel) ...[
+                              const SizedBox(width: 5),
+                              const Tooltip(
+                                message: 'Tax calculated dynamically per item and order total',
+                                child: Icon(Icons.info_outline_rounded, size: 13.5, color: Color(0xFF64748B)),
+                              ),
+                            ],
+                          ],
                         ),
                         Text(
-                          '+ $currency${cartTax.toStringAsFixed(2)}',
+                          isDesktopPanel
+                              ? '$currency${cartTax.toStringAsFixed(2)}'
+                              : '+ $currency${cartTax.toStringAsFixed(2)}',
                           style: const TextStyle(fontSize: 13.0, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
                         ),
                       ],
                     );
                   },
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 2),
-                  child: Divider(color: Color(0xFFF1F5F9), height: 1, thickness: 1.2),
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: isDesktopPanel ? 6 : 2),
+                  child: Divider(
+                    color: isDesktopPanel ? const Color(0xFFDCE7F6) : const Color(0xFFF1F5F9),
+                    height: 1,
+                    thickness: 1.2,
+                  ),
                 ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Total amount',
-                      style: TextStyle(fontSize: 14.0, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
+                    Text(
+                      isDesktopPanel ? 'Total Amount' : 'Total amount',
+                      style: const TextStyle(fontSize: 14.0, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
                     ),
                     Text(
                       '$currency${cartTotal.toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, color: _posButtonBlue),
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w900,
+                        color: isDesktopPanel ? const Color(0xFF0F172A) : _posButtonBlue,
+                      ),
                     ),
                   ],
                 ),
@@ -8684,36 +8728,27 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         // Promo Code Row (Desktop Only)
         if (isDesktopPanel)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
             child: Row(
               children: [
                 Expanded(
                   child: Container(
-                  height: 38,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(10),
+                    color: const Color(0xFFF6FAFF),
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: _appliedCoupon.isNotEmpty ? _posButtonBlue : const Color(0xFFCBD5E1),
+                      color: _appliedCoupon.isNotEmpty ? const Color(0xFF0A66FF) : const Color(0xFFDCE7F6),
                       width: _appliedCoupon.isNotEmpty ? 1.4 : 1.0,
                     ),
-                    boxShadow: _appliedCoupon.isNotEmpty
-                        ? [
-                            BoxShadow(
-                              color: _posButtonBlue.withValues(alpha: 0.10),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ]
-                        : null,
                   ),
                   child: Row(
                     children: [
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Icon(
                         Icons.sell_outlined,
                         size: 15,
-                        color: _appliedCoupon.isNotEmpty ? _posButtonBlue : const Color(0xFF94A3B8),
+                        color: _appliedCoupon.isNotEmpty ? const Color(0xFF0A66FF) : const Color(0xFF94A3B8),
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -8738,10 +8773,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             }
                           },
                           onSubmitted: (val) => _applyPromoCode(val, setStateCart),
-                          style: const TextStyle(fontSize: 12.5, color: Color(0xFF0F172A), fontWeight: FontWeight.w600),
+                          style: const TextStyle(fontSize: 12.2, color: Color(0xFF0F172A), fontWeight: FontWeight.w600),
                           decoration: InputDecoration(
-                            hintText: 'Enter promo code (e.g. 10%, SAVE20)',
-                            hintStyle: const TextStyle(fontSize: 11.5, color: Color(0xFF94A3B8), fontWeight: FontWeight.normal),
+                            hintText: 'Enter promo code (e.g. PIZZA10)',
+                            hintStyle: const TextStyle(fontSize: 11.2, color: Color(0xFF94A3B8), fontWeight: FontWeight.normal),
                             isDense: true,
                             border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(vertical: 8),
@@ -8775,16 +8810,21 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       ),
                       InkWell(
                         onTap: () => _applyPromoCode(_promoCodeController.text, setStateCart),
+                        borderRadius: BorderRadius.circular(12),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          margin: const EdgeInsets.only(right: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          margin: const EdgeInsets.only(right: 4),
                           decoration: BoxDecoration(
-                            color: _appliedCoupon.isNotEmpty ? const Color(0xFF10B981) : _posButtonBlue,
-                            borderRadius: BorderRadius.circular(8),
+                            gradient: LinearGradient(
+                              colors: _appliedCoupon.isNotEmpty
+                                  ? const [Color(0xFF10B981), Color(0xFF059669)]
+                                  : const [Color(0xFF2889FF), Color(0xFF0A66FF)],
+                            ),
+                            borderRadius: BorderRadius.circular(11),
                           ),
                           child: Text(
                             _appliedCoupon.isNotEmpty ? 'Applied' : 'Apply',
-                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                            style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
                           ),
                         ),
                       ),
@@ -8795,21 +8835,21 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               const SizedBox(width: 6),
               InkWell(
                 onTap: () => _showExtraBenefitDialog(setStateCart),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 child: Container(
-                  height: 38,
+                  height: 40,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
-                    color: _posButtonBlueSoft,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: _posButtonBlueBorder),
+                    color: const Color(0xFFEAF2FF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBBD6FF)),
                   ),
                   child: Center(
                     child: Text(
                       (computedDiscountAmount > 0 || _tipAmount > 0)
                           ? 'Extra\'s (₹${(computedDiscountAmount + _tipAmount).toStringAsFixed(0)})'
                           : 'Extra\'s',
-                      style: const TextStyle(color: _posButtonBlue, fontSize: 11.5, fontWeight: FontWeight.bold),
+                      style: const TextStyle(color: Color(0xFF0A66FF), fontSize: 11.2, fontWeight: FontWeight.w800),
                     ),
                   ),
                 ),
@@ -8821,11 +8861,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         // Bottom Action Buttons
         if (isDesktopPanel)
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Primary "Proceed payment" Action Button (Matching Reference UI)
+                // Primary "Proceed payment" Action Pill
                 SizedBox(
                   width: double.infinity,
                   height: 46,
@@ -8834,16 +8874,16 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       gradient: LinearGradient(
                         colors: _cartItems.isEmpty
                             ? [const Color(0xFF94A3B8), const Color(0xFF64748B)]
-                            : [_posButtonBlue, const Color(0xFF163D65)],
+                            : const [Color(0xFF2889FF), Color(0xFF0A66FF)],
                       ),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(24),
                       boxShadow: _cartItems.isEmpty
                           ? []
-                          : [
+                          : const [
                               BoxShadow(
-                                color: _posButtonBlue.withValues(alpha: 0.30),
-                                blurRadius: 8,
-                                offset: const Offset(0, 3),
+                                color: Color(0x300A66FF),
+                                blurRadius: 12,
+                                offset: Offset(0, 4),
                               ),
                             ],
                     ),
@@ -8856,7 +8896,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.transparent,
                         shadowColor: Colors.transparent,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -8865,82 +8905,34 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                           const SizedBox(width: 8),
                           Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(
                             'Proceed payment ($currency${cartTotal.toStringAsFixed(2)})',
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14.5),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5),
                           ))),
                         ],
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   children: [
-                    // KOT Button
-                    Expanded(
-                      child: SizedBox(
-                        height: 36,
-                        child: OutlinedButton(
-                          onPressed: _cartItems.isEmpty
-                              ? null
-                              : () async {
-                                  await _sendKotOrder(setStateCart);
-                                },
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(
-                              color: _cartItems.isEmpty ? const Color(0xFFCBD5E1) : _posButtonBlue,
-                              width: 1.2,
-                            ),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            backgroundColor: Colors.white,
-                            padding: EdgeInsets.zero,
-                          ),
-                          child: Text(
-                            'Print KOT',
-                            style: TextStyle(
-                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
+                    _buildDesktopCartSecondaryButton(
+                      icon: Icons.print_outlined,
+                      label: 'Print KOT',
+                      onPressed: _cartItems.isEmpty
+                          ? null
+                          : () async {
+                              await _sendKotOrder(setStateCart);
+                            },
                     ),
                     const SizedBox(width: 8),
-
-                    // Save & Print Button
-                    Expanded(
-                      child: SizedBox(
-                        height: 36,
-                        child: OutlinedButton.icon(
-                          onPressed: _cartItems.isEmpty
-                              ? null
-                              : () async {
-                                  await _handleSaveAndPrint(setStateCart, null);
-                                },
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(
-                              color: _cartItems.isEmpty ? const Color(0xFFCBD5E1) : _posButtonBlue,
-                              width: 1.2,
-                            ),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            backgroundColor: Colors.white,
-                            padding: EdgeInsets.zero,
-                          ),
-                          // icon: Icon(
-                          //   //Icons.print_outlined,
-                          //   size: 14,
-                          //   color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
-                          // ),
-                          label: Text(
-                            'Save & Print',
-                            style: TextStyle(
-                              color: _cartItems.isEmpty ? const Color(0xFF94A3B8) : _posButtonBlue,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ),
+                    _buildDesktopCartSecondaryButton(
+                      icon: Icons.print_rounded,
+                      label: 'Save & Print',
+                      onPressed: _cartItems.isEmpty
+                          ? null
+                          : () async {
+                              await _handleSaveAndPrint(setStateCart, null);
+                            },
                     ),
                   ],
                 ),
@@ -9274,16 +9266,22 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     return Expanded(
       child: GestureDetector(
         onTap: () => _switchOrderType(type, setStateCart),
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
           decoration: BoxDecoration(
-            color: isSelected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            gradient: isSelected
+                ? const LinearGradient(
+                    colors: [Color(0xFF2889FF), Color(0xFF0A66FF)],
+                  )
+                : null,
+            color: isSelected ? null : Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
             boxShadow: isSelected
-                ? [
-                    const BoxShadow(
-                      color: Color(0x0A000000),
-                      blurRadius: 4,
-                      offset: Offset(0, 1),
+                ? const [
+                    BoxShadow(
+                      color: Color(0x280A66FF),
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
                     ),
                   ]
                 : [],
@@ -9292,9 +9290,9 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           child: Text(
             title,
             style: TextStyle(
-              color: isSelected ? const Color(0xFF051C48) : const Color(0xFF64748B),
+              color: isSelected ? Colors.white : const Color(0xFF475569),
               fontSize: 12,
-              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
             ),
           ),
         ),
@@ -9654,6 +9652,50 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     }
   }
 
+  Widget _buildDesktopCartSecondaryButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+  }) {
+    final bool isDisabled = onPressed == null;
+    final Color inkColor = isDisabled ? const Color(0xFF94A3B8) : const Color(0xFF0F172A);
+    return Expanded(
+      child: SizedBox(
+        height: 38,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            side: const BorderSide(
+              color: Color(0xFFDCE7F6),
+              width: 1.2,
+            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            backgroundColor: const Color(0xFFF8FBFF),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: inkColor),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: inkColor,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDesktopOrderQueuesCard() {
     final activeOrders = db.orders.where((o) =>
       o.status == OrderStatus.pending ||
@@ -9664,10 +9706,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFDCE7F6)),
         boxShadow: const [
-          BoxShadow(color: Color(0x06000000), blurRadius: 8, offset: Offset(0, 2)),
+          BoxShadow(color: Color(0x100A66FF), blurRadius: 14, offset: Offset(0, 4)),
         ],
       ),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -9678,91 +9720,124 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
           // Header Row
           Row(
             children: [
-              const Text(
-                'Order queues',
-                style: TextStyle(
-                  color: Color(0xFF0F172A),
-                  fontWeight: FontWeight.w900,
-                  fontSize: 16,
-                  letterSpacing: -0.2,
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF2FF),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: const Color(0xFFBBD6FF)),
+                ),
+                child: const Icon(
+                  Icons.layers_rounded,
+                  color: Color(0xFF0A66FF),
+                  size: 19,
                 ),
               ),
-              if (activeOrders.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF051C48).withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '${activeOrders.length}',
-                    style: const TextStyle(
-                      color: Color(0xFF051C48),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Flexible(
+                          child: Text(
+                            'Order Queues',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15.5,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        if (activeOrders.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0A66FF).withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${activeOrders.length}',
+                              style: const TextStyle(
+                                color: Color(0xFF0A66FF),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ),
-                ),
-              ],
-              const Spacer(),
-              // New Order Button (Opens Table Layout / Selection Dialog)
-              ElevatedButton.icon(
-                onPressed: () => _openTablesSelectionDialog(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF051C48),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                  visualDensity: VisualDensity.compact,
-                  elevation: 1,
-                ),
-                icon: const Icon(Icons.add_rounded, size: 16, color: Colors.white),
-                label: const Text(
-                  'New Order',
-                  style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                    if (activeOrders.isEmpty)
+                      const Text(
+                        'No active orders in queue. New running KOTs and table orders will show up here.',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Color(0xFF64748B),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                  ],
                 ),
               ),
+              const SizedBox(width: 12),
               if (db.isChotuVoiceEnabled) ...[
-                const SizedBox(width: 8),
-                // Chotu AI Voice Assistant Button
                 ChotuMicButton(
                   tableNumber: _selectedTable,
                   isCompact: true,
                   onTranscriptionUpdated: () => setState(() {}),
                 ),
+                const SizedBox(width: 8),
               ],
+              // New Order Gradient Pill Button
+              Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF2889FF), Color(0xFF0A66FF)],
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x280A66FF),
+                      blurRadius: 10,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: ElevatedButton.icon(
+                  onPressed: () => _openTablesSelectionDialog(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    visualDensity: VisualDensity.compact,
+                    elevation: 0,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 17, color: Colors.white),
+                  label: const Text(
+                    'New Order',
+                    style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
             ],
           ),
 
-          const SizedBox(height: 10),
-
-          // Active Orders Carousel / Empty State
-          if (activeOrders.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFF1F5F9)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.receipt_long_outlined, size: 20, color: Color(0xFF94A3B8)),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'No active orders in queue. New running KOTs and table orders will show up here.',
-                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else
+          // Active Orders Carousel (when running orders exist)
+          if (activeOrders.isNotEmpty) ...[
+            const SizedBox(height: 10),
             SizedBox(
-              height: 96,
+              height: 92,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
@@ -9827,15 +9902,15 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         });
                       }
                     },
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                     child: Container(
-                      width: 220,
+                      width: 215,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: isSelected ? const Color(0xFF051C48).withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(14),
+                        color: isSelected ? const Color(0xFFEAF2FF) : const Color(0xFFF8FBFF),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: isSelected ? const Color(0xFF051C48) : const Color(0xFFE2E8F0),
+                          color: isSelected ? const Color(0xFF0A66FF) : const Color(0xFFDCE7F6),
                           width: isSelected ? 1.6 : 1.0,
                         ),
                       ),
@@ -9843,7 +9918,6 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          // Top row: #OrderNumber + Status Badge
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -9856,10 +9930,10 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                 ),
                               ),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                 decoration: BoxDecoration(
                                   color: statusBg,
-                                  borderRadius: BorderRadius.circular(6),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
                                   statusLabel,
@@ -9872,8 +9946,6 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                               ),
                             ],
                           ),
-
-                          // Customer Name
                           Text(
                             (order.customerName?.isNotEmpty == true) ? order.customerName! : 'Walk-in Customer',
                             style: const TextStyle(
@@ -9884,8 +9956,6 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-
-                          // Bottom Row: Items count + Table location
                           Row(
                             children: [
                               const Icon(Icons.inventory_2_outlined, size: 12, color: Color(0xFF64748B)),
@@ -9913,6 +9983,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                 },
               ),
             ),
+          ],
         ],
       ),
     );
@@ -9922,57 +9993,62 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFDCE7F6)),
         boxShadow: const [
-          BoxShadow(color: Color(0x06000000), blurRadius: 8, offset: Offset(0, 2)),
+          BoxShadow(color: Color(0x100A66FF), blurRadius: 14, offset: Offset(0, 4)),
         ],
       ),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Row: "Product Lists" + "Add Item" + Search
+          // Header Row: "Product List" + "+ Add Items" + Search Pill
           Row(
             children: [
-              const Text(
-                'Product Lists',
-                style: TextStyle(
-                  color: Color(0xFF0F172A),
-                  fontWeight: FontWeight.w900,
-                  fontSize: 17,
-                  letterSpacing: -0.2,
+              const Expanded(
+                child: Text(
+                  'Product List',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                    letterSpacing: -0.3,
+                  ),
                 ),
               ),
-              const Spacer(),
-              // Input manually / Custom Item Button
-              ElevatedButton(
+              const SizedBox(width: 8),
+              // "+ Add Items" Pill Button
+              OutlinedButton.icon(
                 onPressed: _showInputManuallyDialog,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF051C48).withValues(alpha: 0.08),
-                  foregroundColor: const Color(0xFF051C48),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF0F172A),
                   elevation: 0,
-                  side: const BorderSide(color: Color(0xFF051C48), width: 1),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  side: const BorderSide(color: Color(0xFFDCE7F6), width: 1.2),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   visualDensity: VisualDensity.compact,
                 ),
-                child: const Text(
+                icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF0A66FF)),
+                label: const Text(
                   'Add Items',
-                  style: TextStyle(color: Color(0xFF051C48), fontSize: 12, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: Color(0xFF0F172A), fontSize: 12, fontWeight: FontWeight.w800),
                 ),
               ),
               const SizedBox(width: 8),
 
-              // Search Box
+              // Search Capsule
               RepaintBoundary(
                 child: Container(
-                  width: 240,
+                  width: MediaQuery.sizeOf(context).width < 1100 ? 165 : 220,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                    color: const Color(0xFFF6FAFF),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFDCE7F6)),
                   ),
                   child: TextField(
                     controller: _searchController,
@@ -9980,7 +10056,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                     onChanged: (val) => _searchQueryNotifier.value = val,
                     style: const TextStyle(fontSize: 12.5, color: Color(0xFF0F172A)),
                     decoration: InputDecoration(
-                      hintText: 'Search for food',
+                      hintText: 'Search for product...',
                       hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                       prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF64748B), size: 17),
                       suffixIcon: ValueListenableBuilder<TextEditingValue>(
@@ -10004,7 +10080,6 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
               ),
               if (db.isChotuVoiceEnabled) ...[
                 const SizedBox(width: 8),
-                // Chotu Voice Search Button
                 ChotuMicButton(
                   tableNumber: _selectedTable,
                   isCompact: true,
@@ -10014,11 +10089,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             ],
           ),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
-          // Categories Filter Row
+          // Categories Pill Filter Row
           SizedBox(
-            height: 32,
+            height: 34,
             child: ValueListenableBuilder<String>(
               valueListenable: _selectedCategoryNotifier,
               builder: (context, selectedCategory, _) => ListView.builder(
@@ -10030,28 +10105,56 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                   final isSelected = selectedCategory.toLowerCase() == cat.toLowerCase();
 
                   return Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.only(right: 8),
                     child: InkWell(
                       onTap: () => _selectedCategory = cat,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      borderRadius: BorderRadius.circular(20),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
-                          color: isSelected ? _posButtonBlue : const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(8),
+                          gradient: isSelected
+                              ? const LinearGradient(
+                                  colors: [Color(0xFF2889FF), Color(0xFF0A66FF)],
+                                )
+                              : null,
+                          color: isSelected ? null : const Color(0xFFF6FAFF),
+                          borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: isSelected ? _posButtonBlue : const Color(0xFFE2E8F0),
+                            color: isSelected ? const Color(0xFF0A66FF) : const Color(0xFFDCE7F6),
                             width: 1,
                           ),
+                          boxShadow: isSelected
+                              ? const [
+                                  BoxShadow(
+                                    color: Color(0x280A66FF),
+                                    blurRadius: 8,
+                                    offset: Offset(0, 3),
+                                  ),
+                                ]
+                              : null,
                         ),
                         alignment: Alignment.center,
-                        child: Text(
-                          cat,
-                          style: TextStyle(
-                            color: isSelected ? Colors.white : const Color(0xFF475569),
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                            fontSize: 11.5,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (index > 0) ...[
+                              Icon(
+                                Icons.layers_outlined,
+                                size: 13.5,
+                                color: isSelected ? Colors.white : const Color(0xFF475569),
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Text(
+                              cat,
+                              style: TextStyle(
+                                color: isSelected ? Colors.white : const Color(0xFF1E293B),
+                                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -10061,7 +10164,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             ),
           ),
 
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
 
           // Product Grid
           Expanded(
@@ -10573,6 +10676,86 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     return const SizedBox.shrink();
   }
 
+  BoxDecoration _cartStepperDecoration(bool isDesktopPanel) {
+    if (isDesktopPanel) {
+      return BoxDecoration(
+        color: const Color(0xFFEAF2FF),
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFC5DCFF), width: 1),
+      );
+    }
+    return BoxDecoration(
+      color: _posButtonBlue,
+      shape: BoxShape.circle,
+      boxShadow: [
+        BoxShadow(
+          color: _posButtonBlue.withValues(alpha: 0.25),
+          offset: const Offset(0, 1.5),
+          blurRadius: 3,
+        ),
+      ],
+    );
+  }
+
+  BoxDecoration _buildProductCardDecoration({
+    required bool isDesktop,
+    required bool isSelected,
+    required double radius,
+    required Color mobileSelectedBorder,
+    required double mobileSelectedWidth,
+    required List<BoxShadow> mobileSelectedShadow,
+  }) {
+    if (isDesktop) {
+      return BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isSelected ? const Color(0xFF0A66FF) : const Color(0xFFDCE7F6),
+          width: isSelected ? 1.8 : 1.0,
+        ),
+        boxShadow: isSelected
+            ? const [
+                BoxShadow(
+                  color: Color(0x1F0A66FF),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ]
+            : const [
+                BoxShadow(
+                  color: Color(0x0D0F172A),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
+              ],
+      );
+    }
+    return BoxDecoration(
+      color: const Color(0xFFF9FBFE),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: isSelected ? mobileSelectedBorder : Colors.white,
+        width: isSelected ? mobileSelectedWidth : 1.2,
+      ),
+      boxShadow: isSelected
+          ? mobileSelectedShadow
+          : const [
+              BoxShadow(
+                color: Colors.white,
+                offset: Offset(-3, -3),
+                blurRadius: 6,
+                spreadRadius: 1,
+              ),
+              BoxShadow(
+                color: Color(0xFFCAD8E8),
+                offset: Offset(3, 3),
+                blurRadius: 7,
+                spreadRadius: 1,
+              ),
+            ],
+    );
+  }
+
   Widget _buildProductCard(MenuItemModel item, {required bool showImages, required String currency, bool isDesktop = false}) {
     return ValueListenableBuilder<int>(
       valueListenable: _productQuantityChanges.putIfAbsent(item.id, () => ValueNotifier(0)),
@@ -10627,35 +10810,19 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     // ──────────────────────────────────────────────────────────────────────────
     if (!showImages) {
       return Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFFF9FBFE),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF0F2B48) : Colors.white,
-            width: isSelected ? 1.5 : 1.2,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF0F2B48).withValues(alpha: 0.18),
-                    offset: const Offset(0, 3),
-                    blurRadius: 6,
-                  ),
-                ]
-              : const [
-                  BoxShadow(
-                    color: Colors.white,
-                    offset: Offset(-3, -3),
-                    blurRadius: 6,
-                    spreadRadius: 1,
-                  ),
-                  BoxShadow(
-                    color: Color(0xFFCAD8E8),
-                    offset: Offset(3, 3),
-                    blurRadius: 7,
-                    spreadRadius: 1,
-                  ),
-                ],
+        decoration: _buildProductCardDecoration(
+          isDesktop: isDesktop,
+          isSelected: isSelected,
+          radius: 16,
+          mobileSelectedBorder: const Color(0xFF0F2B48),
+          mobileSelectedWidth: 1.5,
+          mobileSelectedShadow: [
+            BoxShadow(
+              color: const Color(0xFF0F2B48).withValues(alpha: 0.18),
+              offset: const Offset(0, 3),
+              blurRadius: 6,
+            ),
+          ],
         ),
         child: Material(
           color: Colors.transparent,
@@ -10851,35 +11018,19 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     // 2) WITH IMAGE CARD LAYOUT (Neumorphism Design matching reference UI)
     // ──────────────────────────────────────────────────────────────────────────
     return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FBFE),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isSelected ? const Color(0xFF60A5FA) : Colors.white,
-          width: isSelected ? 1.8 : 1.2,
-        ),
-        boxShadow: isSelected
-            ? const [
-                BoxShadow(
-                  color: Color(0x3338BDF8),
-                  blurRadius: 10,
-                  offset: Offset(0, 3),
-                ),
-              ]
-            : const [
-                BoxShadow(
-                  color: Colors.white,
-                  offset: Offset(-3, -3),
-                  blurRadius: 6,
-                  spreadRadius: 1,
-                ),
-                BoxShadow(
-                  color: Color(0xFFCAD8E8),
-                  offset: Offset(3, 3),
-                  blurRadius: 7,
-                  spreadRadius: 1,
-                ),
-              ],
+      decoration: _buildProductCardDecoration(
+        isDesktop: isDesktop,
+        isSelected: isSelected,
+        radius: 18,
+        mobileSelectedBorder: const Color(0xFF60A5FA),
+        mobileSelectedWidth: 1.8,
+        mobileSelectedShadow: const [
+          BoxShadow(
+            color: Color(0x3338BDF8),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Material(
         color: Colors.transparent,
@@ -11028,51 +11179,81 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
                         const SizedBox(height: 2),
 
-                        // Price Section
+                        // Price Section & Quick + Button (Website & Desktop matches Reference UI)
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            if (isDiscounted) ...[
-                              Text(
-                                '$currency${displaySalePrice.toStringAsFixed(0)}',
-                                style: TextStyle(
-                                  color: const Color(0xFF0F2B48),
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: isDesktop ? 11.5 : 12.0,
+                            Expanded(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  if (isDiscounted) ...[
+                                    Text(
+                                      '$currency${displaySalePrice.toStringAsFixed(0)}',
+                                      style: const TextStyle(
+                                        color: Color(0xFF0F2B48),
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12.0,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      '$currency${displayOriginalPrice.toStringAsFixed(0)}',
+                                      style: const TextStyle(
+                                        color: Color(0xFF94A3B8),
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 9.0,
+                                        decoration: TextDecoration.lineThrough,
+                                      ),
+                                    ),
+                                  ] else ...[
+                                    Text(
+                                      '$currency${(hasVariants ? (firstVariant?.price ?? 0.0) : item.price).toStringAsFixed(0)}',
+                                      style: const TextStyle(
+                                        color: Color(0xFF0F2B48),
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12.0,
+                                      ),
+                                    ),
+                                  ],
+                                  if (hasVariants && !isDesktop) ...[
+                                    const SizedBox(width: 3),
+                                    const Text(
+                                      'onwards',
+                                      style: TextStyle(
+                                        color: Color(0xFF94A3B8),
+                                        fontSize: 8.0,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (isDesktop)
+                              Container(
+                                width: 26,
+                                height: 26,
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [Color(0xFF2889FF), Color(0xFF0A66FF)],
+                                  ),
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Color(0x280A66FF),
+                                      blurRadius: 5,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.add_rounded,
+                                  color: Colors.white,
+                                  size: 16,
                                 ),
                               ),
-                              const SizedBox(width: 3),
-                              Text(
-                                '$currency${displayOriginalPrice.toStringAsFixed(0)}',
-                                style: const TextStyle(
-                                  color: Color(0xFF94A3B8),
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 9.0,
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                            ] else ...[
-                              Text(
-                                '$currency${(hasVariants ? (firstVariant?.price ?? 0.0) : item.price).toStringAsFixed(0)}',
-                                style: TextStyle(
-                                  color: const Color(0xFF0F2B48),
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: isDesktop ? 11.5 : 12.0,
-                                ),
-                              ),
-                            ],
-                            if (hasVariants) ...[
-                              const SizedBox(width: 3),
-                              const Text(
-                                'onwards',
-                                style: TextStyle(
-                                  color: Color(0xFF94A3B8),
-                                  fontSize: 8.0,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ],
@@ -11670,7 +11851,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     }
 
     Widget buildImageGrid(double width) {
-      final int columnCount = ResponsiveLayoutHelper.getPosGridColumnCount(width, showImages: resolveShowImages);
+      final int columnCount = ResponsiveLayoutHelper.getPosGridColumnCount(
+        width,
+        showImages: resolveShowImages,
+        isDesktop: isDesktop,
+      );
       final double aspectRatio = ResponsiveLayoutHelper.getPosChildAspectRatio(width, resolveShowImages, isDesktop);
 
       return GridView.builder(
@@ -11723,28 +11908,28 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       _selectedCategoryNotifier.value = 'All';
     }
 
-    final bool isDesktop = ResponsiveLayoutHelper.isWindowsDesktop(context);
+    final bool isDesktop = ResponsiveLayoutHelper.isWebOrDesktop(context);
 
     if (isDesktop) {
-      // DESKTOP WIDESCREEN 3-PANEL CURVED LAYOUT (Windows Executable Matching Reference UI)
+      // WEBSITE & DESKTOP 3-PANEL CURVED COBALT NEUMORPHIC LAYOUT (Android Untouched!)
       return Scaffold(
         resizeToAvoidBottomInset: false,
-        backgroundColor: const Color(0xFFF1F5F9),
+        backgroundColor: const Color(0xFFEDF4FC),
         body: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(8, 4, 12, 12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Left & Middle Column (Order queues + Product lists)
+              // Left & Middle Column (Order Queues + Product List)
               Expanded(
                 child: Column(
                   children: [
-                    // 1) "Order queues" Card
+                    // 1) "Order Queues" Card
                     _buildDesktopOrderQueuesCard(),
 
                     const SizedBox(height: 12),
 
-                    // 2) "Product Lists" Card
+                    // 2) "Product List" Card
                     Expanded(
                       child: _buildDesktopProductListsCard(uniqueItems, allCategories, currency),
                     ),
@@ -11756,21 +11941,21 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
 
               // Right Persistent "Cart Details" / Billing Panel
               Container(
-                width: 410,
+                width: 396,
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFDCE7F6)),
                   boxShadow: const [
                     BoxShadow(
-                      color: Color(0x08000000),
-                      blurRadius: 12,
-                      offset: Offset(0, 2),
+                      color: Color(0x140A66FF),
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
                     ),
                   ],
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(24),
                   child: ValueListenableBuilder<int>(
                     valueListenable: _cartChanges,
                     builder: (context, _, child) => _buildCartPanelContent(
