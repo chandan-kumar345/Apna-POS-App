@@ -258,6 +258,7 @@ class FeedbackCard extends StatelessWidget {
   final EdgeInsetsGeometry? margin;
   final Color? borderColor;
   final List<Color>? gradientColors;
+  final double borderRadius;
 
   const FeedbackCard({
     super.key,
@@ -266,13 +267,14 @@ class FeedbackCard extends StatelessWidget {
     this.margin,
     this.borderColor,
     this.gradientColors,
+    this.borderRadius = 24,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       margin: margin ?? const EdgeInsets.only(bottom: 12),
-      padding: padding ?? const EdgeInsets.all(15),
+      padding: padding ?? const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -280,7 +282,7 @@ class FeedbackCard extends StatelessWidget {
           colors: gradientColors ??
               const [FeedbackTheme.cardTop, FeedbackTheme.cardBottom],
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(
           color: borderColor ?? FeedbackTheme.cardBorder,
           width: 1.2,
@@ -798,12 +800,13 @@ class ChefCrestLogo extends StatelessWidget {
 }
 
 class _ChefHatPainter extends CustomPainter {
-  const _ChefHatPainter();
+  final Color color;
+  const _ChefHatPainter({this.color = const Color(0xFF1E293B)});
 
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = const Color(0xFF1E293B)
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.7
       ..strokeCap = StrokeCap.round
@@ -856,17 +859,18 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
         ? campaign.bannerHeadline.trim()
         : 'Share Your Experience with Us!';
     final hasCustomBanner = campaign.bannerUrl.trim().isNotEmpty;
+    final showRichLayout = height >= 120;
 
     return Container(
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: borderRadius ?? BorderRadius.circular(18),
+        borderRadius: borderRadius ?? BorderRadius.circular(24),
         color: const Color(0xFF0B2242),
         boxShadow: const [
           BoxShadow(
             color: Color(0x280A49B8),
-            blurRadius: 14,
+            blurRadius: 16,
             offset: Offset(0, 6),
           ),
         ],
@@ -902,81 +906,166 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
                 end: Alignment.centerRight,
                 stops: const [0.0, 0.56, 1.0],
                 colors: [
-                  const Color(0xF00B2242),
+                  const Color(0xF5081B38),
                   campaign.themeColorHex.toUpperCase() == '#0A66FF'
-                      ? const Color(0xD90A66FF)
-                      : campaign.themeColor.withValues(alpha: 0.80),
+                      ? const Color(0xDC0A56D6)
+                      : campaign.themeColor.withValues(alpha: 0.84),
                   Colors.transparent,
                 ],
               ),
             ),
           ),
 
-          // Foreground emblem + headline + 5 stars
+          // Foreground transparent crest + headline + 5 stars (never a white blotch!)
           Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: 13,
-              vertical: compactMode || height < 108 ? 7 : 10,
+              horizontal: 15,
+              vertical: compactMode || height < 108 ? 6 : 12,
             ),
             child: Row(
               children: [
-                ChefCrestLogo(
-                  logoUrl: campaign.logoUrl,
-                  storeName: storeName,
-                  size: compactMode ? height * 0.56 : height * 0.50,
-                ),
-                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        compactMode ? storeName : headline,
-                        maxLines: compactMode || height < 108 ? 1 : 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: compactMode ? 15.5 : (height < 108 ? 13.5 : 14.5),
-                          height: 1.15,
-                          shadows: const [
-                            Shadow(color: Color(0x66000000), blurRadius: 4),
-                          ],
-                        ),
-                      ),
-                      if (!compactMode && height >= 112) ...[
-                        const SizedBox(height: 3),
-                        const Text(
-                          'Your feedback helps us serve you better',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Color(0xFFDBEAFE),
-                            fontSize: 10.8,
-                            fontWeight: FontWeight.w600,
+                  flex: 68,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Clean transparent restaurant emblem row
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (campaign.logoUrl.trim().isNotEmpty)
+                                Container(
+                                  width: compactMode ? 32 : 26,
+                                  height: compactMode ? 32 : 26,
+                                  margin: const EdgeInsets.only(right: 8),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.85),
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: ClipOval(
+                                    child: Image.network(
+                                      campaign.logoUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => CustomPaint(
+                                        size: const Size(22, 20),
+                                        painter: const _ChefHatPainter(
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 7),
+                                  child: CustomPaint(
+                                    size: Size(
+                                      compactMode ? 28 : 22,
+                                      compactMode ? 24 : 19,
+                                    ),
+                                    painter: const _ChefHatPainter(
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              Flexible(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      storeName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: compactMode ? 17 : 13.0,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: -0.2,
+                                        shadows: const [
+                                          Shadow(
+                                            color: Color(0x66000000),
+                                            blurRadius: 4,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      margin: const EdgeInsets.only(top: 2),
+                                      height: 2,
+                                      width: compactMode ? 44 : 34,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFACC15),
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                      const SizedBox(height: 4),
-                      Row(
-                        children: List.generate(
-                          5,
-                          (_) => const Padding(
-                            padding: EdgeInsets.only(right: 1.5),
-                            child: Icon(
-                              Icons.star_rounded,
-                              color: Color(0xFFFACC15),
-                              size: 13.5,
+                          if (!compactMode) ...[
+                            SizedBox(height: showRichLayout ? 7 : 3),
+                            Text(
+                              headline,
+                              maxLines: showRichLayout ? 2 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: showRichLayout ? 16.5 : 12.5,
+                                height: 1.15,
+                                letterSpacing: -0.2,
+                                shadows: const [
+                                  Shadow(color: Color(0x66000000), blurRadius: 4),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (!compactMode && showRichLayout) ...[
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Your feedback helps us serve you better',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Color(0xFFDBEAFE),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          SizedBox(height: showRichLayout ? 5 : 3),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: List.generate(
+                              5,
+                              (_) => const Padding(
+                                padding: EdgeInsets.only(right: 2),
+                                child: Icon(
+                                  Icons.star_rounded,
+                                  color: Color(0xFFFACC15),
+                                  size: 13.5,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-                SizedBox(width: height * 0.52),
+                const Expanded(flex: 32, child: SizedBox.shrink()),
               ],
             ),
           ),

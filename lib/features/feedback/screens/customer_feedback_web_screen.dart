@@ -335,7 +335,6 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
     final accent = c.themeColor;
     final textCol = c.textColor;
     final hasRewardCallout = c.rewardEnabled || c.googleBonusEnabled;
-    final rewardSummary = c.buildRewardSummaryText(currency: _currency);
     final ratingScore = _rating.round().clamp(1, 5);
     final lockScratchUntilReview = c.googleReviewEnabled && !_googleClaimed;
 
@@ -348,68 +347,82 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_submitted) ...[
-                // Page 2 Compact Branded Header
+                // Page 2 Box 1: Curved Compact Branded Header (No Overlaps!)
                 FeedbackShareExperienceBanner(
                   campaign: c,
                   storeName: _restaurantName,
-                  height: 86,
+                  height: 102,
                   compactMode: true,
+                  borderRadius: BorderRadius.circular(24),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
 
-                // Emerald Verification Emblem + Thank You Headline
-                Column(
-                  children: [
-                    Container(
-                      width: 60,
-                      height: 60,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFFDCFCE7), Color(0xFFBBF7D0)],
-                        ),
-                        shape: BoxShape.circle,
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x2816A34A),
-                            blurRadius: 16,
-                            offset: Offset(0, 6),
+                // Page 2 Box 2: Curved Emerald Thank You Card
+                FeedbackCard(
+                  borderRadius: 24,
+                  borderColor: FeedbackTheme.emeraldBorder,
+                  gradientColors: const [Colors.white, Color(0xFFF3FDF7)],
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFFDCFCE7), Color(0xFFBBF7D0)],
                           ),
-                        ],
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Color(0x2216A34A),
+                              blurRadius: 12,
+                              offset: Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.check_circle_rounded,
+                          color: FeedbackTheme.emerald,
+                          size: 32,
+                        ),
                       ),
-                      child: const Icon(
-                        Icons.check_circle_rounded,
-                        color: FeedbackTheme.emerald,
-                        size: 36,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Thank You, $_customerName!',
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w900,
+                                color: textCol,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              _aiThankYou.isNotEmpty
+                                  ? _aiThankYou
+                                  : 'Your feedback has been recorded.',
+                              style: const TextStyle(
+                                color: FeedbackTheme.inkSecondary,
+                                fontSize: 12.8,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Thank You, $_customerName!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w900,
-                        color: textCol,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _aiThankYou.isNotEmpty
-                          ? _aiThankYou
-                          : 'Your feedback has been recorded.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: FeedbackTheme.inkSecondary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 16),
 
                 // Review Us on Google Card (Gate to unlock Scratch Card Reward)
                 if (c.googleReviewEnabled)
@@ -697,30 +710,41 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                   ),
                 ],
               ] else ...[
-                // Page 1: Hero Banner + Overlapping Floating Reward Pill
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.only(bottom: hasRewardCallout ? 50 : 12),
-                      child: FeedbackShareExperienceBanner(
-                        campaign: c,
-                        storeName: _restaurantName,
-                        height: 132,
-                      ),
-                    ),
-                    if (hasRewardCallout)
-                      Positioned(
-                        left: 10,
-                        right: 10,
-                        bottom: 0,
-                        child: FeedbackGetRewardBannerCard(
-                          rewardSummary: rewardSummary,
-                          accent: accent,
-                        ),
-                      ),
-                  ],
+                // Page 1 Box 1: Clean Curved Hero Banner (Zero Overlapping!)
+                FeedbackShareExperienceBanner(
+                  campaign: c,
+                  storeName: _restaurantName,
+                  height: 158,
+                  borderRadius: BorderRadius.circular(24),
                 ),
+
+                if (hasRewardCallout) ...[
+                  const SizedBox(height: 12),
+                  // Page 1 Box 2: Dedicated Curved Reward Card
+                  FeedbackGetRewardBannerCard(
+                    rewardSummary: c.rewardEnabled
+                        ? FeedbackCampaignModel.formatSingleReward(
+                            enabled: true,
+                            rewardType: c.rewardType,
+                            value: c.discountValue,
+                            giftName: c.giftItemName,
+                            currency: _currency,
+                          )
+                        : FeedbackCampaignModel.formatSingleReward(
+                            enabled: true,
+                            rewardType: c.googleBonusRewardType,
+                            value: c.googleBonusDiscountValue,
+                            giftName: c.googleBonusGiftName,
+                            currency: _currency,
+                          ),
+                    bonusSummary: c.rewardEnabled &&
+                            c.googleReviewEnabled &&
+                            c.googleBonusEnabled
+                        ? '${FeedbackCampaignModel.formatSingleReward(enabled: true, rewardType: c.googleBonusRewardType, value: c.googleBonusDiscountValue, giftName: c.googleBonusGiftName, currency: _currency)} Google Review Bonus'
+                        : null,
+                    accent: accent,
+                  ),
+                ],
                 const SizedBox(height: 12),
 
                 // Main Feedback Card
@@ -1091,12 +1115,14 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
       );
     }
 
+    final canPop = Navigator.of(context).canPop();
     return FeedbackScaffold(
-      header: FeedbackTopBar(
-        title: _restaurantName,
-        leadingIcon: Icons.rate_review_rounded,
-        showBack: Navigator.of(context).canPop(),
-      ),
+      header: canPop
+          ? FeedbackTopBar(
+              title: _restaurantName,
+              showBack: true,
+            )
+          : const SizedBox(height: 6),
       body: formContent,
     );
   }
@@ -1259,27 +1285,55 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
     if (style == 'emoji') {
       const emojis = ['😡', '😕', '😐', '😊', '😍'];
       return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: List.generate(5, (i) {
           final val = (i + 1).toDouble();
           final sel = _rating.round() == i + 1;
-          return InkWell(
-            onTap: () => setState(() => _rating = val),
-            borderRadius: BorderRadius.circular(14),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: sel
-                    ? accent.withValues(alpha: 0.14)
-                    : FeedbackTheme.sunkenSurface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: sel ? accent : FeedbackTheme.cardBorder,
-                  width: sel ? 1.6 : 1,
+          return Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(right: i == 4 ? 0 : 7),
+              child: InkWell(
+                onTap: () => setState(() => _rating = val),
+                borderRadius: BorderRadius.circular(18),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  height: 56,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: sel
+                        ? const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
+                          )
+                        : const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.white, Color(0xFFF6F9FF)],
+                          ),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: sel ? accent : FeedbackTheme.cardBorder,
+                      width: sel ? 1.8 : 1.1,
+                    ),
+                    boxShadow: sel
+                        ? [
+                            BoxShadow(
+                              color: accent.withValues(alpha: 0.16),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ]
+                        : const [
+                            BoxShadow(
+                              color: Color(0x0A0F172A),
+                              blurRadius: 5,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                  ),
+                  child: Text(emojis[i], style: const TextStyle(fontSize: 25)),
                 ),
               ),
-              child: Text(emojis[i], style: const TextStyle(fontSize: 26)),
             ),
           );
         }),
@@ -1297,13 +1351,13 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
               padding: EdgeInsets.only(right: i == 4 ? 0 : 8),
               child: InkWell(
                 onTap: () => setState(() => _rating = val),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(18),
                 child: Container(
-                  height: 44,
+                  height: 46,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: sel ? accent : FeedbackTheme.sunkenSurface,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: sel ? accent : FeedbackTheme.cardBorder,
                     ),

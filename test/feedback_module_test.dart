@@ -565,7 +565,7 @@ void main() {
       CustomerFeedbackWebScreen(token: 'fb_test_token', api: api),
     );
 
-    expect(find.text('Pizza Da Dabha'), findsNWidgets(2));
+    expect(find.text('Pizza Da Dabha'), findsOneWidget);
     expect(
       find.text('How was your overall experience at Pizza Da Dabha?'),
       findsOneWidget,
@@ -579,9 +579,10 @@ void main() {
     await t.tap(find.text('Submit Feedback & Claim Reward'));
     await t.pumpAndSettle();
 
-    // Coupons stay hidden & locked until Google review + scratch completed
+    // Coupons stay hidden & locked until Google review + real scratch completed
     expect(find.text('Thank You, ck hotel!'), findsOneWidget);
     expect(find.text('Complete Google Review Above'), findsOneWidget);
+    expect(find.text('GR-BONUS10'), findsNothing);
     expect(find.text('FB-WELCOME25'), findsNothing);
 
     await t.ensureVisible(find.text('Review on Google & Claim Bonus'));
@@ -590,14 +591,31 @@ void main() {
 
     expect(api.googleClaimCalls, 1);
     expect(find.text('Complete Google Review Above'), findsNothing);
-    expect(find.text('Scratch Here'), findsOneWidget);
-
-    await t.ensureVisible(
-      find.byKey(const ValueKey('scratch_reward_gesture_area')),
+    expect(
+      find.text('Scratch Here — Swipe across foil to reveal your coupon'),
+      findsOneWidget,
     );
-    await t.tap(find.byKey(const ValueKey('scratch_reward_gesture_area')));
-    await t.pumpAndSettle();
 
+    final scratchArea =
+        find.byKey(const ValueKey('scratch_reward_gesture_area'));
+    await t.ensureVisible(scratchArea);
+
+    // Tapping once must NOT skip scratching — customer must genuinely swipe/scratch
+    await t.tap(scratchArea);
+    await t.pumpAndSettle();
+    expect(scratchArea, findsOneWidget);
+
+    // Perform realistic back-and-forth scratch strokes across the foil
+    final box = t.getRect(scratchArea);
+    for (final yFactor in [0.22, 0.50, 0.78]) {
+      await t.dragFrom(
+        Offset(box.left + 20, box.top + box.height * yFactor),
+        Offset(box.width - 40, 0),
+      );
+      await t.pumpAndSettle();
+    }
+
+    expect(scratchArea, findsNothing);
     expect(find.text('GR-BONUS10'), findsOneWidget);
     expect(
       find.text('Feedback Reward Code: FB-WELCOME25 (Tap to copy)'),
