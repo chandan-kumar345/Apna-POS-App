@@ -307,7 +307,19 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
   String _discountMode = 'percent';
   double _discountInputValue = 0.0;
   String? _selectedDiscountProductType;
-  String _customerPhone = '';
+  String _customerPhoneValue = '';
+  String get _customerPhone => _customerPhoneValue;
+  set _customerPhone(String value) {
+    _customerPhoneValue = value;
+    if (_appliedCouponModel?.matchesFeedbackPhone(value) == false ||
+        (_appliedCouponModel == null && _isFeedbackCode(_appliedCoupon))) {
+      _appliedCouponModel = null;
+      _appliedCoupon = '';
+      _promoCodeController.clear();
+      _discountInputValue = 0;
+      _discountAmount = 0;
+    }
+  }
   String _customerName = '';
 
   // Concurrency & Debounce Locks to prevent duplicate order generation
@@ -1752,8 +1764,11 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
     );
   }
 
-  Future<CouponValidationResult> _validateCartCoupon(String code, double subtotal) {
-    return CouponService().validateCoupon(
+  bool _isFeedbackCode(String code) =>
+      RegExp(r'^(FB|GR)-[A-F0-9]{6}$', caseSensitive: false).hasMatch(code);
+
+  Future<CouponValidationResult> _validateCartCoupon(String code, double subtotal) async {
+    final result = await CouponService().validateCoupon(
       code: code,
       cartSubtotal: subtotal,
       orderType: _selectedOrderType.name,
@@ -1767,6 +1782,15 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         'category': line.item.category,
       }).toList(),
     );
+    if (result.coupon?.matchesFeedbackPhone(_customerPhone) == false ||
+        (!result.valid && _isFeedbackCode(code))) {
+      return CouponValidationResult(
+        valid: false,
+        campaignManaged: true,
+        message: result.valid ? 'Customer changed. Apply the reward again.' : result.message,
+      );
+    }
+    return result;
   }
 
   Future<void> _applyPromoCode(String code, StateSetter setStateCart) async {
@@ -1811,7 +1835,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
       }
       if (valResult.valid) {
         final isPerc = valResult.discountType == 'percentage';
-        final resolvedCoupon = _findCachedCoupon(valResult.code) ?? valResult.coupon;
+        final resolvedCoupon = valResult.coupon?.isFeedbackExclusive == true
+            ? valResult.coupon : _findCachedCoupon(valResult.code) ?? valResult.coupon;
         setStateCart(() {
           _appliedCoupon = valResult.code;
           _appliedCouponModel = resolvedCoupon;
@@ -6069,7 +6094,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         .toList();
     final couponsFuture = () async {
       await CouponService().initCache();
-      return CouponService().getCoupons(status: 'active', limit: 50);
+      return CouponService().getCoupons(status: 'active', limit: 50, posPhone: _customerPhone);
     }();
 
     Future<bool> applyCouponInDialog(
@@ -6107,8 +6132,8 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
         if (!dialogCtx.mounted || reqId != couponRequestSeq) return false;
 
         if (result.valid) {
-          final resolvedModel =
-              _findCachedCoupon(result.code) ?? result.coupon;
+          final resolvedModel = result.coupon?.isFeedbackExclusive == true
+              ? result.coupon : _findCachedCoupon(result.code) ?? result.coupon;
           final effectiveAmount = result.discountAmount;
           final isPurePercent = resolvedModel != null
               ? (resolvedModel.isPercentage &&
@@ -6159,7 +6184,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
             availableCoupons: db.extras,
           );
           final matchingFlatExtra = db.extras.where((e) {
-            final ec = (e.code ?? e.name).trim().toUpperCase();
+            final ec = e.code.trim().toUpperCase();
             return ec == cleanCode.toUpperCase() &&
                 e.discountType != 'percent' &&
                 e.value > 0;
@@ -6566,7 +6591,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                             couponStatusIsError = false;
                                           });
                                           if (mounted) {
-                                            ScaffoldMessenger.of(this.context).showSnackBar(
+                                            ScaffoldMessenger.of(context).showSnackBar(
                                               SnackBar(
                                                 content: Text(val > 0
                                                     ? 'Discount of ${(tempDiscountMode == "percent" || tempDiscountMode == "%") ? "$val%" : "₹$val"} Applied!'
@@ -7146,7 +7171,7 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                   ),
                                   builder: (context, snapshot) {
                                     final rawList = snapshot.data?.coupons
-                                            .where((c) => c.isCurrentlyActive && c.allowPosOrders && !c.isFeedbackExclusive)
+                                            .where((c) => c.isCurrentlyActive && c.allowPosOrders && c.matchesFeedbackPhone(_customerPhone))
                                             .toList() ??
                                         [];
                                     if (rawList.isEmpty) return const SizedBox.shrink();
@@ -7337,6 +7362,13 @@ class _PosRegisterScreenState extends State<PosRegisterScreen> {
                                         if (!ok || !dialogContext.mounted) return;
                                       }
 
+                                      if (tempCouponModel?.matchesFeedbackPhone(_customerPhone) == false) {
+                                        setDialogState(() {
+                                          couponStatusIsError = true;
+                                          couponStatusMsg = 'Customer changed. Apply the reward again.';
+                                        });
+                                        return;
+                                      }
                                       final discountVal = double.tryParse(discCtrl.text.trim()) ?? tempDiscountVal;
                                       final tipVal = double.tryParse(tipCtrl.text.trim()) ?? tempTipVal;
                                       final extraChargeVal = double.tryParse(extraChargeCtrl.text.trim()) ?? tempExtraChargeVal;

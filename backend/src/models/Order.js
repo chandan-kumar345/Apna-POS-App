@@ -128,6 +128,7 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    redeemedFeedbackCoupon: { type: mongoose.Schema.Types.ObjectId, unique: true, sparse: true },
     couponCode: {
       type: String,
       default: '',
@@ -499,6 +500,25 @@ orderSchema.index({ businessId: 1, 'whatsappDetails.acceptanceStatus': 1, create
 
 const tenantIsolationPlugin = require('../plugins/tenantIsolationPlugin');
 orderSchema.plugin(tenantIsolationPlugin);
+
+// POS sync can save an order without going through the coupon quote endpoint.
+orderSchema.pre('validate', async function () {
+  if (!this.couponCode || !this.businessId ||
+      !['couponCode', 'customerPhone', 'status', 'isPaid', 'paymentStatus'].some(k => this.isModified(k))) return;
+  if (['cancelled', 'void'].includes(this.status)) return;
+  const coupon = await require('./Coupon').findOne({
+    businessId: this.businessId, code: this.couponCode,
+    $or: [{ feedbackOnly: true }, { rewardSource: { $in: ['feedback', 'google_review'] } }],
+  }).lean();
+  if (!coupon) return;
+  const eligibility = require('../services/feedbackEligibility');
+  if (!await eligibility.canUse(this.businessId, coupon, this.customerPhone)) {
+    throw require('../utils/ApiError').badRequest('The customer has not earned this feedback coupon.');
+  }
+  if (this.isPaid || this.paymentStatus === 'paid' || this.status === 'completed') {
+    this.redeemedFeedbackCoupon = coupon._id;
+  }
+});
 
 // Strict Immutability Protection: Completed or paid orders can NEVER be deleted
 // unless explicitly authorized by a Superadmin ({ allowCompletedDelete: true }).

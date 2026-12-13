@@ -3,6 +3,7 @@ const Coupon = require('../models/Coupon');
 const CouponRedemption = require('../models/CouponRedemption');
 const Campaign = require('../models/Campaign');
 const Order = require('../models/Order');
+const feedback = require('./feedbackEligibility');
 const ApiError = require('../utils/ApiError');
 
 const ALLOWED_DISCOUNT_TYPES = new Set([
@@ -157,7 +158,15 @@ class CouponService {
     const { page = 1, limit = 50, search, status, excludeFeedbackOnly } = query;
     const andConditions = [{ businessId }];
 
-    if (excludeFeedbackOnly === true || excludeFeedbackOnly === 'true') {
+    if (query.posPhone !== undefined) {
+      const phone = feedback.phoneKey(query.posPhone);
+      const ids = await feedback.earnedIds(businessId, phone);
+      andConditions.push({ $or: [
+        { feedbackOnly: { $ne: true }, rewardSource: { $nin: ['feedback', 'google_review'] } },
+        { _id: { $in: ids }, eligibleCustomerPhone: { $in: feedback.phoneVariants(phone) },
+          totalTimesUsed: { $lt: 1 } },
+      ] });
+    } else if (excludeFeedbackOnly === true || excludeFeedbackOnly === 'true') {
       andConditions.push({
         feedbackOnly: { $ne: true },
         rewardSource: { $nin: ['feedback', 'google_review'] },
@@ -494,15 +503,8 @@ class CouponService {
     }
 
     // 6. Customer is eligible & 7. Customer has not exceeded redemption limits
-    if (coupon.feedbackOnly && coupon.eligibleCustomerPhone && cleanPhone) {
-      const normEligible = String(coupon.eligibleCustomerPhone).replace(/\D/g, '').slice(-10);
-      const normCaller = String(cleanPhone).replace(/\D/g, '').slice(-10);
-      if (normEligible && normCaller && normEligible !== normCaller) {
-        return {
-          valid: false,
-          message: `Coupon "${cleanCode}" is exclusive to the customer who submitted verified feedback & review.`,
-        };
-      }
+    if (!await feedback.canUse(businessId, coupon, customerPhone)) {
+      return { valid: false, message: 'Enter the phone number that earned this feedback reward.' };
     }
 
     if (cleanPhone) {
@@ -739,6 +741,9 @@ class CouponService {
       valid: true,
       coupon: {
         id: coupon.id,
+        feedbackOnly: coupon.feedbackOnly,
+        rewardSource: coupon.rewardSource,
+        eligibleCustomerPhone: coupon.eligibleCustomerPhone,
         campaignId: coupon.campaignId || undefined,
         code: coupon.code,
         title: coupon.title,
@@ -767,11 +772,23 @@ class CouponService {
    * Atomically record redemption when an order is completed/paid
    */
   async recordRedemption(businessId, { couponCode, campaignId, orderId, orderNumber, customerPhone, customerName, orderSubtotal, discountAmount, finalOrderAmount }) {
-    if (!couponCode || !discountAmount || discountAmount <= 0) return null;
+    if (!couponCode) return null;
 
     const cleanCode = couponCode.trim().toUpperCase();
     const coupon = await Coupon.findOne({ businessId, code: cleanCode });
     if (!coupon) return null;
+    if (!await feedback.canUse(businessId, coupon, customerPhone)) {
+      throw ApiError.badRequest('This feedback reward belongs to another phone number.');
+    }
+    const privateReward = feedback.isPrivate(coupon);
+    if (!privateReward && !(discountAmount > 0)) return null;
+    if (privateReward) {
+      const claimed = await Coupon.updateOne(
+        { _id: coupon._id, businessId, totalTimesUsed: 0 },
+        { $inc: { totalTimesUsed: 1 } }
+      );
+      if (!claimed.modifiedCount) return null;
+    }
 
     // Create redemption log atomically
     const redemption = await CouponRedemption.create({
@@ -790,7 +807,7 @@ class CouponService {
     });
 
     // Increment usage counter on coupon atomically
-    await Coupon.findByIdAndUpdate(coupon._id, { $inc: { totalTimesUsed: 1 } });
+    if (!privateReward) await Coupon.findByIdAndUpdate(coupon._id, { $inc: { totalTimesUsed: 1 } });
 
     return redemption;
   }

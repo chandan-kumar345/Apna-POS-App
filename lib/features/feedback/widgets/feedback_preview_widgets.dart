@@ -163,7 +163,7 @@ class FeedbackOptionIconResolver {
   }
 }
 
-/// Curved-corner reward card below the hero banner (no overlapping!)
+/// The offer shown before the customer submits feedback.
 class FeedbackGetRewardBannerCard extends StatelessWidget {
   final String rewardSummary;
   final String? bonusSummary;
@@ -185,21 +185,21 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
     final cleanBonus = bonusSummary?.trim() ?? '';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Colors.white, Color(0xFFF3F8FF)],
+          colors: [Color(0xFFFFF4D9), Color(0xFFFFE6D1)],
         ),
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: FeedbackTheme.cobaltBorder.withValues(alpha: 0.75),
+          color: const Color(0xFFFFD7AC),
           width: 1.2,
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x140A66FF),
+            color: Color(0x12A74B10),
             blurRadius: 16,
             offset: Offset(0, 6),
           ),
@@ -207,21 +207,9 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFEAF2FF), Color(0xFFD6E7FF)],
-              ),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: FeedbackTheme.cobaltBorder.withValues(alpha: 0.8),
-              ),
-            ),
+          SizedBox(
+            width: 54,
+            height: 54,
             child: Image.asset(
               'assets/images/coupon_gift_gold_3d.png',
               fit: BoxFit.contain,
@@ -238,7 +226,7 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  headline ?? 'Get Reward!',
+                  headline ?? 'Your next visit',
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w900,
@@ -253,7 +241,7 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
                   runSpacing: 4,
                   children: [
                     const Text(
-                      'Share feedback & get',
+                      'Share feedback to get',
                       style: TextStyle(
                         fontSize: 11.8,
                         fontWeight: FontWeight.w600,
@@ -268,7 +256,7 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
-                            FeedbackTheme.cobaltStart,
+                            Color.lerp(accent, Colors.black, .18)!,
                             accent,
                           ],
                         ),
@@ -289,14 +277,6 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
                           color: Colors.white,
                           letterSpacing: 0.3,
                         ),
-                      ),
-                    ),
-                    const Text(
-                      'on next visit!',
-                      style: TextStyle(
-                        fontSize: 11.8,
-                        fontWeight: FontWeight.w600,
-                        color: FeedbackTheme.inkSecondary,
                       ),
                     ),
                   ],
@@ -372,15 +352,15 @@ class FeedbackTileOptionCard extends StatelessWidget {
               duration: const Duration(milliseconds: 160),
               constraints: BoxConstraints(minHeight: minHeight),
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: selected
                       ? [
-                          const Color(0xFFEFF6FF),
-                          const Color(0xFFE0ECFF),
+                          accent.withValues(alpha: .04),
+                          accent.withValues(alpha: .1),
                         ]
                       : const [
                           Colors.white,
@@ -413,26 +393,26 @@ class FeedbackTileOptionCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 30,
-                    height: 30,
+                    width: 28,
+                    height: 28,
                     decoration: BoxDecoration(
-                      color: isDiscovery || !selected ? iconBg : accent.withValues(alpha: 0.12),
+                      color: iconBg,
                       borderRadius: BorderRadius.circular(9),
                     ),
                     child: Icon(
                       icon,
-                      size: isDiscovery ? 20 : 17,
-                      color: isDiscovery || !selected ? iconColor : accent,
+                      size: 19,
+                      color: iconColor,
                     ),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 4),
                   Text(
                     label,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 10.6,
+                      fontSize: 11,
                       height: 1.18,
                       fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
                       color: selected ? FeedbackTheme.ink : const Color(0xFF334155),
@@ -707,7 +687,7 @@ class _FeedbackScratchRewardCardState extends State<FeedbackScratchRewardCard> {
           decoration: const BoxDecoration(
             boxShadow: [
               BoxShadow(
-                color: Color(0x260A66FF),
+                color: Color(0x1F52281E),
                 blurRadius: 18,
                 offset: Offset(0, 8),
               ),
@@ -725,9 +705,9 @@ class _FeedbackScratchRewardCardState extends State<FeedbackScratchRewardCard> {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Color(0xFF0A2458),
-                      Color(0xFF156EF5),
-                      Color(0xFF0A49B8),
+                      Color(0xFF2C1921),
+                      Color(0xFF713121),
+                      Color(0xFF401D25),
                     ],
                   ),
                 ),
@@ -925,8 +905,8 @@ class _FeedbackScratchRewardCardState extends State<FeedbackScratchRewardCard> {
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        const Color(0xFF1E3A8A).withValues(alpha: 0.92),
-                        const Color(0xFF0A49B8).withValues(alpha: 0.94),
+                        const Color(0xFF2C1921).withValues(alpha: 0.97),
+                        const Color(0xFF733926).withValues(alpha: 0.97),
                       ],
                     ),
                   ),

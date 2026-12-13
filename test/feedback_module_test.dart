@@ -104,8 +104,10 @@ class _FakeFeedbackApiService extends FeedbackApiService {
   @override
   Future<Map<String, dynamic>> lookupGoogleReviewLink(String query) async {
     return {
-      'suggestedUrl': 'https://g.page/r/CafeDeFeasto/review',
-      'verified': true,
+      'places': [
+        {'name': 'Pizza Da Dabha', 'address': 'Market Road',
+         'reviewUrl': 'https://search.google.com/local/writereview?placeid=test123'},
+      ],
     };
   }
 
@@ -463,6 +465,9 @@ void main() {
 
     // Stage 4: Schedule & WhatsApp Header
     expect(find.text('When to Send Feedback? *'), findsOneWidget);
+    expect(find.text('New customers'), findsOneWidget);
+    expect(find.text('Returning customers'), findsOneWidget);
+    expect(find.text('Recurring'), findsOneWidget);
     expect(find.textContaining('Apna POSS'), findsWidgets);
     await t.tap(find.text('Next').last);
     await t.pumpAndSettle();
@@ -470,6 +475,10 @@ void main() {
     // Stage 5: Google Review & AI Settings
     expect(find.text('Google Review Settings'), findsOneWidget);
     expect(find.text('Enable AI Features'), findsOneWidget);
+    await t.tap(find.text('Find Link'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Market Road'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Preview & Activate').last);
     await t.pumpAndSettle();
 
@@ -484,14 +493,16 @@ void main() {
     // Clicking 'Share Feedback' button opens interactive Web Form preview
     await t.tap(find.text('Share Feedback'));
     await t.pumpAndSettle();
-    expect(find.text('Rate Key Highlights'), findsOneWidget);
+    expect(find.text('Rate Key Highlights'), findsNothing);
+    expect(find.text('Submit Feedback'), findsOneWidget);
 
     // Switch back to WhatsApp, then test top Form Page & Reward Page toggles and Save & Activate
     await t.tap(find.text('WhatsApp'));
     await t.pumpAndSettle();
     await t.tap(find.text('Form Page'));
     await t.pumpAndSettle();
-    expect(find.text('Rate Key Highlights'), findsOneWidget);
+    expect(find.text('Rate Key Highlights'), findsNothing);
+    expect(find.text('Submit Feedback'), findsOneWidget);
 
     await t.tap(find.text('Reward Page'));
     await t.pumpAndSettle();
@@ -575,8 +586,8 @@ void main() {
       findsOneWidget,
     );
 
-    await t.ensureVisible(find.text('Submit Feedback & Claim Reward'));
-    await t.tap(find.text('Submit Feedback & Claim Reward'));
+    await t.ensureVisible(find.text('Submit Feedback'));
+    await t.tap(find.text('Submit Feedback'));
     await t.pumpAndSettle();
 
     // Coupons stay hidden & locked until Google review + real scratch completed

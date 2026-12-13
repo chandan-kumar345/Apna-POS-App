@@ -312,14 +312,16 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
     }
 
     final c = _campaign!;
-    final accent = c.themeColor;
+    final accent = c.themeColorHex.toUpperCase() == '#0A66FF'
+        ? const Color(0xFFD84816)
+        : c.themeColor;
     final textCol = c.textColor;
     final hasRewardCallout = c.rewardEnabled || (c.googleReviewEnabled && c.googleBonusEnabled);
     final ratingScore = _rating.round().clamp(1, 5);
     final lockScratchUntilReview = c.googleReviewEnabled && !_googleClaimed;
 
     final formContent = SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 18),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
@@ -327,19 +329,18 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_submitted) ...[
-                // Page 2 Box 1: Curved Compact Branded Header (No Overlaps!)
                 FeedbackShareExperienceBanner(
                   campaign: c,
                   storeName: _restaurantName,
-                  height: 102,
+                  height: 236,
+                  warmFoodPalette: true,
                   compactMode: true,
                   borderRadius: BorderRadius.circular(24),
                 ),
                 const SizedBox(height: 12),
 
-                // Page 2 Box 2: Curved Emerald Thank You Card
                 FeedbackCard(
-                  borderRadius: 24,
+                  borderRadius: 20,
                   borderColor: FeedbackTheme.emeraldBorder,
                   gradientColors: const [Colors.white, Color(0xFFF3FDF7)],
                   padding: const EdgeInsets.symmetric(
@@ -409,11 +410,9 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 14),
                     child: FeedbackCard(
-                      borderColor: FeedbackTheme.cobaltBorder,
-                      gradientColors: const [
-                        Colors.white,
-                        Color(0xFFF3F8FF),
-                      ],
+                      margin: EdgeInsets.zero,
+                      borderColor: const Color(0xFFEDE5DD),
+                      gradientColors: const [Colors.white, Colors.white],
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -518,12 +517,10 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                                 onPressed:
                                     _claimingGoogle ? null : _handleGoogleBonus,
                                 style: OutlinedButton.styleFrom(
-                                  backgroundColor: Colors.white,
-                                  foregroundColor: FeedbackTheme.cobalt,
-                                  side: const BorderSide(
-                                    color: FeedbackTheme.cobaltBorder,
-                                    width: 1.4,
-                                  ),
+                                  backgroundColor: const Color(0xFF302027),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide.none,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(24),
                                   ),
@@ -542,6 +539,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                                       ),
                                 label: const Text(
                                   'Review on Google & Claim Bonus',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,
@@ -555,12 +553,13 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                   ),
 
                 // Claim Your Bonus! + Interactive Scratch Card (Exclusively for feedback+review customers)
+                if (hasRewardCallout)
                 FeedbackCard(
                   margin: EdgeInsets.zero,
-                  borderColor: FeedbackTheme.cobaltBorder,
+                  borderColor: const Color(0xFFFFD9AB),
                   gradientColors: const [
-                    Color(0xFFF7FAFF),
-                    Color(0xFFEEF5FF),
+                    Color(0xFFFFFAF0),
+                    Color(0xFFFFEBD8),
                   ],
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -574,7 +573,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: FeedbackTheme.cobaltBorder,
+                                color: Color(0xFFFFD9AB),
                               ),
                             ),
                             child: Image.asset(
@@ -690,18 +689,16 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                   ),
                 ],
               ] else ...[
-                // Page 1 Box 1: Clean Curved Hero Banner (Zero Overlapping!)
                 FeedbackShareExperienceBanner(
                   campaign: c,
                   storeName: _restaurantName,
-                  height: 146,
+                  height: 288,
                   borderRadius: BorderRadius.circular(24),
                   warmFoodPalette: true,
                 ),
 
                 if (hasRewardCallout) ...[
                   const SizedBox(height: 12),
-                  // Page 1 Box 2: Dedicated Curved Reward Card
                   FeedbackGetRewardBannerCard(
                     rewardSummary: c.rewardEnabled
                         ? FeedbackCampaignModel.formatSingleReward(
@@ -723,14 +720,16 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                             c.googleBonusEnabled
                         ? '${FeedbackCampaignModel.formatSingleReward(enabled: true, rewardType: c.googleBonusRewardType, value: c.googleBonusDiscountValue, giftName: c.googleBonusGiftName, currency: _currency)} Google Review Bonus'
                         : null,
-                    accent: const Color(0xFFF04400),
+                    accent: accent,
                   ),
                 ],
                 const SizedBox(height: 12),
 
                 // Main Feedback Card
                 FeedbackCard(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  borderColor: const Color(0xFFEDE5DD),
+                  gradientColors: const [Colors.white, Colors.white],
+                  padding: const EdgeInsets.all(15),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -744,19 +743,9 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                           letterSpacing: -0.2,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Hi $_customerName, what made your visit to $_restaurantName memorable?',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: accent,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 6),
                       _buildRatingSelector(c.reviewStyle, accent),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 4),
                       Center(
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -784,7 +773,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                       ),
 
                       if (c.categories.isNotEmpty) ...[
-                        const SizedBox(height: 12),
+                        const Divider(height: 26, color: Color(0xFFF1EBE6)),
                         Text(
                           'Please share your feedback on the following:',
                           style: TextStyle(
@@ -798,7 +787,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                           builder: (context, constraints) {
                             final w = constraints.maxWidth;
                             const spacing = 8.0;
-                            final cols = w >= 410 ? 3 : 3;
+                            final cols = w >= 254 ? 3 : 2;
                             final tileW =
                                 ((w - spacing * (cols - 1)) / cols)
                                     .clamp(80.0, 160.0);
@@ -833,7 +822,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                       ],
 
                       if (c.discoveryOptions.isNotEmpty) ...[
-                        const SizedBox(height: 12),
+                        const Divider(height: 26, color: Color(0xFFF1EBE6)),
                         Text(
                           'Where did you discover us?',
                           style: TextStyle(
@@ -847,10 +836,10 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                           builder: (context, constraints) {
                             final w = constraints.maxWidth;
                             const spacing = 7.0;
-                            final cols = w >= 390 ? 4 : 3;
+                            final cols = w >= 254 ? 3 : 2;
                             final tileW =
                                 ((w - spacing * (cols - 1)) / cols)
-                                    .clamp(68.0, 130.0);
+                                    .clamp(68.0, 150.0);
                             return Wrap(
                               spacing: spacing,
                               runSpacing: 8,
@@ -876,8 +865,8 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                       ],
 
                       const SizedBox(height: 12),
-                      RichText(
-                        text: TextSpan(
+                      Text.rich(
+                        TextSpan(
                           text: 'Any additional comments? ',
                           style: TextStyle(
                             fontSize: 12,
@@ -908,7 +897,8 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                           children: [
                             TextField(
                               controller: _commentCtrl,
-                              maxLines: 3,
+                              minLines: 2,
+                              maxLines: 4,
                               maxLength: 300,
                               onChanged: (_) => setState(() {}),
                               style: const TextStyle(
@@ -1002,7 +992,8 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
 
                       FeedbackPrimaryButton(
                         label: 'Submit Feedback',
-                        icon: Icons.send_rounded,
+                        icon: Icons.arrow_forward_rounded,
+                        trailingIcon: true,
                         warmAccent: true,
                         loading: _submitting,
                         onTap: _submit,
@@ -1021,7 +1012,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
       return Theme(
         data: FeedbackTheme.lightTheme(),
         child: Material(
-          type: MaterialType.transparency,
+          color: const Color(0xFFFFF8F2),
           child: formContent,
         ),
       );
@@ -1035,7 +1026,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
               showBack: true,
             )
           : const SizedBox(height: 6),
-      body: formContent,
+      body: ColoredBox(color: const Color(0xFFFFF8F2), child: formContent),
     );
   }
 
@@ -1212,10 +1203,10 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     gradient: sel
-                        ? const LinearGradient(
+                        ? LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            colors: [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
+                            colors: [Colors.white, accent.withValues(alpha: .12)],
                           )
                         : const LinearGradient(
                             begin: Alignment.topCenter,

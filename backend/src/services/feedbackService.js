@@ -6,6 +6,8 @@ const FeedbackResponse = require('../models/FeedbackResponse');
 const Business = require('../models/Business');
 const Customer = require('../models/Customer');
 const Coupon = require('../models/Coupon');
+const Order = require('../models/Order');
+const eligibility = require('./feedbackEligibility');
 const whatsappService = require('./whatsappService');
 const campaignService = require('./campaignService');
 const env = require('../config/env');
@@ -514,6 +516,8 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
               ],
       },
       schedule: {
+        audience: ['new', 'returning', 'recurring'].includes(payload.schedule?.audience)
+          ? payload.schedule.audience : 'recurring',
         mode: payload?.schedule?.mode === 'scheduled' ? 'scheduled' : 'instant',
         delayValue: Math.max(1, Math.min(720, Number(payload?.schedule?.delayValue) || 1)),
         delayUnit: ['minutes', 'hours', 'days'].includes(payload?.schedule?.delayUnit)
@@ -721,6 +725,32 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       return { triggered: false, reason: 'ALREADY_DISPATCHED_FOR_BILL' };
     }
 
+    const recipient = eligibility.phoneKey(phone);
+    const audience = campaign.schedule?.audience || 'recurring';
+    if (await eligibility.hasOffer(bId, campaign._id, recipient)) {
+      return { triggered: false, reason: 'OFFER_ALREADY_EARNED' };
+    }
+    if (audience !== 'recurring') {
+      const phones = eligibility.phoneVariants(recipient);
+      const prior = await Order.exists({
+        businessId: bId,
+        ...(order._id ? { _id: { $ne: order._id } } : { orderNumber: { $ne: order.orderNumber } }),
+        status: { $nin: ['cancelled', 'void'] },
+        $and: [
+          { $or: [{ isPaid: true }, { paymentStatus: 'paid' }, { status: 'completed' }] },
+          { $or: [{ customerPhone: { $in: phones } }, { 'whatsappDetails.customerPhone': { $in: phones } },
+            ...(order.customerId ? [{ customerId: order.customerId }] : [])] },
+        ],
+      });
+      if ((audience === 'returning') !== Boolean(prior)) {
+        return { triggered: false, reason: 'OUTSIDE_AUDIENCE' };
+      }
+      if (await FeedbackDispatch.exists({ businessId: bId, campaignId: campaign._id,
+        customerPhone: { $in: phones }, status: { $nin: ['failed', 'skipped'] } })) {
+        return { triggered: false, reason: 'ALREADY_INVITED' };
+      }
+    }
+
     const biz = await Business.findById(bId)
       .select('name profile.companyName profile.currencySymbol whatsappSettings metaPartnerSettings')
       .lean();
@@ -749,7 +779,8 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
         orderNumber: String(order.orderNumber || orderIdStr),
         customerId: order.customerId ? String(order.customerId) : '',
         customerName: customerName || 'Valued Customer',
-        customerPhone: whatsappService.normalizePhoneNumber(phone),
+        customerPhone: recipient,
+        invitationKey: audience === 'recurring' ? undefined : [bId, campaign._id, recipient].join(':'),
         billAmount: Number(order.totalAmount) || 0,
         currencySymbol,
         rewardSummaryText,
@@ -783,6 +814,11 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
   async _sendDispatchNow(dispatchDoc, { businessName = '', waCtx = null } = {}) {
     const bId = dispatchDoc.businessId;
+    if (await eligibility.hasOffer(bId, dispatchDoc.campaignId, dispatchDoc.customerPhone)) {
+      dispatchDoc.status = 'skipped';
+      await dispatchDoc.save();
+      return dispatchDoc.toObject();
+    }
     const resolvedCtx =
       waCtx ||
       (await this.resolveWhatsAppChannelContext(bId, dispatchDoc.channelType));
@@ -943,9 +979,15 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
     let suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
     const code = `${codePrefix}-${suffix}`;
-    const cleanPhone = String(customerPhone || '').replace(/\D/g, '').slice(-10);
-
-    const coupon = await Coupon.create({
+    const cleanPhone = eligibility.phoneKey(customerPhone);
+    if (!cleanPhone) throw ApiError.badRequest('Missing reward phone number');
+    // Repeated claims, including parallel Google bonus requests, use one document.
+    const rewardId = crypto.createHash('sha256')
+      .update([businessId, campaignId, cleanPhone, codePrefix].join(':'))
+      .digest('hex').slice(0, 24);
+    const coupon = await Coupon.findOneAndUpdate({
+      _id: rewardId, businessId,
+    }, { $setOnInsert: {
       businessId: this._toObjectId(businessId),
       code,
       title: `${codePrefix === 'GR' ? 'Google Review Bonus' : 'Customer Feedback Reward'}`,
@@ -969,7 +1011,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       showInProfile: false,
       feedbackOnly: true,
       rewardSource: codePrefix === 'GR' ? 'google_review' : 'feedback',
-      eligibleCustomerPhone: cleanPhone || String(customerPhone || '').trim(),
+      eligibleCustomerPhone: cleanPhone,
       termsAndConditions: Array.isArray(rewardConfig.termsAndConditions)
         ? rewardConfig.termsAndConditions
         : [],
@@ -977,7 +1019,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       allowOnlineOrders: true,
       allowTableQrOrders: true,
       allowPosOrders: true,
-    });
+    } }, { upsert: true, new: true, runValidators: true });
 
     let monetaryEstimate = 0;
     if (discountType === 'flat') {
@@ -1081,6 +1123,13 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
     ]);
 
     if (!campaign) throw ApiError.notFound('Feedback campaign no longer exists');
+    if (existingResponse?.rewardPending) {
+      await this._ensureFeedbackReward(existingResponse, campaign, dispatch);
+    }
+    if (!existingResponse && await eligibility.hasOffer(dispatch.businessId,
+      dispatch.campaignId, dispatch.customerPhone)) {
+      throw ApiError.conflict('You have already earned this offer. Open your original feedback link.');
+    }
 
     const reviewUnlockPending = Boolean(
       existingResponse &&
@@ -1169,6 +1218,12 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
 
     const existing = await FeedbackResponse.findOne({ dispatchId: dispatch._id }).lean();
     if (existing) {
+      if (existing.rewardPending) {
+        const savedCampaign = await FeedbackCampaign.findOne({
+          businessId: dispatch.businessId, _id: dispatch.campaignId,
+        }).lean();
+        if (savedCampaign) await this._ensureFeedbackReward(existing, savedCampaign, dispatch);
+      }
       return {
         alreadySubmitted: true,
         response: existing,
@@ -1210,14 +1265,12 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       : [];
     const comment = String(payload.comment || '').trim();
 
-    const rewardIssued = await this._createRewardCoupon({
-      businessId: dispatch.businessId,
-      campaignId: campaign._id,
-      codePrefix: 'FB',
-      rewardConfig: campaign.reward,
-      billAmount: dispatch.billAmount,
-      customerPhone: dispatch.customerPhone,
-    });
+    const hasReward = campaign.reward?.enabled ||
+      (campaign.googleReview?.enabled && campaign.googleReviewBonus?.enabled);
+    const recipient = eligibility.phoneKey(dispatch.customerPhone);
+    if (hasReward && (!recipient || await eligibility.hasOffer(dispatch.businessId, campaign._id, recipient))) {
+      throw ApiError.conflict('This offer was already claimed. Open your original feedback link.');
+    }
 
     const deterministic = this.analyzeSentimentDeterministic({
       normalizedRating,
@@ -1233,7 +1286,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
         normalizedRating,
         comment,
         selectedCategories,
-        couponCode: rewardIssued.couponCode || '',
+        couponCode: '',
       });
     }
 
@@ -1247,7 +1300,7 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
         restaurantName,
         sentiment,
         comment,
-        couponCode: rewardIssued.couponCode || '',
+        couponCode: '',
       });
 
     const responseDoc = await FeedbackResponse.create({
@@ -1270,9 +1323,14 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       sentimentScore,
       aiSummary,
       aiSuggestedReply,
-      rewardIssued,
+      offerKey: hasReward ? [dispatch.businessId, campaign._id, recipient].join(':') : undefined,
+      rewardPending: Boolean(campaign.reward?.enabled),
+    }).catch(error => {
+      if (error.code === 11000) throw ApiError.conflict('Feedback already received for this offer.');
+      throw error;
     });
 
+    const rewardIssued = await this._ensureFeedbackReward(responseDoc, campaign, dispatch);
     dispatch.status = 'submitted';
     dispatch.submittedAt = new Date();
     await dispatch.save();
@@ -1295,6 +1353,23 @@ Comment: "${String(comment || '').slice(0, 600)}"`;
       googleReview: campaign.googleReview,
       googleReviewBonus: campaign.googleReviewBonus,
     };
+  }
+
+  async _ensureFeedbackReward(response, campaign, dispatch) {
+    if (response.rewardIssued?.issued || !response.offerKey || !campaign.reward?.enabled) {
+      return response.rewardIssued || { issued: false };
+    }
+    const reward = await this._createRewardCoupon({
+      businessId: dispatch.businessId,
+      campaignId: campaign._id,
+      rewardConfig: campaign.reward,
+      billAmount: dispatch.billAmount,
+      customerPhone: dispatch.customerPhone,
+    });
+    await FeedbackResponse.updateOne({ _id: response._id, businessId: dispatch.businessId },
+      { $set: { rewardIssued: reward, rewardPending: false } });
+    response.rewardIssued = reward;
+    return reward;
   }
 
   async claimGoogleReviewBonus(token) {

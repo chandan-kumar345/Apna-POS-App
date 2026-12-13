@@ -142,7 +142,7 @@ class CouponService {
       await _mergeFromCloud();
       found = _findCachedCouponByCode(code);
     }
-    if (found == null) return null;
+    if (found == null || found.isFeedbackExclusive) return null;
     if (found.campaignId != null) {
       return const CouponValidationResult(
         valid: false,
@@ -223,6 +223,7 @@ class CouponService {
 
   /// Fetch list of coupons with local caching and short network timeout
   Future<CouponPaginatedResult> getCoupons({
+    String? posPhone,
     String? search,
     String? status,
     int page = 1,
@@ -237,6 +238,7 @@ class CouponService {
 
     try {
       final query = <String, dynamic>{
+        if (posPhone != null) 'posPhone': posPhone.trim(),
         'page': page,
         'limit': limit,
       };
@@ -275,6 +277,18 @@ class CouponService {
         }
 
         final coupons = list.map((e) => CouponModel.fromJson(e as Map<String, dynamic>)).toList();
+        // Customer-specific offers must never enter the shared device or cloud cache.
+        if (posPhone != null) {
+          final visible = [
+            ..._filterCouponList(_cachedCoupons.where((c) =>
+                !c.isFeedbackExclusive && (c.id.isEmpty || c.id.startsWith('local_')) &&
+                !coupons.any((remote) => remote.code == c.code)).toList(),
+                search: search, status: status),
+            ...coupons.where((c) => c.matchesFeedbackPhone(posPhone)),
+          ];
+          return CouponPaginatedResult(coupons: visible, total: visible.length,
+              page: page, totalPages: 1);
+        }
         final serverCodes = coupons.map((c) => c.code.toUpperCase()).toSet();
         final localOnlyCoupons = _cachedCoupons
             .where((c) =>
@@ -322,7 +336,7 @@ class CouponService {
       // If we have cached coupons, fallback immediately to offline cache instead of failing or getting stuck
       if (_cachedCoupons.isNotEmpty) {
         final filtered = _filterCouponList(
-          _cachedCoupons,
+          _cachedCoupons.where((c) => posPhone == null || !c.isFeedbackExclusive).toList(),
           search: search,
           status: status,
         );
@@ -472,6 +486,7 @@ class CouponService {
         'orderType': ?orderType,
         'channel': ?channel,
         'customerId': ?customerId,
+        if (channel == 'pos' && customerId != null) 'customerPhone': customerId,
         'cartItems': ?cartItems,
       }).timeout(const Duration(seconds: 4));
 
@@ -541,7 +556,7 @@ class CouponService {
   }) {
     final source = couponsOverride ?? _cachedCoupons;
     return CouponEngine.recommendOffers(
-      source,
+      source.where((c) => !c.isFeedbackExclusive).toList(),
       OfferCartContext(
         subtotal: cartSubtotal,
         items: items,

@@ -103,6 +103,7 @@ const feedbackCampaignSchema = new mongoose.Schema(
       default: () => ({}),
     },
     schedule: {
+      audience: { type: String, enum: ['new', 'returning', 'recurring'], default: 'recurring' },
       mode: {
         type: String,
         enum: ['instant', 'scheduled'],

@@ -1127,6 +1127,7 @@ class OrderService {
 
     const previousStatus = order.status;
     order.status = status;
+    if (status === 'completed' && order.couponCode) await order.validate();
     if (status === 'preparing' && previousStatus === 'pending') {
       this._markInitialKotOnPreparing(order);
     }

@@ -1425,6 +1425,28 @@ class _FeedbackCampaignWizardScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Text('Who should receive feedback requests?',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              for (final (key, title, detail) in const [
+                ('new', 'New customers', 'Once, after their first paid or completed order.'),
+                ('returning', 'Returning customers', 'Once, after a repeat order.'),
+                ('recurring', 'Recurring', 'After each order until they earn the offer.'),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: Icon(_draft.audience == key
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                      color: FeedbackTheme.cobalt),
+                  title: Text(title),
+                  subtitle: Text(detail),
+                  onTap: () => setState(() => _draft.audience = key),
+                ),
+              const Text('One offer per phone number for this campaign.',
+                  style: TextStyle(fontSize: 12, color: FeedbackTheme.inkSecondary)),
+              const Divider(height: 24),
               const Text(
                 'When to Send Feedback? *',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),

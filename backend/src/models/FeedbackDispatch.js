@@ -24,6 +24,7 @@ const feedbackDispatchSchema = new mongoose.Schema(
     customerId: { type: String, default: '', trim: true },
     customerName: { type: String, default: 'Valued Customer', trim: true },
     customerPhone: { type: String, required: true, trim: true },
+    invitationKey: { type: String, unique: true, sparse: true },
     billAmount: { type: Number, default: 0 },
     currencySymbol: { type: String, default: '₹', trim: true },
     rewardSummaryText: { type: String, required: true, trim: true },

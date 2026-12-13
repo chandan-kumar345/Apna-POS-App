@@ -48,6 +48,8 @@ const feedbackResponseSchema = new mongoose.Schema(
     customerId: { type: String, default: '', trim: true },
     customerName: { type: String, default: 'Valued Customer', trim: true },
     customerPhone: { type: String, default: '', trim: true },
+    offerKey: { type: String, unique: true, sparse: true },
+    rewardPending: { type: Boolean, default: false },
     reviewStyle: {
       type: String,
       enum: ['stars', 'emoji', 'rating_1_5', 'thumbs'],

@@ -870,45 +870,43 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
         : 'Share Your Experience with Us!';
     final hasCustomBanner = campaign.bannerUrl.trim().isNotEmpty;
     final showRichLayout = height >= 120;
+    final double captionHeight = warmFoodPalette ? (compactMode ? 82 : 98) : 0;
+    final defaultPhoto = Image.asset(
+      'assets/images/feedback_banner_burger.jpg',
+      fit: BoxFit.cover,
+      alignment: Alignment.centerRight,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
 
     return Container(
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: borderRadius ?? BorderRadius.circular(24),
-        color: const Color(0xFF0B2242),
-        boxShadow: const [
+        color: warmFoodPalette ? Colors.white : const Color(0xFF0B2242),
+        boxShadow: warmFoodPalette ? null : const [
           BoxShadow(
             color: Color(0x280A49B8),
             blurRadius: 16,
-            offset: Offset(0, 6),
+            offset: Offset(0, 4),
           ),
         ],
       ),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Background culinary food banner
-          if (hasCustomBanner)
-            Image.network(
-              campaign.bannerUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Image.asset(
-                'assets/images/feedback_banner_burger.jpg',
-                fit: BoxFit.cover,
-                alignment: Alignment.centerRight,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
-            )
-          else
-            Image.asset(
-              'assets/images/feedback_banner_burger.jpg',
-              fit: BoxFit.cover,
-              alignment: Alignment.centerRight,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
+          Padding(
+            padding: EdgeInsets.only(bottom: captionHeight),
+            child: hasCustomBanner
+                ? Image.network(
+                    campaign.bannerUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => defaultPhoto,
+                  )
+                : defaultPhoto,
+          ),
 
-          // Left-to-right scrim preserving vivid food imagery on the right
+          if (!warmFoodPalette)
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -916,12 +914,8 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
                 end: Alignment.centerRight,
                 stops: const [0.0, 0.56, 1.0],
                 colors: [
-                  warmFoodPalette
-                      ? const Color(0xF5251007)
-                      : const Color(0xF5081B38),
-                  warmFoodPalette
-                      ? const Color(0xDDEB4D00)
-                      : campaign.themeColorHex.toUpperCase() == '#0A66FF'
+                  const Color(0xF5081B38),
+                  campaign.themeColorHex.toUpperCase() == '#0A66FF'
                           ? const Color(0xDC0A56D6)
                           : campaign.themeColor.withValues(alpha: 0.84),
                   Colors.transparent,
@@ -930,7 +924,60 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
             ),
           ),
 
-          // Foreground transparent crest + headline + 5 stars (never a white blotch!)
+          if (warmFoodPalette)
+            Positioned(
+              left: 14,
+              right: 14,
+              bottom: 0,
+              height: captionHeight,
+              child: Row(
+                children: [
+                      Container(
+                        width: 66,
+                        height: 66,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFFFCF84), width: 2),
+                        ),
+                        child: campaign.logoUrl.trim().isEmpty
+                            ? Center(child: CustomPaint(
+                                size: const Size(36, 32),
+                                painter: const _ChefHatPainter(color: Color(0xFF48251D)),
+                              ))
+                            : SmoothBrandLogoWidget(
+                                size: 56, logoPath: campaign.logoUrl, companyName: storeName,
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Flexible(
+                          child: Text(storeName, maxLines: compactMode ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: compactMode ? FeedbackTheme.ink : const Color(0xFFAB390E),
+                              fontSize: compactMode ? 20 : 14, fontWeight: FontWeight.w800)),
+                        ),
+                        if (!compactMode) ...[
+                          const SizedBox(height: 3),
+                          Flexible(
+                            flex: 2,
+                            child: Text(headline, maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: FeedbackTheme.ink, fontSize: 20,
+                                fontWeight: FontWeight.w900, height: 1.1, letterSpacing: -.5)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
           Padding(
             padding: EdgeInsets.symmetric(
               horizontal: 15,

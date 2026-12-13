@@ -292,6 +292,96 @@ describe('Customer Feedback End-to-End Flow, Utility WhatsApp & API', () => {
     expect(csvRes.text).toContain(fbCouponCode);
   });
 
+  test('POS order -> WhatsApp -> submitted feedback -> phone-scoped Extra -> one paid redemption', async () => {
+    const number = '9876543210';
+    const other = '9876543211';
+    const auth = 'Bearer ' + authToken;
+    const campaign = await FeedbackCampaign.create({
+      businessId, campaignName: 'Recurring', isActive: true, status: 'active',
+      schedule: { audience: 'recurring', mode: 'instant' },
+      reward: { enabled: true, rewardType: 'flat_discount', discountValue: 25 },
+      googleReview: { enabled: false }, googleReviewBonus: { enabled: false },
+      aiSettings: { enableAiSentiment: false },
+    });
+    const messages = jest.spyOn(whatsappService, 'sendFeedbackUtilityMessage');
+    const hook = jest.spyOn(feedbackService, 'triggerPostBillingFeedback');
+    const bill = async (customerPhone, couponCode = '') => {
+      const orderNumber = 'POS-' + oid();
+      const result = await orderService.generatePosOrder(String(businessId), {
+        orderNumber, customerName: 'Test', customerPhone, orderType: 'dineIn',
+        status: 'completed', paymentStatus: 'paid', isPaid: true, paymentMethod: 'cash',
+        items: [{ name: 'Pizza', price: 300, quantity: 1 }],
+        subtotal: 300, totalAmount: couponCode ? 275 : 300,
+        couponCode, couponDiscount: couponCode ? 25 : 0, discountAmount: couponCode ? 25 : 0,
+      });
+      expect(result.order.status).toBe('completed');
+      return hook.mock.results.at(-1).value;
+    };
+    const extra = async posPhone => {
+      const res = await request(app).get('/api/v1/coupons').set('Authorization', auth)
+        .query({ posPhone, status: 'active' }).expect(200);
+      return res.body.data.coupons.map(c => c.code);
+    };
+    const first = await bill(number);
+    expect(first.dispatch.status).toBe('sent');
+    const invite = messages.mock.calls[0][0];
+    expect(invite.to).toBe('91' + number);
+    expect(invite.feedbackUrl).toContain(first.dispatch.token);
+    const link = '/api/v1/feedback/public/' + first.dispatch.token;
+    await request(app).get(link).expect(200);
+    expect(await extra(number)).toEqual([]);
+    expect(await Coupon.countDocuments({ businessId })).toBe(0);
+    const reminder = await bill(number);
+    expect(messages).toHaveBeenCalledTimes(2);
+    const submit = () => request(app).post(link + '/submit').send({ rating: 4, comment: 'Good' });
+    const submitted = await submit().expect(200);
+    const code = submitted.body.data.rewardCoupon.couponCode;
+    expect(code).toMatch(/^FB-/);
+    expect((await submit()).body.data.rewardCoupon.couponCode).toBe(code);
+    await request(app).post('/api/v1/feedback/public/' + reminder.dispatch.token + '/submit')
+      .send({ rating: 5 }).expect(409);
+    expect(await FeedbackResponse.countDocuments({ campaignId: campaign._id })).toBe(1);
+    expect(await Coupon.countDocuments({ businessId })).toBe(1);
+    const quote = async customerPhone => (await request(app).post('/api/v1/coupons/validate')
+      .set('Authorization', auth).send({ code, customerPhone, cartSubtotal: 300, channel: 'pos' })
+      .expect(200)).body.data;
+    for (const phone of ['', other]) {
+      expect(await extra(phone)).not.toContain(code);
+      expect((await quote(phone)).valid).toBe(false);
+    }
+    expect(await extra('+91 ' + number)).toEqual([code]);
+    expect(await quote(number)).toMatchObject({ valid: true, discountAmount: 25 });
+    await expect(bill(other, code)).rejects.toThrow(/not earned/);
+    const redeemed = await bill(number, code);
+    expect(redeemed.reason).toBe('OFFER_ALREADY_EARNED');
+    expect(messages).toHaveBeenCalledTimes(2);
+    expect(await extra(number)).toEqual([]);
+    expect((await quote(number)).valid).toBe(false);
+    expect(await require('../src/models/CouponRedemption').countDocuments({
+      businessId, couponCode: code, customerPhone: number, discountAmount: 25,
+    })).toBe(1);
+  });
+
+  test.each(['new', 'returning'])('%s audience sends once on the correct paid order', async audience => {
+    const res = await request(app).post('/api/v1/feedback/campaigns')
+      .set('Authorization', 'Bearer ' + authToken)
+      .send({ campaignName: audience, isActive: true, schedule: { audience, mode: 'instant' } })
+      .expect(201);
+    expect(res.body.data.campaign.schedule.audience).toBe(audience);
+    const messages = jest.spyOn(whatsappService, 'sendFeedbackUtilityMessage');
+    for (let i = 0; i < 3; i++) {
+      const order = await Order.create({
+        businessId, orderNumber: 'AUD-' + i, orderType: 'dineIn',
+        customerPhone: i === 0 ? '9876543210' : '+919876543210',
+        subtotal: 300, totalAmount: 300, status: 'completed', isPaid: true,
+        items: [{ name: 'Pizza', price: 300, quantity: 1 }],
+      });
+      const result = await feedbackService.triggerPostBillingFeedback(businessId, order);
+      expect(result.triggered).toBe(i === (audience === 'new' ? 0 : 1));
+    }
+    expect(messages).toHaveBeenCalledTimes(1);
+  });
+
   test('Scheduled delay queues feedback dispatch on billing and Cron worker dispatches when due', async () => {
     await FeedbackCampaign.create({
       businessId,

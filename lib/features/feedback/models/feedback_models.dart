@@ -74,6 +74,7 @@ class FeedbackCampaignModel {
   List<String> termsAndConditions;
 
   // Step 4: Schedule & WhatsApp Header
+  String audience;
   String scheduleMode; // 'instant' | 'scheduled'
   int delayValue;
   String delayUnit; // 'minutes' | 'hours' | 'days'
@@ -124,6 +125,7 @@ class FeedbackCampaignModel {
     this.validityDays = 30,
     List<String>? termsAndConditions,
     this.scheduleMode = 'instant',
+    this.audience = 'recurring',
     this.delayValue = 1,
     this.delayUnit = 'hours',
     this.channelType = 'softcode_shared',
@@ -215,6 +217,7 @@ class FeedbackCampaignModel {
             'Discount is non-transferable.',
           ]),
       scheduleMode: (schedule['mode'] ?? 'instant').toString(),
+      audience: (schedule['audience'] ?? 'recurring').toString(),
       delayValue: (schedule['delayValue'] as num?)?.toInt() ?? 1,
       delayUnit: (schedule['delayUnit'] ?? 'hours').toString(),
       channelType: (wa['channelType'] ?? 'softcode_shared').toString(),
@@ -269,6 +272,7 @@ class FeedbackCampaignModel {
           'termsAndConditions': termsAndConditions,
         },
         'schedule': {
+          'audience': audience,
           'mode': scheduleMode,
           'delayValue': delayValue,
           'delayUnit': delayUnit,

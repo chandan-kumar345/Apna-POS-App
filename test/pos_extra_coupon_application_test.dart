@@ -53,6 +53,30 @@ class _Offline503Adapter implements HttpClientAdapter {
   }
 }
 
+class _FeedbackOffersAdapter extends _Offline503Adapter {
+  final phones = <String>[];
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? body,
+      Future<void>? cancel) async {
+    if (!options.path.contains('/coupons')) return super.fetch(options, body, cancel);
+    final coupon = {
+      'id': 'feedback-id', 'code': 'FB-ABC123', 'discountType': 'flat',
+      'discountValue': 25, 'isActive': true, 'feedbackOnly': true,
+      'eligibleCustomerPhone': '919876543210', 'rewardSource': 'feedback',
+    };
+    final validate = options.path.endsWith('/validate');
+    if (!validate) phones.add(options.queryParameters['posPhone']?.toString() ?? 'missing');
+    // Intentionally return the same offer even for the wrong number to exercise the UI guard.
+    return ResponseBody.fromString(jsonEncode({
+      'success': true,
+      'data': validate
+          ? {'valid': options.data['customerPhone'] == '9876543210',
+             'discountAmount': 25, 'coupon': coupon}
+          : {'coupons': [coupon]},
+    }), 200, headers: {Headers.contentTypeHeader: ['application/json']});
+  }
+}
+
 class _ServerNotFoundAdapter implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
@@ -252,6 +276,53 @@ void main() {
         ),
       );
     });
+
+    for (final phone in ['9876543210', '9876543211', '']) {
+      testWidgets('Extra isolates feedback reward for phone "$phone"', (tester) async {
+        final dio = ApiClient().dio;
+        final original = dio.httpClientAdapter;
+        final adapter = _FeedbackOffersAdapter();
+        dio.httpClientAdapter = adapter;
+        addTearDown(() => dio.httpClientAdapter = original);
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final table = phone.isEmpty ? 'T-93' : phone.endsWith('1') ? 'T-92' : 'T-91';
+        db.setLiveCustomerInfo(table, name: 'Test', phone: phone);
+        await tester.pumpWidget(MaterialApp(home: PosRegisterScreen(initialTable: table)));
+        Future<void> advance() async {
+          await tester.pump();
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+          await tester.pump(const Duration(seconds: 1));
+        }
+        await advance();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Add').first);
+        await advance();
+        await tester.tap(find.text('View Cart'));
+        await advance();
+        final extras = find.text("Extra's");
+        await tester.ensureVisible(extras);
+        await tester.tap(extras);
+        await advance();
+        await advance();
+        expect(adapter.phones, contains(phone));
+        final chip = find.textContaining('FB-ABC123');
+        expect(CouponService().cachedCoupons.any((c) => c.code == 'FB-ABC123'), isFalse);
+        if (phone != '9876543210') {
+          expect(chip, findsNothing);
+          return;
+        }
+        expect(chip, findsOneWidget);
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
+        await advance();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Done'));
+        await advance();
+        expect(find.text('- ₹25.00'), findsOneWidget);
+        expect(find.text('₹375.00'), findsOneWidget);
+      });
+    }
 
     testWidgets(
       'Applies typed coupon, chip coupon, Done auto-apply, dynamic re-evaluation, and shows inline error in Extra dialog',

@@ -89,6 +89,7 @@ class CouponModel {
   // Profile & Channel Display Settings (Step 3)
   final bool showInProfile;
   final bool feedbackOnly;
+  final String eligibleCustomerPhone;
   final String rewardSource; // 'manual' | 'campaign' | 'feedback' | 'google_review'
   final String displayPosition; // 'top_banner' | 'offers_section'
   final bool allowOnlineOrders;
@@ -141,6 +142,7 @@ class CouponModel {
     this.termsAndConditions = const [],
     this.showInProfile = true,
     this.feedbackOnly = false,
+    this.eligibleCustomerPhone = '',
     this.rewardSource = 'manual',
     this.displayPosition = 'offers_section',
     this.allowOnlineOrders = true,
@@ -291,6 +293,18 @@ class CouponModel {
 
   bool get isPublicProfileVisible => showInProfile && !isFeedbackExclusive;
 
+  bool matchesFeedbackPhone(String phone) {
+    if (!isFeedbackExclusive) return true;
+    String normalize(String value) {
+      var digits = value.replaceAll(RegExp(r'\D'), '');
+      if (digits.startsWith('00')) digits = digits.substring(2);
+      if (digits.length == 11 && digits.startsWith('0')) digits = digits.substring(1);
+      return digits.length == 10 ? '91$digits' : digits;
+    }
+    final key = normalize(phone);
+    return key.length >= 10 && key == normalize(eligibleCustomerPhone);
+  }
+
   factory CouponModel.fromJson(Map<String, dynamic> json) {
     final orderTypes = (json['orderTypes'] as List<dynamic>?)
             ?.map((e) => e.toString())
@@ -338,6 +352,7 @@ class CouponModel {
           json['rewardSource'] == 'feedback' ||
           json['rewardSource'] == 'google_review',
       rewardSource: (json['rewardSource'] ?? 'manual').toString(),
+      eligibleCustomerPhone: (json['eligibleCustomerPhone'] ?? '').toString(),
       displayPosition: (json['displayPosition'] ?? 'offers_section').toString(),
       allowOnlineOrders: json['allowOnlineOrders'] is bool
           ? json['allowOnlineOrders'] as bool
@@ -395,6 +410,7 @@ class CouponModel {
       'termsAndConditions': termsAndConditions,
       'showInProfile': feedbackOnly ? false : showInProfile,
       'feedbackOnly': feedbackOnly,
+      'eligibleCustomerPhone': eligibleCustomerPhone,
       'rewardSource': feedbackOnly && rewardSource == 'manual' ? 'feedback' : rewardSource,
       'displayPosition': displayPosition,
       'allowOnlineOrders': allowOnlineOrders,
@@ -496,6 +512,7 @@ class CouponModel {
           ? false
           : (showInProfile ?? this.showInProfile),
       feedbackOnly: feedbackOnly ?? this.feedbackOnly,
+      eligibleCustomerPhone: eligibleCustomerPhone,
       rewardSource: rewardSource ?? this.rewardSource,
       displayPosition: displayPosition ?? this.displayPosition,
       allowOnlineOrders: allowOnlineOrders ?? this.allowOnlineOrders,
