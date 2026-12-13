@@ -185,7 +185,7 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
     final cleanBonus = bonusSummary?.trim() ?? '';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -208,8 +208,8 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 44,
+            height: 44,
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
@@ -232,7 +232,7 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -240,7 +240,7 @@ class FeedbackGetRewardBannerCard extends StatelessWidget {
                 Text(
                   headline ?? 'Get Reward!',
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.w900,
                     color: FeedbackTheme.ink,
                     letterSpacing: -0.2,

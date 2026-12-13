@@ -47,7 +47,6 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
   FeedbackCampaignModel? _campaign;
 
   double _rating = 5;
-  final Map<String, int> _questionScores = {};
   final Set<String> _selectedCategories = {};
   String _discoverySource = '';
 
@@ -78,9 +77,6 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
       _campaign = widget.previewCampaign!;
       _restaurantName = widget.previewStoreName ?? 'Cafe de Feasto';
       _currency = widget.previewCurrency ?? '₹';
-      for (final q in _campaign!.questions.where((q) => q.enabled)) {
-        _questionScores[q.id] = 5;
-      }
       if (widget.initialPageIndex == 1) {
         _submitted = true;
         _couponCode = 'FB-PREVIEW25';
@@ -114,10 +110,6 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
           (existing?['googleBonusIssued'] as Map?)?.cast<String, dynamic>() ??
               {};
 
-      for (final q in model.questions.where((q) => q.enabled)) {
-        _questionScores.putIfAbsent(q.id, () => 5);
-      }
-
       if (!mounted) return;
       setState(() {
         _campaign = model;
@@ -143,9 +135,6 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
           googleBonusRewardType: 'percentage',
           googleBonusDiscountValue: 10,
         );
-        for (final q in fallbackCampaign.questions.where((q) => q.enabled)) {
-          _questionScores.putIfAbsent(q.id, () => 5);
-        }
         if (!mounted) return;
         setState(() {
           _demoFallbackMode = true;
@@ -190,20 +179,11 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
 
     setState(() => _submitting = true);
     try {
-      final qList = campaign.questions
-          .where((q) => q.enabled)
-          .map((q) => {
-                'questionId': q.id,
-                'questionText': q.text,
-                'score': _questionScores[q.id] ?? 5,
-              })
-          .toList();
-
       final res = await _api.submitPublicForm(
         widget.token,
         rating: _rating,
         reviewStyle: campaign.reviewStyle,
-        questionResponses: qList,
+        questionResponses: const [],
         selectedCategories: _selectedCategories.toList(),
         discoverySource: _discoverySource,
         comment: _commentCtrl.text.trim(),
@@ -339,7 +319,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
     final lockScratchUntilReview = c.googleReviewEnabled && !_googleClaimed;
 
     final formContent = SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 18),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
@@ -714,8 +694,9 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                 FeedbackShareExperienceBanner(
                   campaign: c,
                   storeName: _restaurantName,
-                  height: 158,
+                  height: 146,
                   borderRadius: BorderRadius.circular(24),
+                  warmFoodPalette: true,
                 ),
 
                 if (hasRewardCallout) ...[
@@ -742,14 +723,14 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                             c.googleBonusEnabled
                         ? '${FeedbackCampaignModel.formatSingleReward(enabled: true, rewardType: c.googleBonusRewardType, value: c.googleBonusDiscountValue, giftName: c.googleBonusGiftName, currency: _currency)} Google Review Bonus'
                         : null,
-                    accent: accent,
+                    accent: const Color(0xFFF04400),
                   ),
                 ],
                 const SizedBox(height: 12),
 
                 // Main Feedback Card
                 FeedbackCard(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -757,7 +738,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                         'How was your overall experience at $_restaurantName?',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 15.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w900,
                           color: textCol,
                           letterSpacing: -0.2,
@@ -802,88 +783,17 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                         ),
                       ),
 
-                      if (c.questions.any((q) => q.enabled)) ...[
-                        const SizedBox(height: 18),
-                        const Divider(height: 1, color: FeedbackTheme.cardBorder),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Rate Key Highlights',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: textCol,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        for (final q in c.questions.where((q) => q.enabled)) ...[
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: FeedbackTheme.sunkenSurface,
-                              borderRadius: BorderRadius.circular(12),
-                              border:
-                                  Border.all(color: FeedbackTheme.cardBorder),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    q.text,
-                                    style: const TextStyle(
-                                      fontSize: 12.2,
-                                      fontWeight: FontWeight.w700,
-                                      color: FeedbackTheme.ink,
-                                    ),
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: List.generate(5, (i) {
-                                    final val = i + 1;
-                                    final active =
-                                        (_questionScores[q.id] ?? 5) >= val;
-                                    return InkWell(
-                                      onTap: () => setState(
-                                        () => _questionScores[q.id] = val,
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 1.5,
-                                        ),
-                                        child: Icon(
-                                          active
-                                              ? Icons.star_rounded
-                                              : Icons.star_outline_rounded,
-                                          color: active
-                                              ? const Color(0xFFF59E0B)
-                                              : FeedbackTheme.inkMuted,
-                                          size: 20,
-                                        ),
-                                      ),
-                                    );
-                                  }),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-
                       if (c.categories.isNotEmpty) ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         Text(
                           'Please share your feedback on the following:',
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w800,
                             color: textCol,
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 7),
                         LayoutBuilder(
                           builder: (context, constraints) {
                             final w = constraints.maxWidth;
@@ -904,6 +814,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                                     label: cat,
                                     selected: selected,
                                     accent: accent,
+                                    minHeight: 56,
                                     onTap: () {
                                       setState(() {
                                         if (selected) {
@@ -922,16 +833,16 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                       ],
 
                       if (c.discoveryOptions.isNotEmpty) ...[
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 12),
                         Text(
                           'Where did you discover us?',
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w800,
                             color: textCol,
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 7),
                         LayoutBuilder(
                           builder: (context, constraints) {
                             final w = constraints.maxWidth;
@@ -952,7 +863,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                                     selected: sel,
                                     isDiscovery: true,
                                     accent: accent,
-                                    minHeight: 72,
+                                    minHeight: 52,
                                     onTap: () => setState(
                                       () => _discoverySource = sel ? '' : src,
                                     ),
@@ -964,12 +875,12 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                         ),
                       ],
 
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 12),
                       RichText(
                         text: TextSpan(
                           text: 'Any additional comments? ',
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w800,
                             color: textCol,
                           ),
@@ -1001,7 +912,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                               maxLength: 300,
                               onChanged: (_) => setState(() {}),
                               style: const TextStyle(
-                                fontSize: 13,
+                                fontSize: 12,
                                 color: FeedbackTheme.ink,
                               ),
                               decoration: const InputDecoration(
@@ -1011,7 +922,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                                 hintText:
                                     'Share your thoughts, suggestions or what you liked the most...',
                                 hintStyle: TextStyle(
-                                  fontSize: 12.2,
+                                  fontSize: 11.5,
                                   color: FeedbackTheme.inkMuted,
                                 ),
                               ),
@@ -1064,7 +975,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                           const Text(
                             'I agree to the ',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 11.5,
                               color: FeedbackTheme.ink,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1076,7 +987,7 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                                 'Terms & Conditions',
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 11.5,
                                   color: accent,
                                   fontWeight: FontWeight.w800,
                                   decoration: TextDecoration.underline,
@@ -1090,8 +1001,9 @@ class _CustomerFeedbackWebScreenState extends State<CustomerFeedbackWebScreen> {
                       const SizedBox(height: 16),
 
                       FeedbackPrimaryButton(
-                        label: 'Submit Feedback & Claim Reward',
+                        label: 'Submit Feedback',
                         icon: Icons.send_rounded,
+                        warmAccent: true,
                         loading: _submitting,
                         onTap: _submit,
                       ),

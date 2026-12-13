@@ -300,6 +300,7 @@ class FeedbackPrimaryButton extends StatelessWidget {
   final bool trailingIcon;
   final bool loading;
   final VoidCallback? onTap;
+  final bool warmAccent;
 
   const FeedbackPrimaryButton({
     super.key,
@@ -308,6 +309,7 @@ class FeedbackPrimaryButton extends StatelessWidget {
     this.trailingIcon = false,
     this.loading = false,
     this.onTap,
+    this.warmAccent = false,
   });
 
   @override
@@ -320,17 +322,29 @@ class FeedbackPrimaryButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         gradient: LinearGradient(
           colors: enabled
-              ? const [FeedbackTheme.cobaltStart, FeedbackTheme.cobaltEnd]
-              : const [Color(0xFF93C5FD), Color(0xFF60A5FA)],
+              ? (warmAccent
+                  ? const [Color(0xFFFF8A00), Color(0xFFF04400)]
+                  : const [FeedbackTheme.cobaltStart, FeedbackTheme.cobaltEnd])
+              : (warmAccent
+                  ? const [Color(0xFFFFB45E), Color(0xFFFF8A52)]
+                  : const [Color(0xFF93C5FD), Color(0xFF60A5FA)]),
         ),
         boxShadow: enabled
-            ? const [
+            ? (warmAccent
+                ? const [
+                    BoxShadow(
+                      color: Color(0x33F04400),
+                      blurRadius: 12,
+                      offset: Offset(0, 5),
+                    ),
+                  ]
+                : const [
                 BoxShadow(
                   color: Color(0x3D0A66FF),
                   blurRadius: 12,
                   offset: Offset(0, 5),
                 ),
-              ]
+              ])
             : null,
       ),
       child: ElevatedButton(
@@ -841,6 +855,7 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
   final double height;
   final bool showEditBadge;
   final bool compactMode;
+  final bool warmFoodPalette;
   final BorderRadius? borderRadius;
 
   const FeedbackShareExperienceBanner({
@@ -850,6 +865,7 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
     this.height = 96,
     this.showEditBadge = false,
     this.compactMode = false,
+    this.warmFoodPalette = false,
     this.borderRadius,
   });
 
@@ -906,10 +922,14 @@ class FeedbackShareExperienceBanner extends StatelessWidget {
                 end: Alignment.centerRight,
                 stops: const [0.0, 0.56, 1.0],
                 colors: [
-                  const Color(0xF5081B38),
-                  campaign.themeColorHex.toUpperCase() == '#0A66FF'
-                      ? const Color(0xDC0A56D6)
-                      : campaign.themeColor.withValues(alpha: 0.84),
+                  warmFoodPalette
+                      ? const Color(0xF5251007)
+                      : const Color(0xF5081B38),
+                  warmFoodPalette
+                      ? const Color(0xDDEB4D00)
+                      : campaign.themeColorHex.toUpperCase() == '#0A66FF'
+                          ? const Color(0xDC0A56D6)
+                          : campaign.themeColor.withValues(alpha: 0.84),
                   Colors.transparent,
                 ],
               ),
